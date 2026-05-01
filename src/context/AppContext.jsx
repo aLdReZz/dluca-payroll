@@ -9,13 +9,13 @@ export function AppProvider({ children }) {
   const [lineItems, setLineItems]       = useState(() => db.get('lineItems', []));
   const [staffRecords, setStaffRecords] = useState(() => db.get('staffRecords', []));
   const defaultSchedule = {
-    Mon: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
-    Tue: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
-    Wed: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
-    Thu: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
-    Fri: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
-    Sat: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
-    Sun: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Mon: { isOff: true, in: '', out: '' },
+    Tue: { isOff: true, in: '', out: '' },
+    Wed: { isOff: true, in: '', out: '' },
+    Thu: { isOff: true, in: '', out: '' },
+    Fri: { isOff: true, in: '', out: '' },
+    Sat: { isOff: true, in: '', out: '' },
+    Sun: { isOff: true, in: '', out: '' },
   };
 
   const DEFAULT_EMPLOYEES = [

@@ -24,6 +24,25 @@ function Toast({ message, type, onClose }) {
 
 export default function Attendance() {
   const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule } = useApp();
+
+  // ── Time slot helpers ──
+  const TIME_SLOTS = (() => {
+    const slots = [];
+    for (let h = 9; h <= 22; h++) {
+      const period = h < 12 ? 'AM' : 'PM';
+      const display = h <= 12 ? h : h - 12;
+      slots.push(`${display}:00 ${period}`);
+    }
+    return slots;
+  })();
+
+  const addHours = (timeStr, hours) => {
+    if (!timeStr) return '';
+    const idx = TIME_SLOTS.indexOf(timeStr);
+    if (idx === -1) return '';
+    const newIdx = idx + hours;
+    return newIdx < TIME_SLOTS.length ? TIME_SLOTS[newIdx] : TIME_SLOTS[TIME_SLOTS.length - 1];
+  };
   
   const [toast, setToast] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -37,8 +56,9 @@ export default function Attendance() {
   const daysInWeek = eachDayOfInterval({ start: weekStart, end: weekEnd });
 
   // Modal state
-  const [editingCell, setEditingCell] = useState(null); // { employee, date, record }
-  const [editingScheduleEmp, setEditingScheduleEmp] = useState(null); // employee object
+  const [editingCell, setEditingCell] = useState(null);
+  const [editingScheduleEmp, setEditingScheduleEmp] = useState(null);
+  const [scheduleRows, setScheduleRows] = useState({});
 
   const showToast = (msg, type) => {
     setToast({ msg, type });
@@ -112,20 +132,37 @@ export default function Attendance() {
     setEditingCell(null);
   };
 
+  const openScheduleModal = (emp) => {
+    const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const initial = {};
+    DAYS.forEach(day => {
+      const s = emp.schedule?.[day];
+      initial[day] = { in: s?.in || '', out: s?.out || '' };
+    });
+    setScheduleRows(initial);
+    setEditingScheduleEmp(emp);
+  };
+
+  const handleScheduleInChange = (day, val) => {
+    const outVal = val ? addHours(val, 9) : '';
+    setScheduleRows(prev => ({ ...prev, [day]: { in: val, out: outVal } }));
+  };
+
+  const handleScheduleOutChange = (day, val) => {
+    setScheduleRows(prev => ({ ...prev, [day]: { ...prev[day], out: val } }));
+  };
+
   const handleSaveSchedule = (e) => {
     e.preventDefault();
-    const formData = new FormData(e.target);
+    const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const newSchedule = {};
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    
-    days.forEach(day => {
+    DAYS.forEach(day => {
       newSchedule[day] = {
-        isOff: formData.get(`${day}_isOff`) === 'on',
-        in: formData.get(`${day}_in`),
-        out: formData.get(`${day}_out`)
+        in: scheduleRows[day]?.in || '',
+        out: scheduleRows[day]?.out || '',
+        isOff: !scheduleRows[day]?.in,
       };
     });
-    
     updateEmployeeSchedule(editingScheduleEmp.id, newSchedule);
     setEditingScheduleEmp(null);
   };
@@ -227,7 +264,7 @@ export default function Attendance() {
                         <button 
                           className="btn-ghost btn-sm" 
                           style={{ marginTop: 6, padding: '4px 8px', fontSize: 10 }}
-                          onClick={() => setEditingScheduleEmp(emp)}
+                          onClick={() => openScheduleModal(emp)}
                         >
                           <Edit2 size={10} style={{ marginRight: 4 }} /> Edit Sched
                         </button>
@@ -396,39 +433,75 @@ export default function Attendance() {
       {/* Edit Schedule Modal */}
       {editingScheduleEmp && (
         <div className="modal-overlay" onClick={() => setEditingScheduleEmp(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
               <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)' }}>
-                Edit Schedule for {editingScheduleEmp.name}
+                Edit Schedule — {editingScheduleEmp.name}
               </div>
               <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)}><XCircle size={20} /></button>
             </div>
+            <p style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 20 }}>Leave blank to mark as day off.</p>
 
             <form onSubmit={handleSaveSchedule}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '60px 50px 1fr 1fr', gap: 12, fontSize: 11, fontWeight: 600, color: 'var(--text-2)', paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
-                  <div>Day</div>
-                  <div style={{ textAlign: 'center' }}>Off?</div>
-                  <div>In Time</div>
-                  <div>Out Time</div>
-                </div>
+              {/* Header */}
+              <div style={{ display: 'grid', gridTemplateColumns: '52px 1fr 1fr', gap: '8px 12px', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', paddingBottom: 10, borderBottom: '1px solid var(--border)', marginBottom: 10 }}>
+                <div>Day</div>
+                <div>In Time</div>
+                <div>Out Time</div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24 }}>
                 {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => {
-                  const daySched = editingScheduleEmp.schedule ? editingScheduleEmp.schedule[day] : { isOff: false, in: '10:00 AM', out: '07:00 PM' };
+                  const row = scheduleRows[day] || { in: '', out: '' };
+                  const hasIn = !!row.in;
                   return (
-                    <div key={day} style={{ display: 'grid', gridTemplateColumns: '60px 50px 1fr 1fr', gap: 12, alignItems: 'center' }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-1)' }}>{day}</div>
-                      <div style={{ display: 'flex', justifyContent: 'center' }}>
-                        <input type="checkbox" name={`${day}_isOff`} defaultChecked={daySched?.isOff} style={{ width: 16, height: 16 }} />
-                      </div>
-                      <input type="text" name={`${day}_in`} className="input" defaultValue={daySched?.in || ''} placeholder="10:00 AM" style={{ padding: '6px 10px', fontSize: 13 }} />
-                      <input type="text" name={`${day}_out`} className="input" defaultValue={daySched?.out || ''} placeholder="07:00 PM" style={{ padding: '6px 10px', fontSize: 13 }} />
+                    <div key={day} style={{ display: 'grid', gridTemplateColumns: '52px 1fr 1fr', gap: '8px 12px', alignItems: 'center' }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: hasIn ? 'var(--text-1)' : 'var(--text-3)' }}>{day}</div>
+
+                      {/* In Time dropdown */}
+                      <select
+                        value={row.in}
+                        onChange={e => handleScheduleInChange(day, e.target.value)}
+                        style={{
+                          background: 'var(--surface)', border: '1px solid var(--border)',
+                          borderRadius: 'var(--radius)', padding: '8px 10px',
+                          color: row.in ? 'var(--text-1)' : 'var(--text-3)',
+                          fontSize: 13, outline: 'none', cursor: 'pointer',
+                          transition: 'border-color 0.2s',
+                        }}
+                        onFocus={e => e.target.style.borderColor = 'var(--accent)'}
+                        onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                      >
+                        <option value="">— Off —</option>
+                        {TIME_SLOTS.map(t => <option key={t} value={t}>{t}</option>)}
+                      </select>
+
+                      {/* Out Time dropdown */}
+                      <select
+                        value={row.out}
+                        onChange={e => handleScheduleOutChange(day, e.target.value)}
+                        disabled={!hasIn}
+                        style={{
+                          background: hasIn ? 'var(--surface)' : 'var(--surface-3)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 'var(--radius)', padding: '8px 10px',
+                          color: row.out ? 'var(--text-1)' : 'var(--text-3)',
+                          fontSize: 13, outline: 'none', cursor: hasIn ? 'pointer' : 'not-allowed',
+                          opacity: hasIn ? 1 : 0.5, transition: 'all 0.2s',
+                        }}
+                        onFocus={e => e.target.style.borderColor = 'var(--accent)'}
+                        onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                      >
+                        <option value="">— None —</option>
+                        {TIME_SLOTS.map(t => <option key={t} value={t}>{t}</option>)}
+                      </select>
                     </div>
                   );
                 })}
               </div>
 
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setEditingScheduleEmp(null)}>Cancel</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setEditingScheduleEmp(null)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">Save Schedule</button>
               </div>
             </form>
