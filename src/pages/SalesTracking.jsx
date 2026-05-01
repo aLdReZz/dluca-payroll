@@ -29,61 +29,78 @@ function Toast({ message, type, onClose }) {
   );
 }
 
-// ─── Transaction row (expandable) ─────────────────────────────
+// ─── Transaction row (desktop table) ──────────────────────────
 function TransactionRow({ tx, lineItems }) {
   const [expanded, setExpanded] = useState(false);
   const items = lineItems.filter(li => li.txId === tx.id);
   const profit = tx.total - tx.totalCost - tx.serviceAmount;
-
   return (
     <>
       <tr onClick={() => setExpanded(e => !e)} style={{ cursor: 'pointer' }}>
         <td style={{ width: 28 }}>
-          {expanded
-            ? <ChevronDown size={14} color="var(--accent)" />
-            : <ChevronRight size={14} color="var(--text-3)" />}
+          {expanded ? <ChevronDown size={14} color="var(--accent)" /> : <ChevronRight size={14} color="var(--text-3)" />}
         </td>
         <td>{tx.date}</td>
         <td style={{ color: 'var(--text-2)' }}>{tx.time}</td>
         <td style={{ fontFamily: 'monospace', fontSize: 12 }}>#{tx.receiptNo}</td>
         <td>{tx.cashier}</td>
-        <td>
-          <span className={`badge ${tx.type === 'dineIn' ? 'badge-blue' : 'badge-accent'}`}>
-            {tx.type === 'dineIn' ? 'Dine-in' : 'Takeout'}
-          </span>
-        </td>
-        <td>
-          <span className={`badge ${tx.paymentType === 'Cash' ? 'badge-green' : 'badge-purple'}`}>
-            {tx.paymentType}
-          </span>
-        </td>
+        <td><span className={`badge ${tx.type === 'dineIn' ? 'badge-blue' : 'badge-accent'}`}>{tx.type === 'dineIn' ? 'Dine-in' : 'Takeout'}</span></td>
+        <td><span className={`badge ${tx.paymentType === 'Cash' ? 'badge-green' : 'badge-purple'}`}>{tx.paymentType}</span></td>
         <td style={{ color: 'var(--text-2)' }}>{items.length} items</td>
         <td style={{ fontWeight: 600 }}>{peso(tx.total)}</td>
         <td style={{ color: 'var(--text-2)' }}>{peso(tx.totalCost)}</td>
         <td style={{ color: 'var(--accent)' }}>{peso(tx.serviceAmount)}</td>
-        <td style={{ color: profit >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
-          {peso(profit)}
-        </td>
+        <td style={{ color: profit >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>{peso(profit)}</td>
       </tr>
       {expanded && items.map((li, idx) => (
         <tr key={`${tx.id}_${idx}`} style={{ background: 'var(--bg-2)' }}>
           <td></td>
-          <td colSpan={2} style={{ paddingLeft: 28, color: 'var(--text-2)', fontSize: 12 }}>
-            {li.category}
-          </td>
+          <td colSpan={2} style={{ paddingLeft: 28, color: 'var(--text-2)', fontSize: 12 }}>{li.category}</td>
           <td colSpan={2} style={{ fontWeight: 500 }}>{li.item}</td>
-          <td style={{ color: 'var(--text-2)', fontSize: 12 }}>
-            {li.option || '—'}
-          </td>
+          <td style={{ color: 'var(--text-2)', fontSize: 12 }}>{li.option || '—'}</td>
           <td style={{ color: 'var(--text-2)' }}>×{li.quantity}</td>
           <td style={{ color: 'var(--text-2)' }}>{peso(li.pricePerUnit)}/ea</td>
           <td>{peso(li.grossPrice)}</td>
           <td style={{ color: 'var(--text-2)' }}>{peso(li.cost)}</td>
-          <td></td>
-          <td></td>
+          <td></td><td></td>
         </tr>
       ))}
     </>
+  );
+}
+
+// ─── Transaction card (mobile) ────────────────────────────────
+function TransactionCard({ tx, lineItems }) {
+  const [expanded, setExpanded] = useState(false);
+  const items = lineItems.filter(li => li.txId === tx.id);
+  const profit = tx.total - tx.totalCost - tx.serviceAmount;
+  return (
+    <div className="mobile-tx-card fade-in" onClick={() => setExpanded(e => !e)}>
+      <div className="mobile-tx-row">
+        <div>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>{peso(tx.total)}</div>
+          <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 2 }}>{tx.date} · {tx.time}</div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <span className={`badge ${tx.type === 'dineIn' ? 'badge-blue' : 'badge-accent'}`}>{tx.type === 'dineIn' ? 'Dine-in' : 'Takeout'}</span>
+          <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 4 }}>#{tx.receiptNo}</div>
+        </div>
+      </div>
+      <div className="mobile-tx-row" style={{ fontSize: 12 }}>
+        <span style={{ color: 'var(--text-2)' }}>{tx.cashier} · <span className={`badge ${tx.paymentType === 'Cash' ? 'badge-green' : 'badge-purple'}`}>{tx.paymentType}</span></span>
+        <span style={{ color: profit >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>Profit {peso(profit)}</span>
+      </div>
+      {expanded && (
+        <div className="mobile-tx-items">
+          {items.map((li, idx) => (
+            <div key={idx} className="mobile-tx-item">
+              <span className="mobile-tx-item-name">×{li.quantity} {li.item}</span>
+              <span>{peso(li.grossPrice)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -357,24 +374,15 @@ export default function SalesTracking() {
               </div>
             )}
 
-            {/* Transaction Table */}
-            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            {/* Transaction Table — Desktop */}
+            <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
               <div className="table-wrapper">
                 <table>
                   <thead>
                     <tr>
-                      <th></th>
-                      <th>Date</th>
-                      <th>Time</th>
-                      <th>Receipt</th>
-                      <th>Cashier</th>
-                      <th>Type</th>
-                      <th>Payment</th>
-                      <th>Items</th>
-                      <th>Total</th>
-                      <th>COGS</th>
-                      <th>Service</th>
-                      <th>Profit</th>
+                      <th></th><th>Date</th><th>Time</th><th>Receipt</th><th>Cashier</th>
+                      <th>Type</th><th>Payment</th><th>Items</th><th>Total</th>
+                      <th>COGS</th><th>Service</th><th>Profit</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -385,18 +393,27 @@ export default function SalesTracking() {
                           <div>No transactions found for this filter.</div>
                         </td>
                       </tr>
-                    ) : (
-                      filteredTx.map(tx => (
-                        <TransactionRow key={tx.id} tx={tx} lineItems={lineItems} />
-                      ))
-                    )}
+                    ) : filteredTx.map(tx => (
+                      <TransactionRow key={tx.id} tx={tx} lineItems={lineItems} />
+                    ))}
                   </tbody>
                 </table>
               </div>
             </div>
 
+            {/* Transaction Cards — Mobile */}
+            <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {filteredTx.length === 0 ? (
+                <div className="card" style={{ textAlign: 'center', padding: 24, color: 'var(--text-3)', fontSize: 13 }}>
+                  No transactions found for this filter.
+                </div>
+              ) : filteredTx.map(tx => (
+                <TransactionCard key={tx.id} tx={tx} lineItems={lineItems} />
+              ))}
+            </div>
+
             {/* Row count */}
-            <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-3)', padding: '4px 0' }}>
+            <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-3)', padding: '4px 0' }}>
               Showing {filteredTx.length.toLocaleString()} of {transactions.length.toLocaleString()} transactions
             </div>
           </>
