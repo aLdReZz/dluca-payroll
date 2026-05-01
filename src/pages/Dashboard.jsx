@@ -312,19 +312,11 @@ export default function Dashboard() {
                   <div className="chart-title">Sales Trend</div>
                   <div className="chart-subtitle">Gross Sales &amp; Gross Profit over time</div>
                 </div>
-                <div style={{ display: 'flex', gap: 4, background: 'var(--surface)', borderRadius: 'var(--radius-sm)', padding: 3 }}>
+                <div className="chart-granularity">
                   {[{ key: null, label: 'Auto' }, { key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
                     <button key={opt.label}
                       onClick={() => setGranOverride(opt.key)}
-                      style={{
-                        padding: '4px 10px', borderRadius: 'var(--radius-sm)',
-                        fontSize: 11, fontWeight: 600, border: 'none', cursor: 'pointer',
-                        background: activeGran === opt.key || (opt.key === null && !granOverride)
-                          ? 'var(--accent)' : 'transparent',
-                        color: activeGran === opt.key || (opt.key === null && !granOverride)
-                          ? '#fff' : 'var(--text-2)',
-                        transition: 'all var(--transition)',
-                      }}
+                      className={`granularity-btn ${activeGran === opt.key || (opt.key === null && !granOverride) ? 'active' : ''}`}
                     >{opt.label}</button>
                   ))}
                 </div>

@@ -115,7 +115,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
 
   const displayLabel = value === 'custom' && customStart && customEnd
     ? `${format(new Date(customStart), 'MMM d')} – ${format(new Date(customEnd), 'MMM d, yyyy')}`
-    : `${label}  ${format(start, 'MMM d')} – ${format(end, 'MMM d, yyyy')}`;
+    : label;
 
   return (
     <div className="date-range-wrapper" ref={ref}>
