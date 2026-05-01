@@ -122,9 +122,10 @@ export default function Attendance() {
 
   // Week selection
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedDay, setSelectedDay] = useState(new Date());
   
-  const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 }); // Monday
-  const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 }); // Sunday
+  const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
+  const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
   const daysInWeek = eachDayOfInterval({ start: weekStart, end: weekEnd });
 
   // Modal state
@@ -243,111 +244,163 @@ export default function Attendance() {
     <div className="fade-in">
       {toast && <Toast message={toast.msg} type={toast.type} />}
 
-      <div className="page-header">
-        <div>
+      {/* ── Page Header ── */}
+      <div className="page-header" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ flex: 1 }}>
           <div className="page-title">Attendance</div>
-          <div className="page-subtitle">Manage staff schedules, clock-ins, and tardiness</div>
+          <div className="page-subtitle" style={{ display: 'none' }} className="desktop-only page-subtitle">Staff schedules &amp; clock-in tracking</div>
+        </div>
+        {/* Week navigator — always visible in header */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button className="btn-icon" onClick={() => setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; })}><ChevronLeft size={18}/></button>
+          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', whiteSpace: 'nowrap' }}>
+            {format(weekStart,'MMM d')} – {format(weekEnd,'MMM d, yyyy')}
+          </span>
+          <button className="btn-icon" onClick={() => setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; })}><ChevronRight size={18}/></button>
         </div>
       </div>
 
       <div className="page-body">
-        {/* Top Controls */}
-        <div style={{ display: 'flex', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
-          {/* Upload Area */}
-          <div 
-            className="card"
-            style={{ 
-              flex: 1, minWidth: 300, padding: '24px', 
-              border: isDragging ? '2px dashed var(--accent)' : '1px dashed var(--border)',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-              cursor: 'pointer', background: isDragging ? 'var(--surface-2)' : 'var(--surface)',
-              transition: 'all 0.2s'
-            }}
-            onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <input 
-              type="file" 
-              accept=".csv" 
-              style={{ display: 'none' }} 
-              ref={fileInputRef}
-              onChange={e => handleFileUpload(e.target.files[0])}
-            />
-            <FileSpreadsheet size={32} color="var(--accent)" style={{ marginBottom: 12 }} />
-            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>Upload Staff CSV</div>
-            <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 4 }}>Drag & drop Utak Staff Details CSV here</div>
-          </div>
 
-          {/* Week Navigation */}
-          <div className="card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 280 }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Selected Week
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <button 
-                className="btn-icon" 
-                onClick={() => setCurrentDate(d => new Date(d.setDate(d.getDate() - 7)))}
-              ><ChevronLeft size={20} /></button>
-              
-              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>
-                {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
-              </div>
-              
-              <button 
-                className="btn-icon" 
-                onClick={() => setCurrentDate(d => new Date(d.setDate(d.getDate() + 7)))}
-              ><ChevronRight size={20} /></button>
-            </div>
+        {/* ── Upload strip ── */}
+        <div
+          className="card"
+          style={{
+            marginBottom: 14, padding: '12px 16px',
+            border: isDragging ? '2px dashed var(--accent)' : '1px dashed var(--border)',
+            display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12,
+            cursor: 'pointer', background: isDragging ? 'rgba(232,124,58,0.06)' : 'var(--surface)',
+            transition: 'all 0.2s',
+          }}
+          onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={e => handleFileUpload(e.target.files[0])} />
+          <FileSpreadsheet size={22} color="var(--accent)" style={{ flexShrink: 0 }} />
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>Upload Staff CSV</div>
+            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>Drag &amp; drop or click to upload Utak Staff Details CSV</div>
           </div>
         </div>
 
-        {/* Weekly Grid */}
-        <div className="card full" style={{ padding: 0, overflow: 'hidden' }}>
+        {/* ─────────────── MOBILE VIEW ─────────────── */}
+        <div className="attendance-mobile">
+          {/* Day tab selector */}
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 12 }}>
+            {daysInWeek.map(day => {
+              const isActive = format(day, 'yyyy-MM-dd') === format(selectedDay, 'yyyy-MM-dd');
+              return (
+                <button key={day.toString()} onClick={() => setSelectedDay(day)} style={{
+                  flexShrink: 0, width: 44, padding: '6px 0', borderRadius: 10,
+                  border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
+                  background: isActive ? 'var(--accent)' : 'var(--surface)',
+                  color: isActive ? '#fff' : 'var(--text-2)',
+                  fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1,
+                }}>
+                  <span style={{ fontSize: 9, opacity: 0.8 }}>{format(day, 'EEE').toUpperCase()}</span>
+                  <span style={{ fontSize: 15 }}>{format(day, 'd')}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Employee cards for selected day */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {employees.map(emp => {
+              const dateStr = format(selectedDay, 'yyyy-MM-dd');
+              const dayName = format(selectedDay, 'EEE');
+              const daySched = emp.schedule?.[dayName] || null;
+              const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
+              const isOff = daySched?.isOff || (!daySched?.in);
+              const color = getStatusTextColor(record, daySched);
+
+              return (
+                <div key={emp.id} className="card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {/* Avatar */}
+                  <div style={{
+                    width: 40, height: 40, borderRadius: '50%', flexShrink: 0,
+                    background: 'rgba(232,124,58,0.12)', border: '1.5px solid rgba(232,124,58,0.3)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 16, fontWeight: 700, color: 'var(--accent)',
+                  }}>{emp.name[0]}</div>
+
+                  {/* Name */}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-1)' }}>{emp.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}</div>
+                  </div>
+
+                  {/* Times */}
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    {isOff ? (
+                      <span style={{ padding: '3px 10px', background: 'rgba(255,255,255,0.05)', borderRadius: 20, fontSize: 11, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: record ? color : 'var(--text-3)', lineHeight: 1.5 }}>
+                          {record
+                            ? (record.missingClockOut ? `${record.inTime} – ???` : `${record.inTime} – ${record.outTime}`)
+                            : 'No Data'}
+                        </div>
+                        {daySched?.in && (
+                          <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 2 }}>
+                            Sched: {daySched.in} – {daySched.out}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Edit button */}
+                  <button className="btn-icon" style={{ flexShrink: 0 }} onClick={() => openScheduleModal(emp)}>
+                    <Edit2 size={15} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ─────────────── DESKTOP TABLE ─────────────── */}
+        <div className="card full attendance-desktop" style={{ padding: 0, overflow: 'hidden' }}>
           <div className="table-wrapper">
             <table>
               <thead>
                 <tr>
-                  <th style={{ width: 180, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>
+                  <th style={{ width: 160, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>
                     Employee
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 8, fontSize: 9, fontWeight: 600, letterSpacing: '0.04em' }}>
-                      <span style={{ color: 'var(--green)', display: 'flex', alignItems: 'center', gap: 4 }}>▲ Attendance</span>
-                      <span style={{ color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 4 }}>▼ Schedule</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 6, fontSize: 9, fontWeight: 600, letterSpacing: '0.04em' }}>
+                      <span style={{ color: 'var(--green)' }}>▲ Attendance</span>
+                      <span style={{ color: 'var(--text-3)' }}>▼ Schedule</span>
                     </div>
                   </th>
                   {daysInWeek.map(day => (
-                    <th key={day.toString()} style={{ textAlign: 'center', minWidth: 100 }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{format(day, 'EEE')}</div>
+                    <th key={day.toString()} style={{ textAlign: 'center', minWidth: 90 }}>
+                      <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{format(day, 'EEE')}</div>
                       <div style={{ fontSize: 14, color: 'var(--text-1)', marginTop: 2 }}>{format(day, 'd')}</div>
                     </th>
                   ))}
-                  <th style={{ textAlign: 'center', width: 80 }}>Total Hrs</th>
+                  <th style={{ textAlign: 'center', width: 64 }}>Hrs</th>
                 </tr>
               </thead>
               <tbody>
                 {employees.map(emp => {
                   let weeklyPaidMins = 0;
-
                   return (
                     <tr key={emp.id}>
                       <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1, borderRight: '1px solid var(--border)' }}>
-                        <div style={{ fontWeight: 600, color: 'var(--text-1)' }}>{emp.name}</div>
-                        <button 
-                          className="btn-ghost btn-sm" 
-                          style={{ marginTop: 6, padding: '4px 8px', fontSize: 10 }}
-                          onClick={() => openScheduleModal(emp)}
-                        >
-                          <Edit2 size={10} style={{ marginRight: 4 }} /> Edit Sched
+                        <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-1)' }}>{emp.name}</div>
+                        <button className="btn-ghost btn-sm" style={{ marginTop: 5, padding: '3px 7px', fontSize: 10 }} onClick={() => openScheduleModal(emp)}>
+                          <Edit2 size={9} style={{ marginRight: 3 }} /> Edit Sched
                         </button>
                       </td>
-                      
                       {daysInWeek.map(day => {
-                        const dateStr = format(day, 'yyyy-MM-dd'); // ISO format matching normalizeDate output
+                        const dateStr = format(day, 'yyyy-MM-dd');
                         const dayName = format(day, 'EEE');
                         const daySched = emp.schedule ? emp.schedule[dayName] : null;
                         const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
-                        
                         if (record) weeklyPaidMins += (record.paidMinutes || 0);
 
                         return (

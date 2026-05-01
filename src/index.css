@@ -275,6 +275,26 @@ button:active { transform: scale(0.97); }
 .input:focus { border-color: var(--accent); }
 .attendance-cell:hover { transform: scale(1.05); z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
 
+/* ─── Attendance Responsive Layout ──────────────────────── */
+/* Mobile: show cards, hide table */
+.attendance-mobile  { display: flex; flex-direction: column; }
+.attendance-desktop { display: none; }
+
+@media (min-width: 768px) {
+  .attendance-mobile  { display: none; }
+  .attendance-desktop { display: block; }
+}
+
+/* Modal scrollable on small screens */
+.modal-overlay { align-items: flex-end; }
+.modal-content { max-height: 90vh; overflow-y: auto; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+
+@media (min-width: 640px) {
+  .modal-overlay { align-items: center; }
+  .modal-content { border-radius: var(--radius-lg); max-height: 85vh; }
+}
+
+
 /* ─── Date Range Picker ──────────────────────────────────── */
 .date-range-wrapper { position: relative; }
 .date-range-btn {
