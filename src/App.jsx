@@ -4,6 +4,7 @@ import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen } from 'lucide-
 import { NavLink } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
+import SalesTracking from './pages/SalesTracking';
 
 // Placeholder pages
 const Placeholder = ({ name }) => (
@@ -39,7 +40,7 @@ export default function App() {
       <main className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
         <Routes>
           <Route path="/"                          element={<Dashboard />} />
-          <Route path="/sales"                     element={<Placeholder name="Sales Tracking" />} />
+          <Route path="/sales"                     element={<SalesTracking />} />
           <Route path="/inventory/stock"           element={<Placeholder name="Stock & Supplies" />} />
           <Route path="/inventory/pricelist"       element={<Placeholder name="Pricelist" />} />
           <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
