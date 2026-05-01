@@ -101,27 +101,32 @@ function buildTrendData(transactions, start, end, granOverride) {
     if (!tx.date) continue;
     try {
       const d = parse(tx.date, 'd MMM yyyy', new Date());
-      let key;
+      let key, sortKey;
       if (gran === 'hourly') {
         const h = tx.time ? parseInt(tx.time) : 0;
         key = `${h}:00`;
+        sortKey = h;
       } else if (gran === 'daily') {
         key = format(d, 'MMM d');
+        sortKey = d.getTime();
       } else if (gran === 'weekly') {
-        // ISO week — "Week of MMM d"
         const day = d.getDay();
         const mon = new Date(d);
         mon.setDate(d.getDate() - ((day + 6) % 7));
         key = `Wk ${format(mon, 'MMM d')}`;
+        sortKey = mon.getTime();
       } else {
         key = format(d, 'MMM yyyy');
+        sortKey = d.getTime();
       }
-      const prev = map.get(key) || { sales: 0, profit: 0 };
-      map.set(key, { sales: prev.sales + tx.total, profit: prev.profit + (tx.total - tx.totalCost - tx.serviceAmount) });
+      const prev = map.get(key) || { sales: 0, profit: 0, _sort: sortKey };
+      map.set(key, { sales: prev.sales + tx.total, profit: prev.profit + (tx.total - tx.totalCost - tx.serviceAmount), _sort: Math.min(prev._sort, sortKey) });
     } catch { /* skip */ }
   }
 
-  return Array.from(map.entries()).map(([name, v]) => ({ name, ...v }));
+  return Array.from(map.entries())
+    .map(([name, v]) => ({ name, sales: v.sales, profit: v.profit, _sort: v._sort }))
+    .sort((a, b) => a._sort - b._sort);
 }
 
 // ─── Top items ────────────────────────────────────────────────
