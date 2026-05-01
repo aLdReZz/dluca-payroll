@@ -168,6 +168,7 @@ button:active { transform: scale(0.97); }
   flex: 1; margin-left: var(--sidebar-w);
   min-height: 100vh; display: flex; flex-direction: column;
   transition: margin-left var(--transition);
+  overflow-x: hidden; max-width: 100%;
 }
 .main-content.sidebar-collapsed { margin-left: 64px; }
 
@@ -182,7 +183,7 @@ button:active { transform: scale(0.97); }
 }
 .page-title { font-size: 16px; font-weight: 700; color: var(--text-1); letter-spacing: -0.3px; }
 .page-subtitle { font-size: 11px; color: var(--text-2); margin-top: 1px; }
-.page-body { padding: 20px 24px; flex: 1; }
+.page-body { padding: 20px 24px; flex: 1; overflow-x: hidden; box-sizing: border-box; }
 
 /* ─── Glass Cards ────────────────────────────────────────── */
 .card {
@@ -277,10 +278,10 @@ button:active { transform: scale(0.97); }
 
 /* ─── Attendance Responsive Layout ──────────────────────── */
 /* Mobile: show cards, hide table */
-.attendance-mobile  { display: flex; flex-direction: column; }
+.attendance-mobile  { display: flex; flex-direction: column; width: 100%; max-width: 100%; overflow-x: hidden; box-sizing: border-box; }
 .attendance-desktop { display: none; }
 
-@media (min-width: 768px) {
+@media (min-width: 600px) {
   .attendance-mobile  { display: none; }
   .attendance-desktop { display: block; }
 }
@@ -497,7 +498,7 @@ tbody tr:hover { background: var(--surface); }
 }
 
 /* ─── Responsive: Mobile ─────────────────────────────────── */
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   html { font-size: 14px; }
   .sidebar { display: none; }
   .bottom-nav { display: block; }

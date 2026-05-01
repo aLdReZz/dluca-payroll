@@ -290,21 +290,18 @@ export default function Attendance() {
         </div>
 
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
-        <div className="attendance-mobile">
+        <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
 
-          {/* View Toggle — mobile only */}
-          <div style={{ display: 'flex', gap: 4, marginBottom: 14, background: 'var(--surface)', borderRadius: 'var(--radius)', padding: 4, width: '100%' }}>
+          {/* View Toggle */}
+          <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 4, marginBottom: 14, boxSizing: 'border-box' }}>
             {[['day', 'Day View'], ['employee', 'Employee View']].map(([mode, label]) => (
-              <button
-                key={mode}
-                onClick={() => setViewMode(mode)}
-                style={{
-                  flex: 1, padding: '8px', borderRadius: 8, border: 'none',
-                  background: viewMode === mode ? 'var(--accent)' : 'transparent',
-                  color: viewMode === mode ? '#fff' : 'var(--text-3)',
-                  fontSize: 13, fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s',
-                }}
-              >{label}</button>
+              <button key={mode} onClick={() => setViewMode(mode)} style={{
+                flex: '1 1 0', minWidth: 0, padding: '8px 0', borderRadius: 8, border: 'none',
+                background: viewMode === mode ? 'var(--accent)' : 'transparent',
+                color: viewMode === mode ? '#fff' : 'var(--text-3)',
+                fontSize: 13, fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}>{label}</button>
             ))}
           </div>
 
@@ -312,7 +309,7 @@ export default function Attendance() {
           {viewMode === 'day' && (
             <>
               {/* Day tab selector */}
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 12 }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 12, width: '100%', boxSizing: 'border-box' }}>
                 {daysInWeek.map(day => {
                   const isActive = format(day, 'yyyy-MM-dd') === format(selectedDay, 'yyyy-MM-dd');
                   return (
@@ -332,7 +329,7 @@ export default function Attendance() {
               </div>
 
               {/* Employee cards for selected day */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', boxSizing: 'border-box' }}>
                 {employees.map(emp => {
                   const dateStr = format(selectedDay, 'yyyy-MM-dd');
                   const dayName = format(selectedDay, 'EEE');
@@ -341,7 +338,7 @@ export default function Attendance() {
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const color = getStatusTextColor(record, daySched);
                   return (
-                    <div key={emp.id} className="card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div key={emp.id} className="card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
                       <div style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, background: 'rgba(232,124,58,0.12)', border: '1.5px solid rgba(232,124,58,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>{emp.name[0]}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-1)' }}>{emp.name}</div>
@@ -371,7 +368,7 @@ export default function Attendance() {
           {viewMode === 'employee' && (
             <>
               {/* Employee pill selector */}
-              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, marginBottom: 14 }}>
+              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, marginBottom: 14, width: '100%', boxSizing: 'border-box' }}>
                 {employees.map(emp => {
                   const isActive = selectedEmp?.id === emp.id;
                   return (
@@ -392,7 +389,7 @@ export default function Attendance() {
 
               {/* Week breakdown for selected employee */}
               {selectedEmp ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', boxSizing: 'border-box' }}>
                   {/* Employee header card */}
                   <div className="card" style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
                     <div style={{ width: 44, height: 44, borderRadius: '50%', flexShrink: 0, background: 'rgba(232,124,58,0.15)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{selectedEmp.name[0]}</div>
@@ -416,7 +413,7 @@ export default function Attendance() {
                     return (
                       <div key={day.toString()} className="card" style={{
                         padding: '12px 14px', display: 'flex', alignItems: 'stretch', gap: 12,
-                        borderLeft: `3px solid ${borderColor}`,
+                        borderLeft: `3px solid ${borderColor}`, width: '100%', boxSizing: 'border-box', overflow: 'hidden',
                       }}>
                         {/* Day number */}
                         <div style={{ textAlign: 'center', minWidth: 32, flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
