@@ -16,15 +16,15 @@ import {
   filterTransactionsByDate, filterLineItemsByDate
 } from '../lib/utils';
 
-// ─── Chart colours ────────────────────────────────────────────
+// ─── Chart colours (matches new design system) ───────────────
 const C = {
-  accent:  '#e87c3a',
-  green:   '#34d399',
-  blue:    '#60a5fa',
-  purple:  '#a78bfa',
-  yellow:  '#fbbf24',
-  red:     '#f87171',
-  muted:   '#3a3a3a',
+  accent:  '#1EFD68',
+  green:   '#1EFD68',
+  blue:    '#5b9aff',
+  purple:  '#b18cff',
+  yellow:  '#ffd84d',
+  red:     '#ff5c5c',
+  muted:   '#1e1e2a',
 };
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -256,12 +256,12 @@ export default function Dashboard() {
 
         {/* Metric Cards */}
         <div className="metric-grid">
-          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}  icon={ShoppingBag}  color={C.green}  colorLight="rgba(52,211,153,0.12)"  />
-          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}    icon={TrendingUp}   color={C.blue}   colorLight="rgba(96,165,250,0.12)"   />
-          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)} icon={DollarSign}   color={C.accent} colorLight="rgba(232,124,58,0.12)"   />
-          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}        icon={Utensils}     color={C.purple} colorLight="rgba(167,139,250,0.12)"  />
-          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}    color={C.yellow} colorLight="rgba(251,191,36,0.12)"   />
-          <MetricCard label="Transactions"   value={totalTx.toLocaleString()} icon={BarChart2}    color={C.green}  colorLight="rgba(52,211,153,0.12)"
+          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}  icon={ShoppingBag}  color={C.green}  colorLight="rgba(30,253,104,0.10)"  />
+          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}    icon={TrendingUp}   color={C.blue}   colorLight="rgba(91,154,255,0.10)"   />
+          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)} icon={DollarSign}   color={C.green}  colorLight="rgba(30,253,104,0.10)"   />
+          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}        icon={Utensils}     color={C.purple} colorLight="rgba(177,140,255,0.10)"  />
+          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}    color={C.yellow} colorLight="rgba(255,216,77,0.10)"   />
+          <MetricCard label="Transactions"   value={totalTx.toLocaleString()} icon={BarChart2}    color={C.blue}   colorLight="rgba(91,154,255,0.10)"
             sub={`Avg ${peso(avgTx)} / order`} />
         </div>
 
