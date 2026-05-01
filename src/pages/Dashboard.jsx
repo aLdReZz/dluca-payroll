@@ -34,12 +34,13 @@ function CustomTooltip({ active, payload, label, prefix = '' }) {
   if (!active || !payload?.length) return null;
   return (
     <div style={{
-      background: 'var(--surface-2)', border: '1px solid var(--border)',
-      borderRadius: 8, padding: '10px 14px', fontSize: 13
+      background: '#1a1a24', border: '1px solid rgba(255,255,255,0.12)',
+      borderRadius: 10, padding: '10px 14px', fontSize: 13,
+      boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
     }}>
-      <p style={{ color: 'var(--text-2)', marginBottom: 6, fontSize: 12 }}>{label}</p>
+      <p style={{ color: 'rgba(255,255,255,0.6)', marginBottom: 6, fontSize: 11 }}>{label}</p>
       {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color || 'var(--text-1)', fontWeight: 600 }}>
+        <p key={i} style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>
           {prefix}{p.name}: {typeof p.value === 'number' ? p.value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p.value}
         </p>
       ))}
@@ -127,7 +128,8 @@ function buildTopItems(lineItems, n = 8) {
 
 // ─── Busiest hours ────────────────────────────────────────────
 function buildHourlyData(transactions) {
-  const counts = Array.from({ length: 24 }, (_, h) => ({ hour: `${h}:00`, count: 0, sales: 0 }));
+  const fmt12 = h => { const p = h >= 12 ? 'PM' : 'AM'; const hr = h % 12 || 12; return `${hr}${p}`; };
+  const counts = Array.from({ length: 24 }, (_, h) => ({ hour: fmt12(h), count: 0, sales: 0, _h: h }));
   for (const tx of transactions) {
     if (!tx.time) continue;
     const match = tx.time.match(/^(\d+):(\d+)([ap]m)?$/i);
@@ -341,7 +343,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
-                    <Tooltip content={<CustomTooltip />} />
+                    <Tooltip content={<CustomTooltip />} cursor={false} />
                     <Bar dataKey="count" name="Orders" fill={C.accent} radius={[4,4,0,0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -362,7 +364,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
-                    <Tooltip content={<PesoTooltip />} />
+                    <Tooltip content={<PesoTooltip />} cursor={false} />
                     <Bar dataKey="sales" name="Sales" fill={C.blue} radius={[4,4,0,0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -484,7 +486,7 @@ export default function Dashboard() {
                     <XAxis type="number" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="name" width={100}
                       tick={{ fill: 'var(--text-2)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip content={<CustomTooltip />} />
+                    <Tooltip content={<CustomTooltip />} cursor={false} />
                     <Bar dataKey="qty" name="Qty Sold" fill={C.purple} radius={[0,4,4,0]} />
                   </BarChart>
                 </ResponsiveContainer>
