@@ -405,7 +405,6 @@ export default function Attendance() {
                     </button>
                   </div>
 
-                  {/* Day-by-day rows */}
                   {daysInWeek.map(day => {
                     const dateStr = format(day, 'yyyy-MM-dd');
                     const dayName = format(day, 'EEE');
@@ -413,29 +412,42 @@ export default function Attendance() {
                     const record = staffRecords.find(r => r.staff === selectedEmp.name && r.inDate === dateStr);
                     const isOff = daySched?.isOff || !daySched?.in;
                     const color = getStatusTextColor(record, daySched);
+                    const borderColor = isOff ? 'var(--border)' : record ? color : 'rgba(255,255,255,0.08)';
                     return (
-                      <div key={day.toString()} className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 14, borderLeft: `3px solid ${isOff ? 'var(--border)' : record ? color : 'var(--border)'}` }}>
-                        {/* Day label */}
-                        <div style={{ textAlign: 'center', minWidth: 36, flexShrink: 0 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase' }}>{format(day, 'EEE')}</div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-1)', lineHeight: 1.2 }}>{format(day, 'd')}</div>
+                      <div key={day.toString()} className="card" style={{
+                        padding: '12px 14px', display: 'flex', alignItems: 'stretch', gap: 12,
+                        borderLeft: `3px solid ${borderColor}`,
+                      }}>
+                        {/* Day number */}
+                        <div style={{ textAlign: 'center', minWidth: 32, flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                          <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{format(day, 'EEE')}</div>
+                          <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-1)', lineHeight: 1 }}>{format(day, 'd')}</div>
                         </div>
-                        <div style={{ width: 1, alignSelf: 'stretch', background: 'var(--border)' }} />
-                        {/* Attendance */}
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Attendance</div>
-                          {isOff && !record ? <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-3)' }}>—</span>
-                            : record?.missingClockOut ? <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--red)' }}>⚠ Missing Clock-out</div>
-                            : record ? <div style={{ fontSize: 12, fontWeight: 700, color }}>{record.inTime} – {record.outTime}</div>
-                            : <span style={{ fontSize: 12, color: 'var(--text-3)' }}>No Data</span>}
-                        </div>
-                        {/* Schedule */}
-                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Schedule</div>
-                          {isOff
-                            ? <span style={{ padding: '2px 8px', background: 'rgba(255,255,255,0.05)', borderRadius: 12, fontSize: 10, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
-                            : <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{daySched?.in} – {daySched?.out}</div>
-                          }
+
+                        {/* Vertical divider */}
+                        <div style={{ width: 1, background: 'var(--border)', flexShrink: 0 }} />
+
+                        {/* Stacked content */}
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {/* Attendance row */}
+                          <div>
+                            <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 2 }}>Attendance</div>
+                            {record?.missingClockOut
+                              ? <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--red)' }}>⚠ Missing clock-out ({record.inTime})</div>
+                              : record
+                                ? <div style={{ fontSize: 13, fontWeight: 700, color }}>{record.inTime} – {record.outTime}</div>
+                                : <span style={{ fontSize: 12, color: 'var(--text-3)' }}>No Data</span>
+                            }
+                          </div>
+
+                          {/* Schedule row */}
+                          <div>
+                            <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 2 }}>Schedule</div>
+                            {isOff
+                              ? <span style={{ display: 'inline-block', padding: '1px 8px', background: 'rgba(255,255,255,0.05)', borderRadius: 10, fontSize: 10, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
+                              : <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{daySched?.in} – {daySched?.out}</div>
+                            }
+                          </div>
                         </div>
                       </div>
                     );
