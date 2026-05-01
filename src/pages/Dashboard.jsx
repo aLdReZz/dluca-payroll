@@ -326,14 +326,20 @@ export default function Dashboard() {
               </div>
               <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
+                  <defs>
+                    <linearGradient id="salesLine" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor={C.accent} />
+                      <stop offset="100%" stopColor={C.purple} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false}
                     tickFormatter={v => '₱' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)} />
                   <Tooltip content={<PesoTooltip />} animationDuration={0} />
                   <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text-2)' }} />
-                  <Line type="monotone" dataKey="sales"  name="Gross Sales"  stroke={C.accent} strokeWidth={2.5} dot={false} />
-                  <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2}   dot={false} strokeDasharray="4 2" />
+                  <Line type="monotone" dataKey="sales"  name="Gross Sales"  stroke="url(#salesLine)" strokeWidth={2.5} dot={false} />
+                  <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2} dot={false} strokeDasharray="4 2" />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -353,11 +359,17 @@ export default function Dashboard() {
                 </div>
                 <ResponsiveContainer width="100%" height={190}>
                   <BarChart data={hourlyData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <defs>
+                      <linearGradient id="gradHours" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#5ee0c0" />
+                        <stop offset="100%" stopColor="#3a9a8a" />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <Bar dataKey="count" name="Orders" fill={C.accent} radius={[4,4,0,0]} activeBar={{ fill: '#8fc4ff', fillOpacity: 1 }} />
+                    <Bar dataKey="count" name="Orders" fill="url(#gradHours)" radius={[4,4,0,0]} activeBar={{ fill: '#7df0d5', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -374,11 +386,17 @@ export default function Dashboard() {
                 </div>
                 <ResponsiveContainer width="100%" height={190}>
                   <BarChart data={dayData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <defs>
+                      <linearGradient id="gradDays" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#bfa3ff" />
+                        <stop offset="100%" stopColor="#7a5fcf" />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip content={<PesoTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <Bar dataKey="sales" name="Sales" fill={C.blue} radius={[4,4,0,0]} activeBar={{ fill: '#a0ccff', fillOpacity: 1 }} />
+                    <Bar dataKey="sales" name="Sales" fill="url(#gradDays)" radius={[4,4,0,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -473,12 +491,18 @@ export default function Dashboard() {
                 </div>
                 <ResponsiveContainer width="100%" height={190}>
                   <LineChart data={avgTxData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <defs>
+                      <linearGradient id="avgLine" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#ffd97a" />
+                        <stop offset="100%" stopColor="#f0a060" />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false}
                       tickFormatter={v => '₱' + v.toFixed(0)} />
                     <Tooltip content={<PesoTooltip />} animationDuration={0} />
-                    <Line type="monotone" dataKey="avg" name="Avg Value" stroke={C.yellow} strokeWidth={2.5} dot={false} />
+                    <Line type="monotone" dataKey="avg" name="Avg Value" stroke="url(#avgLine)" strokeWidth={2.5} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -495,12 +519,18 @@ export default function Dashboard() {
                 </div>
                 <ResponsiveContainer width="100%" height={190}>
                   <BarChart data={topItems} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }}>
+                    <defs>
+                      <linearGradient id="gradItems" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#f08080" />
+                        <stop offset="100%" stopColor="#f0a0c0" />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
                     <XAxis type="number" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="name" width={100}
                       tick={{ fill: 'var(--text-2)', fontSize: 11 }} axisLine={false} tickLine={false} />
                     <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <Bar dataKey="qty" name="Qty Sold" fill={C.purple} radius={[0,4,4,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }} />
+                    <Bar dataKey="qty" name="Qty Sold" fill="url(#gradItems)" radius={[0,4,4,0]} activeBar={{ fill: '#ffc0c0', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
