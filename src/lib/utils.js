@@ -82,6 +82,54 @@ export function parseTransactionsCSV(rows) {
 }
 
 // ─── Parse Utak Staff CSV ─────────────────────────────────────
+// Normalize any date string Utak might export to 'yyyy-MM-dd'
+function normalizeDate(raw) {
+  if (!raw) return '';
+  const s = raw.trim();
+  if (!s) return '';
+
+  // Already ISO: 2026-05-01
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
+  // MM/DD/YYYY or M/D/YYYY  e.g. 05/01/2026 or 5/1/2026
+  const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (mdy) {
+    const [, m, d, y] = mdy;
+    return `${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+  }
+
+  // DD/MM/YYYY  e.g. 01/05/2026
+  const dmy = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (dmy) {
+    const [, d, m, y] = dmy;
+    return `${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+  }
+
+  // "May 1, 2026" or "May 01, 2026"
+  const mname = s.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s*(\d{4})$/);
+  if (mname) {
+    const months = { jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12 };
+    const mo = months[mname[1].toLowerCase().slice(0,3)];
+    if (mo) return `${mname[3]}-${String(mo).padStart(2,'0')}-${mname[2].padStart(2,'0')}`;
+  }
+
+  // "1 May 2026"
+  const dmname = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (dmname) {
+    const months = { jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12 };
+    const mo = months[dmname[2].toLowerCase().slice(0,3)];
+    if (mo) return `${dmname[3]}-${String(mo).padStart(2,'0')}-${dmname[1].padStart(2,'0')}`;
+  }
+
+  // Fallback: try native Date parse
+  const d = new Date(s);
+  if (!isNaN(d)) {
+    return d.toISOString().slice(0,10);
+  }
+
+  return s; // give up, return as-is
+}
+
 export function parseStaffCSV(rows) {
   const records = [];
 
@@ -96,13 +144,13 @@ export function parseStaffCSV(rows) {
     const paidMinutes = (totalHrs * 60 + totalMins);
     const breakMinutes = (breakHrs * 60 + breakMins);
 
-    const inDate  = row['In Date']?.trim()  || '';
+    const inDate  = normalizeDate(row['In Date']);
     const inTime  = row['In Time']?.trim()  || '';
-    const outDate = row['Out Date']?.trim() || '';
+    const outDate = normalizeDate(row['Out Date']);
     const outTime = row['Out time']?.trim() || '';
-    const breakInDate   = row['Break In Date']?.trim()  || '';
+    const breakInDate   = normalizeDate(row['Break In Date']);
     const breakInTime   = row['Break In Time']?.trim()  || '';
-    const breakOutDate  = row['Break Out Date']?.trim() || '';
+    const breakOutDate  = normalizeDate(row['Break Out Date']);
     const breakOutTime  = row['Break Out time']?.trim() || '';
 
     const missingClockOut = inDate && !outDate;
@@ -113,7 +161,7 @@ export function parseStaffCSV(rows) {
       outDate, outTime,
       breakInDate, breakInTime,
       breakOutDate, breakOutTime,
-      paidMinutes,    // total duration already break-deducted by Utak
+      paidMinutes,
       breakMinutes,
       missingClockOut
     });

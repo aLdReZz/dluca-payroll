@@ -234,7 +234,7 @@ export default function Attendance() {
                       </td>
                       
                       {daysInWeek.map(day => {
-                        const dateStr = format(day, 'd MMM yyyy'); // matches CSV format "1 May 2026"
+                        const dateStr = format(day, 'yyyy-MM-dd'); // ISO format matching normalizeDate output
                         const dayName = format(day, 'EEE');
                         const daySched = emp.schedule ? emp.schedule[dayName] : null;
                         const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
