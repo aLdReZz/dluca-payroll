@@ -29,6 +29,19 @@ const C = {
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+// ─── Animated sliding cursor for bar charts ───────────────────
+function SlidingCursor({ x, y, width, height }) {
+  if (x == null || y == null) return null;
+  return (
+    <rect
+      x={x} y={y} width={width} height={height}
+      rx={4} ry={4}
+      fill="rgba(255,255,255,0.05)"
+      style={{ transition: 'x 0.15s ease, y 0.15s ease, width 0.15s ease, height 0.15s ease' }}
+    />
+  );
+}
+
 // ─── Recharts custom tooltip ──────────────────────────────────
 function CustomTooltip({ active, payload, label, prefix = '' }) {
   if (!active || !payload?.length) return null;
@@ -343,7 +356,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
-                    <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)', radius: 4 }} animationDuration={0} />
+                    <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
                     <Bar dataKey="count" name="Orders" fill={C.accent} radius={[4,4,0,0]} activeBar={{ fill: '#8fc4ff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -364,7 +377,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
-                    <Tooltip content={<PesoTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)', radius: 4 }} animationDuration={0} />
+                    <Tooltip content={<PesoTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
                     <Bar dataKey="sales" name="Sales" fill={C.blue} radius={[4,4,0,0]} activeBar={{ fill: '#a0ccff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -486,7 +499,7 @@ export default function Dashboard() {
                     <XAxis type="number" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="name" width={100}
                       tick={{ fill: 'var(--text-2)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)', radius: 4 }} animationDuration={0} />
+                    <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
                     <Bar dataKey="qty" name="Qty Sold" fill={C.purple} radius={[0,4,4,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
