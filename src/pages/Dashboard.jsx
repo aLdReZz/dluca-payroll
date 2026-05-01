@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine
 } from 'recharts';
 import {
   TrendingUp, TrendingDown, ShoppingBag, Utensils,
@@ -354,7 +354,15 @@ export default function Dashboard() {
                     <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Clock size={14} color="var(--accent)" /> Busiest Hours
                     </div>
-                    <div className="chart-subtitle">Transaction volume by hour</div>
+                    <div className="chart-subtitle">
+                      Transaction volume by hour
+                      {hourlyData.length > 0 && (() => {
+                        const avg = hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length;
+                        const peak = hourlyData.reduce((a, b) => b.count > a.count ? b : a, hourlyData[0]);
+                        const slow = hourlyData.reduce((a, b) => b.count < a.count ? b : a, hourlyData[0]);
+                        return <> · Peak <span style={{ color: '#5ee0c0', fontWeight: 600 }}>{peak.hour}</span> · Slow <span style={{ color: 'var(--red)', fontWeight: 600 }}>{slow.hour}</span></>;
+                      })()}
+                    </div>
                   </div>
                 </div>
                 <ResponsiveContainer width="100%" height={190}>
@@ -364,12 +372,22 @@ export default function Dashboard() {
                         <stop offset="0%" stopColor="#5ee0c0" />
                         <stop offset="100%" stopColor="#3a9a8a" />
                       </linearGradient>
+                      <linearGradient id="gradHoursDim" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#3a7a6e" stopOpacity={0.5} />
+                        <stop offset="100%" stopColor="#2a5a50" stopOpacity={0.4} />
+                      </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <Bar dataKey="count" name="Orders" fill="url(#gradHours)" radius={[4,4,0,0]} activeBar={{ fill: '#7df0d5', fillOpacity: 1 }} />
+                    <ReferenceLine y={hourlyData.length ? hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length : 0} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
+                    <Bar dataKey="count" name="Orders" radius={[4,4,0,0]} activeBar={{ fill: '#7df0d5', fillOpacity: 1 }}>
+                      {hourlyData.map((entry, i) => {
+                        const avg = hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length;
+                        return <Cell key={i} fill={entry.count >= avg ? 'url(#gradHours)' : 'url(#gradHoursDim)'} />;
+                      })}
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -381,7 +399,15 @@ export default function Dashboard() {
                     <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <CalendarDays size={14} color="var(--blue)" /> Busiest Days
                     </div>
-                    <div className="chart-subtitle">Sales by day of the week</div>
+                    <div className="chart-subtitle">
+                      Sales by day of the week
+                      {dayData.length > 0 && (() => {
+                        const avg = dayData.reduce((s, d) => s + d.sales, 0) / dayData.length;
+                        const peak = dayData.reduce((a, b) => b.sales > a.sales ? b : a, dayData[0]);
+                        const slow = dayData.filter(d => d.sales > 0).reduce((a, b) => b.sales < a.sales ? b : a, dayData[0]);
+                        return <> · Peak <span style={{ color: '#bfa3ff', fontWeight: 600 }}>{peak.day}</span> · Slow <span style={{ color: 'var(--red)', fontWeight: 600 }}>{slow.day}</span></>;
+                      })()}
+                    </div>
                   </div>
                 </div>
                 <ResponsiveContainer width="100%" height={190}>
@@ -391,12 +417,22 @@ export default function Dashboard() {
                         <stop offset="0%" stopColor="#bfa3ff" />
                         <stop offset="100%" stopColor="#7a5fcf" />
                       </linearGradient>
+                      <linearGradient id="gradDaysDim" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6a5a8a" stopOpacity={0.5} />
+                        <stop offset="100%" stopColor="#4a3a6a" stopOpacity={0.4} />
+                      </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip content={<PesoTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <Bar dataKey="sales" name="Sales" fill="url(#gradDays)" radius={[4,4,0,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }} />
+                    <ReferenceLine y={dayData.reduce((s, d) => s + d.sales, 0) / dayData.length} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
+                    <Bar dataKey="sales" name="Sales" radius={[4,4,0,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }}>
+                      {dayData.map((entry, i) => {
+                        const avg = dayData.reduce((s, d) => s + d.sales, 0) / dayData.length;
+                        return <Cell key={i} fill={entry.sales >= avg ? 'url(#gradDays)' : 'url(#gradDaysDim)'} />;
+                      })}
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
