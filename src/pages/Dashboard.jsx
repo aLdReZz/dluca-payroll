@@ -247,14 +247,56 @@ export default function Dashboard() {
     ].filter(d => d.value > 0);
   }, [filteredTx]);
 
-  // Payment method
+  // Payment method — parse split payments like "Cash 11199.91 gcash 636"
   const paymentData = useMemo(() => {
-    const map = new Map();
+    const CANONICAL = ['Cash', 'GCash', 'Grab', 'Credit', 'Card'];
+    const normalize = (s) => {
+      const l = s.toLowerCase().trim();
+      if (l === 'cash') return 'Cash';
+      if (l === 'gcash') return 'GCash';
+      if (l === 'grab') return 'Grab';
+      if (l === 'credit') return 'Credit';
+      if (l === 'card') return 'Card';
+      return null;
+    };
+    const totals = {};
+    CANONICAL.forEach(c => totals[c] = 0);
+
     for (const tx of filteredTx) {
-      const key = tx.paymentType || 'Other';
-      map.set(key, (map.get(key) || 0) + tx.total);
+      const raw = (tx.paymentType || '').trim();
+      if (!raw) continue;
+
+      // Try to parse split: "Cash 11199.91 gcash 636"
+      // Pattern: methodName amount [methodName amount ...]
+      const splitRegex = /([a-zA-Z]+)\s+([\d.]+)/g;
+      const matches = [...raw.matchAll(splitRegex)];
+
+      if (matches.length >= 2) {
+        // Split payment — distribute each parsed amount
+        for (const m of matches) {
+          const cat = normalize(m[1]);
+          const amt = parseFloat(m[2]) || 0;
+          if (cat) totals[cat] += amt;
+        }
+      } else {
+        // Single payment method — assign the full tx total
+        const cat = normalize(raw);
+        if (cat) {
+          totals[cat] += tx.total;
+        } else {
+          // Fallback: try first word
+          const firstWord = raw.split(/\s/)[0];
+          const fallback = normalize(firstWord);
+          if (fallback) totals[fallback] += tx.total;
+          else {
+            totals['Other'] = (totals['Other'] || 0) + tx.total;
+          }
+        }
+      }
     }
-    return Array.from(map.entries()).map(([name, value]) => ({ name, value }));
+    return Object.entries(totals)
+      .filter(([, v]) => v > 0)
+      .map(([name, value]) => ({ name, value }));
   }, [filteredTx]);
 
   const PIE_COLORS = [C.accent, C.blue, C.green, C.purple, C.yellow];
