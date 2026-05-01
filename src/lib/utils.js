@@ -1,0 +1,211 @@
+import { parse } from 'date-fns';
+
+// ─── Format currency ─────────────────────────────────────────
+export function peso(n) {
+  if (n == null || isNaN(n)) return '₱0.00';
+  return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// ─── Parse Utak Transactions CSV ─────────────────────────────
+// Returns an array of transaction objects (one per unique Transaction ID)
+// and an array of line items
+export function parseTransactionsCSV(rows) {
+  // rows = parsed PapaParse data (array of objects with header keys)
+  const txMap = new Map();
+  const lineItems = [];
+
+  for (const row of rows) {
+    if (!row['Transaction ID']) continue;
+
+    const txId = row['Transaction ID'].toString().trim();
+    const date = row['Date']?.trim();
+    const time = row['Time']?.trim();
+    const receiptNo = row['Receipt No.']?.trim();
+    const paymentType = row['Payment Type']?.trim() || '';
+    const type = row['Type']?.trim() || '';  // dineIn / takeOut
+    const cashier = row['Cashier']?.trim() || '';
+    const refunded = row['Refunded']?.toString().trim().toLowerCase() === 'true';
+
+    // Transaction-level totals (only on first row)
+    const total = parseFloat(row['Total']) || 0;
+    const totalCost = parseFloat(row['Total Cost']) || 0;
+
+    // Service amount (per item, sum per tx later)
+    const serviceAmt = parseFloat(row['Service Amount']) || 0;
+
+    if (!txMap.has(txId)) {
+      txMap.set(txId, {
+        id: txId,
+        date,
+        time,
+        receiptNo,
+        paymentType,
+        type,
+        cashier,
+        total,      // Gross Sales contribution
+        totalCost,  // COGS
+        serviceAmount: serviceAmt,
+        refunded,
+        items: []
+      });
+    } else {
+      // Add service amount from subsequent rows
+      const tx = txMap.get(txId);
+      tx.serviceAmount += serviceAmt;
+    }
+
+    // Line item
+    const item = {
+      txId,
+      date,
+      time,
+      category:   row['Category']?.trim() || '',
+      item:       row['Item']?.trim() || '',
+      option:     row['Option']?.trim() || '',
+      quantity:   parseFloat(row['Quantity']) || 0,
+      pricePerUnit: parseFloat(row['Price per Unit']) || 0,
+      grossPrice:   parseFloat(row['Gross Price']) || 0,
+      discountedPrice: parseFloat(row['Discounted Price']) || 0,
+      cost:         parseFloat(row['Cost']) || 0,
+      refunded,
+      cashier,
+      type,
+      paymentType
+    };
+
+    txMap.get(txId).items.push(item);
+    lineItems.push(item);
+  }
+
+  const transactions = Array.from(txMap.values());
+  return { transactions, lineItems };
+}
+
+// ─── Parse Utak Staff CSV ─────────────────────────────────────
+export function parseStaffCSV(rows) {
+  const records = [];
+
+  for (const row of rows) {
+    if (!row['Staff']) continue;
+
+    const totalHrs  = parseFloat(row['Total Duration Hours']) || 0;
+    const totalMins = parseFloat(row['Total Duration Mins'])  || 0;
+    const breakHrs  = parseFloat(row['Total Break Duration Hours']) || 0;
+    const breakMins = parseFloat(row['Total Break Duration Mins'])  || 0;
+
+    const paidMinutes = (totalHrs * 60 + totalMins);
+    const breakMinutes = (breakHrs * 60 + breakMins);
+
+    const inDate  = row['In Date']?.trim()  || '';
+    const inTime  = row['In Time']?.trim()  || '';
+    const outDate = row['Out Date']?.trim() || '';
+    const outTime = row['Out time']?.trim() || '';
+    const breakInDate   = row['Break In Date']?.trim()  || '';
+    const breakInTime   = row['Break In Time']?.trim()  || '';
+    const breakOutDate  = row['Break Out Date']?.trim() || '';
+    const breakOutTime  = row['Break Out time']?.trim() || '';
+
+    const missingClockOut = inDate && !outDate;
+
+    records.push({
+      staff: row['Staff']?.trim(),
+      inDate, inTime,
+      outDate, outTime,
+      breakInDate, breakInTime,
+      breakOutDate, breakOutTime,
+      paidMinutes,    // total duration already break-deducted by Utak
+      breakMinutes,
+      missingClockOut
+    });
+  }
+  return records;
+}
+
+// ─── Compute dashboard metrics ────────────────────────────────
+export function computeMetrics(transactions) {
+  let grossSales   = 0;
+  let cogs         = 0;
+  let serviceCharge = 0;
+
+  for (const tx of transactions) {
+    if (tx.refunded) continue;
+    grossSales    += tx.total;
+    cogs          += tx.totalCost;
+    serviceCharge += tx.serviceAmount;
+  }
+
+  const netSales    = grossSales - serviceCharge;
+  const grossProfit = netSales - cogs;
+
+  return { grossSales, netSales, cogs, serviceCharge, grossProfit };
+}
+
+// ─── Date range helpers ───────────────────────────────────────
+import { startOfDay, endOfDay, startOfWeek, endOfWeek,
+         startOfMonth, endOfMonth, startOfQuarter, endOfQuarter,
+         startOfYear, endOfYear, subWeeks, subMonths, subQuarters,
+         isWithinInterval, subDays } from 'date-fns';
+
+export const DATE_RANGES = [
+  { label: 'Today',          key: 'today' },
+  { label: 'Yesterday',      key: 'yesterday' },
+  { label: 'This Week',      key: 'this_week' },
+  { label: 'Last Week',      key: 'last_week' },
+  { label: 'This Month',     key: 'this_month' },
+  { label: 'Last Month',     key: 'last_month' },
+  { label: 'This Quarter',   key: 'this_quarter' },
+  { label: 'Last Quarter',   key: 'last_quarter' },
+  { label: 'This Year',      key: 'this_year' },
+  { label: 'Custom Range',   key: 'custom' },
+];
+
+export function getDateRange(key, customStart, customEnd) {
+  const now = new Date();
+  switch (key) {
+    case 'today':        return { start: startOfDay(now), end: endOfDay(now) };
+    case 'yesterday':    return { start: startOfDay(subDays(now,1)), end: endOfDay(subDays(now,1)) };
+    case 'this_week':    return { start: startOfWeek(now,{weekStartsOn:1}), end: endOfWeek(now,{weekStartsOn:1}) };
+    case 'last_week': {
+      const lw = subWeeks(now,1);
+      return { start: startOfWeek(lw,{weekStartsOn:1}), end: endOfWeek(lw,{weekStartsOn:1}) };
+    }
+    case 'this_month':   return { start: startOfMonth(now), end: endOfMonth(now) };
+    case 'last_month': {
+      const lm = subMonths(now,1);
+      return { start: startOfMonth(lm), end: endOfMonth(lm) };
+    }
+    case 'this_quarter':  return { start: startOfQuarter(now), end: endOfQuarter(now) };
+    case 'last_quarter': {
+      const lq = subQuarters(now,1);
+      return { start: startOfQuarter(lq), end: endOfQuarter(lq) };
+    }
+    case 'this_year':    return { start: startOfYear(now), end: endOfYear(now) };
+    case 'custom':
+      return {
+        start: customStart ? startOfDay(new Date(customStart)) : startOfMonth(now),
+        end:   customEnd   ? endOfDay(new Date(customEnd))     : endOfMonth(now)
+      };
+    default:             return { start: startOfMonth(now), end: endOfMonth(now) };
+  }
+}
+
+export function filterTransactionsByDate(transactions, start, end) {
+  return transactions.filter(tx => {
+    if (!tx.date) return false;
+    // Parse "1 May 2026" format
+    try {
+      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      return isWithinInterval(d, { start, end });
+    } catch { return false; }
+  });
+}
+
+export function filterLineItemsByDate(items, start, end) {
+  return items.filter(item => {
+    if (!item.date) return false;
+    try {
+      const d = parse(item.date, 'd MMM yyyy', new Date());
+      return isWithinInterval(d, { start, end });
+    } catch { return false; }
+  });
+}

@@ -1,0 +1,475 @@
+import React, { useMemo, useState } from 'react';
+import {
+  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+} from 'recharts';
+import {
+  TrendingUp, TrendingDown, ShoppingBag, Utensils,
+  DollarSign, Percent, BarChart2, Clock, CalendarDays,
+  CreditCard, ArrowUpRight
+} from 'lucide-react';
+import { parse, format, getHours, getDay, differenceInDays, differenceInMonths } from 'date-fns';
+import { useApp } from '../context/AppContext';
+import DateRangePicker from '../components/DateRangePicker';
+import {
+  peso, computeMetrics, getDateRange,
+  filterTransactionsByDate, filterLineItemsByDate
+} from '../lib/utils';
+
+// ─── Chart colours ────────────────────────────────────────────
+const C = {
+  accent:  '#e87c3a',
+  green:   '#34d399',
+  blue:    '#60a5fa',
+  purple:  '#a78bfa',
+  yellow:  '#fbbf24',
+  red:     '#f87171',
+  muted:   '#3a3a3a',
+};
+
+const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+// ─── Recharts custom tooltip ──────────────────────────────────
+function CustomTooltip({ active, payload, label, prefix = '' }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div style={{
+      background: 'var(--surface-2)', border: '1px solid var(--border)',
+      borderRadius: 8, padding: '10px 14px', fontSize: 13
+    }}>
+      <p style={{ color: 'var(--text-2)', marginBottom: 6, fontSize: 12 }}>{label}</p>
+      {payload.map((p, i) => (
+        <p key={i} style={{ color: p.color || 'var(--text-1)', fontWeight: 600 }}>
+          {prefix}{p.name}: {typeof p.value === 'number' ? p.value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p.value}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function PesoTooltip(props) { return <CustomTooltip {...props} prefix="₱" />; }
+
+// ─── Metric card ──────────────────────────────────────────────
+function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir }) {
+  return (
+    <div className="metric-card fade-in">
+      <div className="metric-header">
+        <span className="metric-label">{label}</span>
+        <div className="metric-icon" style={{ background: colorLight, color }}>
+          <Icon size={16} />
+        </div>
+      </div>
+      <div className="metric-value">{value}</div>
+      {sub && (
+        <div className={`metric-sub ${subDir}`}>
+          {subDir === 'up' ? <TrendingUp size={12}/> : subDir === 'down' ? <TrendingDown size={12}/> : null}
+          {sub}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Chart granularity ────────────────────────────────────────
+function getGranularity(start, end) {
+  const days = differenceInDays(end, start);
+  if (days <= 1)   return 'hourly';
+  if (days <= 90)  return 'daily';
+  return 'monthly';
+}
+
+// ─── Build sales trend data ───────────────────────────────────
+function buildTrendData(transactions, start, end) {
+  const gran = getGranularity(start, end);
+  const map = new Map();
+
+  for (const tx of transactions) {
+    if (!tx.date) continue;
+    try {
+      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      let key;
+      if (gran === 'hourly') {
+        const h = tx.time ? parseInt(tx.time) : 0;
+        key = `${h}:00`;
+      } else if (gran === 'daily') {
+        key = format(d, 'MMM d');
+      } else {
+        key = format(d, 'MMM yyyy');
+      }
+      const prev = map.get(key) || { sales: 0, profit: 0 };
+      map.set(key, { sales: prev.sales + tx.total, profit: prev.profit + (tx.total - tx.totalCost - tx.serviceAmount) });
+    } catch { /* skip */ }
+  }
+
+  return Array.from(map.entries()).map(([name, v]) => ({ name, ...v }));
+}
+
+// ─── Top items ────────────────────────────────────────────────
+function buildTopItems(lineItems, n = 8) {
+  const map = new Map();
+  for (const li of lineItems) {
+    if (li.refunded) continue;
+    const key = li.item || 'Unknown';
+    const prev = map.get(key) || { qty: 0, revenue: 0 };
+    map.set(key, { qty: prev.qty + li.quantity, revenue: prev.revenue + li.grossPrice });
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[1].qty - a[1].qty)
+    .slice(0, n)
+    .map(([name, v]) => ({ name, qty: v.qty, revenue: v.revenue }));
+}
+
+// ─── Busiest hours ────────────────────────────────────────────
+function buildHourlyData(transactions) {
+  const counts = Array.from({ length: 24 }, (_, h) => ({ hour: `${h}:00`, count: 0, sales: 0 }));
+  for (const tx of transactions) {
+    if (!tx.time) continue;
+    const match = tx.time.match(/^(\d+):(\d+)([ap]m)?$/i);
+    if (!match) continue;
+    let h = parseInt(match[1]);
+    const ampm = (match[3] || '').toLowerCase();
+    if (ampm === 'pm' && h !== 12) h += 12;
+    if (ampm === 'am' && h === 12) h = 0;
+    if (h >= 0 && h < 24) {
+      counts[h].count += 1;
+      counts[h].sales += tx.total;
+    }
+  }
+  return counts.filter(d => d.count > 0);
+}
+
+// ─── Busiest days ─────────────────────────────────────────────
+function buildDayData(transactions) {
+  const map = { Mon:0, Tue:0, Wed:0, Thu:0, Fri:0, Sat:0, Sun:0 };
+  const salesMap = { Mon:0, Tue:0, Wed:0, Thu:0, Fri:0, Sat:0, Sun:0 };
+  for (const tx of transactions) {
+    if (!tx.date) continue;
+    try {
+      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      const dayIdx = (getDay(d) + 6) % 7; // Mon=0
+      const dayName = DAYS_OF_WEEK[dayIdx];
+      map[dayName]++;
+      salesMap[dayName] += tx.total;
+    } catch { /* skip */ }
+  }
+  return DAYS_OF_WEEK.map(d => ({ day: d, count: map[d], sales: salesMap[d] }));
+}
+
+// ─── Avg transaction value ────────────────────────────────────
+function buildAvgTxData(transactions, start, end) {
+  const gran = getGranularity(start, end);
+  const map = new Map();
+  for (const tx of transactions) {
+    if (!tx.date || !tx.total) continue;
+    try {
+      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      const key = gran === 'hourly' ? format(d, 'ha') :
+                  gran === 'daily'  ? format(d, 'MMM d') :
+                                      format(d, 'MMM yyyy');
+      const prev = map.get(key) || { total: 0, count: 0 };
+      map.set(key, { total: prev.total + tx.total, count: prev.count + 1 });
+    } catch { /* skip */ }
+  }
+  return Array.from(map.entries()).map(([name, v]) => ({
+    name, avg: v.count ? v.total / v.count : 0
+  }));
+}
+
+// ─── Dashboard ────────────────────────────────────────────────
+export default function Dashboard() {
+  const { transactions, lineItems } = useApp();
+  const [rangeKey, setRangeKey] = useState('this_month');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+
+  const { start, end } = useMemo(
+    () => getDateRange(rangeKey, customStart, customEnd),
+    [rangeKey, customStart, customEnd]
+  );
+
+  const filteredTx = useMemo(
+    () => filterTransactionsByDate(transactions, start, end),
+    [transactions, start, end]
+  );
+
+  const filteredItems = useMemo(
+    () => filterLineItemsByDate(lineItems, start, end),
+    [lineItems, start, end]
+  );
+
+  const metrics = useMemo(() => computeMetrics(filteredTx), [filteredTx]);
+
+  // Chart data
+  const trendData   = useMemo(() => buildTrendData(filteredTx, start, end), [filteredTx, start, end]);
+  const topItems    = useMemo(() => buildTopItems(filteredItems), [filteredItems]);
+  const hourlyData  = useMemo(() => buildHourlyData(filteredTx), [filteredTx]);
+  const dayData     = useMemo(() => buildDayData(filteredTx), [filteredTx]);
+  const avgTxData   = useMemo(() => buildAvgTxData(filteredTx, start, end), [filteredTx, start, end]);
+
+  // Dine-in vs Takeout
+  const orderTypeData = useMemo(() => {
+    let dineIn = 0, takeOut = 0;
+    for (const tx of filteredTx) {
+      if (tx.type === 'dineIn') dineIn += tx.total;
+      else takeOut += tx.total;
+    }
+    return [
+      { name: 'Dine-in',  value: dineIn },
+      { name: 'Takeout',  value: takeOut },
+    ].filter(d => d.value > 0);
+  }, [filteredTx]);
+
+  // Payment method
+  const paymentData = useMemo(() => {
+    const map = new Map();
+    for (const tx of filteredTx) {
+      const key = tx.paymentType || 'Other';
+      map.set(key, (map.get(key) || 0) + tx.total);
+    }
+    return Array.from(map.entries()).map(([name, value]) => ({ name, value }));
+  }, [filteredTx]);
+
+  const PIE_COLORS = [C.accent, C.blue, C.green, C.purple, C.yellow];
+
+  const totalTx = filteredTx.length;
+  const avgTx = totalTx ? metrics.grossSales / totalTx : 0;
+
+  const isEmpty = filteredTx.length === 0;
+
+  return (
+    <div>
+      {/* Page header */}
+      <div className="page-header">
+        <div>
+          <div className="page-title">Dashboard</div>
+          <div className="page-subtitle">A snapshot of your cafe's performance</div>
+        </div>
+        <DateRangePicker
+          value={rangeKey}
+          customStart={customStart}
+          customEnd={customEnd}
+          onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); }}
+        />
+      </div>
+
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+
+        {/* Metric Cards */}
+        <div className="metric-grid">
+          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}  icon={ShoppingBag}  color={C.green}  colorLight="rgba(52,211,153,0.12)"  />
+          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}    icon={TrendingUp}   color={C.blue}   colorLight="rgba(96,165,250,0.12)"   />
+          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)} icon={DollarSign}   color={C.accent} colorLight="rgba(232,124,58,0.12)"   />
+          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}        icon={Utensils}     color={C.purple} colorLight="rgba(167,139,250,0.12)"  />
+          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}    color={C.yellow} colorLight="rgba(251,191,36,0.12)"   />
+          <MetricCard label="Transactions"   value={totalTx.toLocaleString()} icon={BarChart2}    color={C.green}  colorLight="rgba(52,211,153,0.12)"
+            sub={`Avg ${peso(avgTx)} / order`} />
+        </div>
+
+        {isEmpty && (
+          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+            <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No sales data yet</div>
+            <div style={{ color: 'var(--text-2)', fontSize: 13 }}>
+              Upload a Utak transactions CSV from the Sales Tracking page to see your dashboard.
+            </div>
+          </div>
+        )}
+
+        {!isEmpty && (
+          <>
+            {/* Sales Trend */}
+            <div className="chart-card full fade-in">
+              <div className="chart-header">
+                <div>
+                  <div className="chart-title">Sales Trend</div>
+                  <div className="chart-subtitle">Gross Sales &amp; Gross Profit over time</div>
+                </div>
+              </div>
+              <ResponsiveContainer width="100%" height={220}>
+                <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false}
+                    tickFormatter={v => '₱' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)} />
+                  <Tooltip content={<PesoTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text-2)' }} />
+                  <Line type="monotone" dataKey="sales"  name="Gross Sales"  stroke={C.accent} strokeWidth={2.5} dot={false} />
+                  <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2}   dot={false} strokeDasharray="4 2" />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* 2-col charts grid */}
+            <div className="charts-grid">
+
+              {/* Busiest Hours */}
+              <div className="chart-card fade-in">
+                <div className="chart-header">
+                  <div>
+                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Clock size={14} color="var(--accent)" /> Busiest Hours
+                    </div>
+                    <div className="chart-subtitle">Transaction volume by hour</div>
+                  </div>
+                </div>
+                <ResponsiveContainer width="100%" height={190}>
+                  <BarChart data={hourlyData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis hide />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Bar dataKey="count" name="Orders" fill={C.accent} radius={[4,4,0,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Busiest Days */}
+              <div className="chart-card fade-in">
+                <div className="chart-header">
+                  <div>
+                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <CalendarDays size={14} color="var(--blue)" /> Busiest Days
+                    </div>
+                    <div className="chart-subtitle">Sales by day of the week</div>
+                  </div>
+                </div>
+                <ResponsiveContainer width="100%" height={190}>
+                  <BarChart data={dayData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis hide />
+                    <Tooltip content={<PesoTooltip />} />
+                    <Bar dataKey="sales" name="Sales" fill={C.blue} radius={[4,4,0,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Dine-in vs Takeout */}
+              <div className="chart-card fade-in">
+                <div className="chart-header">
+                  <div>
+                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Utensils size={14} color="var(--purple)" /> Order Type
+                    </div>
+                    <div className="chart-subtitle">Dine-in vs Takeout split</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
+                  <ResponsiveContainer width="60%" height={180}>
+                    <PieChart>
+                      <Pie data={orderTypeData} dataKey="value" cx="50%" cy="50%"
+                        innerRadius={50} outerRadius={75} paddingAngle={3}>
+                        {orderTypeData.map((_, i) => (
+                          <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(v) => peso(v)} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {orderTypeData.map((d, i) => (
+                      <div key={d.name}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                          <div style={{ width: 10, height: 10, borderRadius: '50%', background: PIE_COLORS[i] }} />
+                          <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{d.name}</span>
+                        </div>
+                        <div style={{ fontSize: 14, fontWeight: 600 }}>{peso(d.value)}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                          {metrics.grossSales ? ((d.value / metrics.grossSales) * 100).toFixed(1) : 0}%
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Payment Method */}
+              <div className="chart-card fade-in">
+                <div className="chart-header">
+                  <div>
+                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <CreditCard size={14} color="var(--green)" /> Payment Method
+                    </div>
+                    <div className="chart-subtitle">Cash vs GCash split</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center' }}>
+                  <ResponsiveContainer width="60%" height={180}>
+                    <PieChart>
+                      <Pie data={paymentData} dataKey="value" cx="50%" cy="50%"
+                        innerRadius={50} outerRadius={75} paddingAngle={3}>
+                        {paymentData.map((_, i) => (
+                          <Cell key={i} fill={[C.green, C.blue, C.purple][i % 3]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(v) => peso(v)} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {paymentData.map((d, i) => (
+                      <div key={d.name}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                          <div style={{ width: 10, height: 10, borderRadius: '50%', background: [C.green, C.blue, C.purple][i % 3] }} />
+                          <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{d.name}</span>
+                        </div>
+                        <div style={{ fontSize: 14, fontWeight: 600 }}>{peso(d.value)}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                          {metrics.grossSales ? ((d.value / metrics.grossSales) * 100).toFixed(1) : 0}%
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Avg Transaction Value */}
+              <div className="chart-card fade-in">
+                <div className="chart-header">
+                  <div>
+                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <ArrowUpRight size={14} color="var(--yellow)" /> Avg. Transaction Value
+                    </div>
+                    <div className="chart-subtitle">How much each customer spends on average</div>
+                  </div>
+                </div>
+                <ResponsiveContainer width="100%" height={190}>
+                  <LineChart data={avgTxData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false}
+                      tickFormatter={v => '₱' + v.toFixed(0)} />
+                    <Tooltip content={<PesoTooltip />} />
+                    <Line type="monotone" dataKey="avg" name="Avg Value" stroke={C.yellow} strokeWidth={2.5} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Top Items */}
+              <div className="chart-card fade-in">
+                <div className="chart-header">
+                  <div>
+                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      🏆 Top Selling Items
+                    </div>
+                    <div className="chart-subtitle">By quantity sold</div>
+                  </div>
+                </div>
+                <ResponsiveContainer width="100%" height={190}>
+                  <BarChart data={topItems} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
+                    <XAxis type="number" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="name" width={100}
+                      tick={{ fill: 'var(--text-2)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Bar dataKey="qty" name="Qty Sold" fill={C.purple} radius={[0,4,4,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
