@@ -8,20 +8,33 @@ export function AppProvider({ children }) {
   const [transactions, setTransactions] = useState(() => db.get('transactions', []));
   const [lineItems, setLineItems]       = useState(() => db.get('lineItems', []));
   const [staffRecords, setStaffRecords] = useState(() => db.get('staffRecords', []));
+  const defaultSchedule = {
+    Mon: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Tue: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Wed: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Thu: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Fri: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Sat: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+    Sun: { isOff: false, in: '10:00 AM', out: '07:00 PM' },
+  };
+
   const DEFAULT_EMPLOYEES = [
-    { id: '1', name: 'Yuri', role: 'Barista', rate: 53.12, scheduleStart: '10:00' },
-    { id: '2', name: 'Anthony', role: 'Barista', rate: 50.00, scheduleStart: '10:00' },
-    { id: '3', name: 'Jorieza', role: 'Server', rate: 53.00, scheduleStart: '10:00' },
-    { id: '4', name: 'Jiee', role: 'Server', rate: 50.00, scheduleStart: '10:00' },
-    { id: '5', name: 'Randy', role: 'Kitchen Staff', rate: 50.00, scheduleStart: '10:00' },
-    { id: '6', name: 'Donnel', role: 'Kitchen Staff', rate: 53.00, scheduleStart: '10:00' },
-    { id: '7', name: 'Lance', role: 'Assistant Baker', rate: 50.00, scheduleStart: '10:00' },
-    { id: '8', name: 'Paul', role: 'Sanitation Staff', rate: 50.00, scheduleStart: '10:00' },
+    { id: '1', name: 'Yuri', role: 'Barista', rate: 53.12, schedule: defaultSchedule },
+    { id: '2', name: 'Anthony', role: 'Barista', rate: 50.00, schedule: defaultSchedule },
+    { id: '3', name: 'Jorieza', role: 'Server', rate: 53.00, schedule: defaultSchedule },
+    { id: '4', name: 'Jiee', role: 'Server', rate: 50.00, schedule: defaultSchedule },
+    { id: '5', name: 'Randy', role: 'Kitchen Staff', rate: 50.00, schedule: defaultSchedule },
+    { id: '6', name: 'Donnel', role: 'Kitchen Staff', rate: 53.00, schedule: defaultSchedule },
+    { id: '7', name: 'Lance', role: 'Assistant Baker', rate: 50.00, schedule: defaultSchedule },
+    { id: '8', name: 'Paul', role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule },
   ];
 
   const [employees, setEmployees]       = useState(() => {
     const saved = db.get('employees', []);
-    return saved.length > 0 ? saved : DEFAULT_EMPLOYEES;
+    if (saved.length > 0) {
+      return saved.map(emp => ({ ...emp, schedule: emp.schedule || defaultSchedule }));
+    }
+    return DEFAULT_EMPLOYEES;
   });
   const [expenses, setExpenses]         = useState(() => db.get('expenses', []));
   const [incomeEntries, setIncomeEntries] = useState(() => db.get('incomeEntries', []));
@@ -77,6 +90,10 @@ export function AppProvider({ children }) {
     });
   }
 
+  function updateEmployeeSchedule(id, schedule) {
+    setEmployees(prev => prev.map(e => e.id === id ? { ...e, schedule } : e));
+  }
+
   function deleteEmployee(id) {
     setEmployees(prev => prev.filter(e => e.id !== id));
   }
@@ -100,7 +117,7 @@ export function AppProvider({ children }) {
     <AppContext.Provider value={{
       transactions, lineItems, staffRecords, employees, expenses, incomeEntries,
       importTransactions, importStaff, updateStaffRecord,
-      upsertEmployee, deleteEmployee,
+      upsertEmployee, deleteEmployee, updateEmployeeSchedule,
       addExpense, deleteExpense, addIncomeEntry,
     }}>
       {children}
