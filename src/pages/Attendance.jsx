@@ -77,21 +77,11 @@ export default function Attendance() {
   };
 
   const getStatusColor = (record, scheduleStartStr) => {
-    if (!record) return 'transparent';
-    if (record.missingClockOut) return 'var(--red-light)';
-    
-    if (record.inTime && scheduleStartStr) {
-      const actualIn = parseTime(record.inTime);
-      const schedIn = parseTime(scheduleStartStr);
-      if (actualIn && schedIn && differenceInMinutes(actualIn, schedIn) > 5) {
-        return 'var(--accent-light)'; // Late (orange)
-      }
-    }
-    return 'var(--green-light)'; // On time
+    return 'transparent';
   };
 
-  const getStatusBorder = (record, scheduleStartStr) => {
-    if (!record) return 'var(--glass-border)';
+  const getStatusTextColor = (record, scheduleStartStr) => {
+    if (!record) return 'var(--text-3)';
     if (record.missingClockOut) return 'var(--red)';
     
     if (record.inTime && scheduleStartStr) {
@@ -219,13 +209,10 @@ export default function Attendance() {
                         if (record) weeklyPaidMins += (record.paidMinutes || 0);
 
                         return (
-                          <td key={day.toString()} style={{ padding: '8px' }}>
+                          <td key={day.toString()} style={{ padding: '8px', borderRight: '1px solid rgba(255,255,255,0.02)' }}>
                             <div 
                               onClick={() => setEditingCell({ employee: emp, date: day, record })}
                               style={{
-                                background: getStatusColor(record, emp.scheduleStart),
-                                border: `1px solid ${getStatusBorder(record, emp.scheduleStart)}`,
-                                borderRadius: 'var(--radius-sm)',
                                 padding: '8px',
                                 height: '100%',
                                 minHeight: 60,
@@ -235,22 +222,35 @@ export default function Attendance() {
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                position: 'relative'
+                                position: 'relative',
+                                borderRadius: 'var(--radius-sm)'
                               }}
                               className="attendance-cell"
                             >
                               {!record ? (
-                                <span style={{ color: 'var(--text-3)', fontSize: 11 }}>—</span>
+                                <div style={{ 
+                                  padding: '4px 12px', background: 'var(--surface-3)', 
+                                  borderRadius: '12px', fontSize: 10, fontWeight: 600, 
+                                  color: 'var(--text-3)', letterSpacing: '0.05em' 
+                                }}>OFF</div>
                               ) : record.missingClockOut ? (
                                 <>
-                                  <AlertCircle size={16} color="var(--red)" style={{ marginBottom: 4 }} />
-                                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--red)' }}>Missing Out</div>
-                                  <div style={{ fontSize: 10, color: 'var(--red)', opacity: 0.8 }}>In: {record.inTime}</div>
+                                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--red)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                    <AlertCircle size={12} /> Missing Out
+                                  </div>
+                                  <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 4 }}>{record.inTime} - ???</div>
                                 </>
                               ) : (
                                 <>
-                                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)' }}>{record.inTime}</div>
-                                  <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{record.outTime}</div>
+                                  <div style={{ 
+                                    fontSize: 11, fontWeight: 600, 
+                                    color: getStatusTextColor(record, emp.scheduleStart) 
+                                  }}>
+                                    {record.inTime} - {record.outTime}
+                                  </div>
+                                  <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 4 }}>
+                                    {emp.scheduleStart ? `${emp.scheduleStart} - 07:00 PM` : 'No Sched'}
+                                  </div>
                                 </>
                               )}
                             </div>
