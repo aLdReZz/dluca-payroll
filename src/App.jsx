@@ -5,6 +5,7 @@ import { NavLink } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
 import SalesTracking from './pages/SalesTracking';
+import Attendance from './pages/Attendance';
 
 // Placeholder pages
 const Placeholder = ({ name }) => (
@@ -48,7 +49,7 @@ export default function App() {
           <Route path="/accounting/transactions"   element={<Placeholder name="Transactions" />} />
           <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
           <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
-          <Route path="/attendance"                element={<Placeholder name="Attendance" />} />
+          <Route path="/attendance"                element={<Attendance />} />
           <Route path="/payroll"                   element={<Placeholder name="Payroll" />} />
         </Routes>
       </main>

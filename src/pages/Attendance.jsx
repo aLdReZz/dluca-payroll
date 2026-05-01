@@ -1,0 +1,323 @@
+import React, { useState, useMemo, useRef } from 'react';
+import Papa from 'papaparse';
+import { startOfWeek, endOfWeek, eachDayOfInterval, format, isSameDay, parse, differenceInMinutes } from 'date-fns';
+import { Upload, FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+
+// ─── Upload status toast ──────────────────────────────────────
+function Toast({ message, type, onClose }) {
+  if (!message) return null;
+  return (
+    <div className="fade-in" style={{
+      position: 'fixed', top: 20, right: 20, zIndex: 999,
+      background: type === 'success' ? 'var(--green-light)' : 'var(--red-light)',
+      border: `1px solid ${type === 'success' ? 'var(--green)' : 'var(--red)'}`,
+      color: type === 'success' ? 'var(--green)' : 'var(--red)',
+      padding: '12px 20px', borderRadius: 'var(--radius)', fontSize: 13, fontWeight: 600,
+      display: 'flex', alignItems: 'center', gap: 8, boxShadow: 'var(--shadow-lg)',
+    }}>
+      {type === 'success' ? <CheckCircle size={16} /> : <XCircle size={16} />}
+      {message}
+    </div>
+  );
+}
+
+export default function Attendance() {
+  const { staffRecords, importStaff, employees, updateStaffRecord } = useApp();
+  
+  const [toast, setToast] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef(null);
+
+  // Week selection
+  const [currentDate, setCurrentDate] = useState(new Date());
+  
+  const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 }); // Monday
+  const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 }); // Sunday
+  const daysInWeek = eachDayOfInterval({ start: weekStart, end: weekEnd });
+
+  // Modal state
+  const [editingCell, setEditingCell] = useState(null); // { employee, date, record }
+
+  const showToast = (msg, type) => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleFileUpload = (file) => {
+    if (!file) return;
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        const count = importStaff(results.data);
+        showToast(`Imported ${count} new staff records successfully!`, 'success');
+      },
+      error: (error) => {
+        showToast(`Error parsing CSV: ${error.message}`, 'error');
+      }
+    });
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFileUpload(e.dataTransfer.files[0]);
+    }
+  };
+
+  const parseTime = (timeStr) => {
+    if (!timeStr) return null;
+    try {
+      return parse(timeStr, 'h:mm a', new Date());
+    } catch {
+      return null;
+    }
+  };
+
+  const getStatusColor = (record, scheduleStartStr) => {
+    if (!record) return 'transparent';
+    if (record.missingClockOut) return 'var(--red-light)';
+    
+    if (record.inTime && scheduleStartStr) {
+      const actualIn = parseTime(record.inTime);
+      const schedIn = parseTime(scheduleStartStr);
+      if (actualIn && schedIn && differenceInMinutes(actualIn, schedIn) > 5) {
+        return 'var(--accent-light)'; // Late (orange)
+      }
+    }
+    return 'var(--green-light)'; // On time
+  };
+
+  const getStatusBorder = (record, scheduleStartStr) => {
+    if (!record) return 'var(--glass-border)';
+    if (record.missingClockOut) return 'var(--red)';
+    
+    if (record.inTime && scheduleStartStr) {
+      const actualIn = parseTime(record.inTime);
+      const schedIn = parseTime(scheduleStartStr);
+      if (actualIn && schedIn && differenceInMinutes(actualIn, schedIn) > 5) {
+        return 'var(--accent)'; // Late
+      }
+    }
+    return 'var(--green)'; // On time
+  };
+
+  const handleSaveEdit = (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const updates = {
+      inTime: formData.get('inTime'),
+      outTime: formData.get('outTime'),
+      missingClockOut: !formData.get('outTime')
+    };
+    
+    // If fixing missing clockout, we might also want to recalculate paidMinutes manually
+    // But for now, we just update the outTime and clear the flag
+    
+    const dateStr = format(editingCell.date, 'd MMM yyyy');
+    updateStaffRecord(editingCell.employee.name, dateStr, updates);
+    setEditingCell(null);
+  };
+
+  return (
+    <div className="fade-in">
+      {toast && <Toast message={toast.msg} type={toast.type} />}
+
+      <div className="page-header">
+        <div>
+          <div className="page-title">Attendance</div>
+          <div className="page-subtitle">Manage staff schedules, clock-ins, and tardiness</div>
+        </div>
+      </div>
+
+      <div className="page-body">
+        {/* Top Controls */}
+        <div style={{ display: 'flex', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
+          {/* Upload Area */}
+          <div 
+            className="card"
+            style={{ 
+              flex: 1, minWidth: 300, padding: '24px', 
+              border: isDragging ? '2px dashed var(--accent)' : '1px dashed var(--border)',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+              cursor: 'pointer', background: isDragging ? 'var(--surface-2)' : 'var(--surface)',
+              transition: 'all 0.2s'
+            }}
+            onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <input 
+              type="file" 
+              accept=".csv" 
+              style={{ display: 'none' }} 
+              ref={fileInputRef}
+              onChange={e => handleFileUpload(e.target.files[0])}
+            />
+            <FileSpreadsheet size={32} color="var(--accent)" style={{ marginBottom: 12 }} />
+            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>Upload Staff CSV</div>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 4 }}>Drag & drop Utak Staff Details CSV here</div>
+          </div>
+
+          {/* Week Navigation */}
+          <div className="card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 280 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Selected Week
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <button 
+                className="btn-icon" 
+                onClick={() => setCurrentDate(d => new Date(d.setDate(d.getDate() - 7)))}
+              ><ChevronLeft size={20} /></button>
+              
+              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>
+                {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
+              </div>
+              
+              <button 
+                className="btn-icon" 
+                onClick={() => setCurrentDate(d => new Date(d.setDate(d.getDate() + 7)))}
+              ><ChevronRight size={20} /></button>
+            </div>
+          </div>
+        </div>
+
+        {/* Weekly Grid */}
+        <div className="card full" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 180, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>Employee</th>
+                  {daysInWeek.map(day => (
+                    <th key={day.toString()} style={{ textAlign: 'center', minWidth: 100 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{format(day, 'EEE')}</div>
+                      <div style={{ fontSize: 14, color: 'var(--text-1)', marginTop: 2 }}>{format(day, 'd')}</div>
+                    </th>
+                  ))}
+                  <th style={{ textAlign: 'center', width: 80 }}>Total Hrs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {employees.map(emp => {
+                  let weeklyPaidMins = 0;
+
+                  return (
+                    <tr key={emp.id}>
+                      <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1, borderRight: '1px solid var(--border)' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-1)' }}>{emp.name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 4 }}>Sched: {emp.scheduleStart || 'N/A'}</div>
+                      </td>
+                      
+                      {daysInWeek.map(day => {
+                        const dateStr = format(day, 'd MMM yyyy'); // matches CSV format "1 May 2026"
+                        const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
+                        
+                        if (record) weeklyPaidMins += (record.paidMinutes || 0);
+
+                        return (
+                          <td key={day.toString()} style={{ padding: '8px' }}>
+                            <div 
+                              onClick={() => setEditingCell({ employee: emp, date: day, record })}
+                              style={{
+                                background: getStatusColor(record, emp.scheduleStart),
+                                border: `1px solid ${getStatusBorder(record, emp.scheduleStart)}`,
+                                borderRadius: 'var(--radius-sm)',
+                                padding: '8px',
+                                height: '100%',
+                                minHeight: 60,
+                                cursor: 'pointer',
+                                transition: 'all 0.15s',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                position: 'relative'
+                              }}
+                              className="attendance-cell"
+                            >
+                              {!record ? (
+                                <span style={{ color: 'var(--text-3)', fontSize: 11 }}>—</span>
+                              ) : record.missingClockOut ? (
+                                <>
+                                  <AlertCircle size={16} color="var(--red)" style={{ marginBottom: 4 }} />
+                                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--red)' }}>Missing Out</div>
+                                  <div style={{ fontSize: 10, color: 'var(--red)', opacity: 0.8 }}>In: {record.inTime}</div>
+                                </>
+                              ) : (
+                                <>
+                                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)' }}>{record.inTime}</div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{record.outTime}</div>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      })}
+                      
+                      <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--accent)' }}>
+                        {(weeklyPaidMins / 60).toFixed(1)}h
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Edit Modal */}
+      {editingCell && (
+        <div className="modal-overlay" onClick={() => setEditingCell(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 400 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)' }}>
+                Edit Attendance
+              </div>
+              <button className="btn-icon" onClick={() => setEditingCell(null)}><XCircle size={20} /></button>
+            </div>
+
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ fontSize: 14, color: 'var(--text-2)', marginBottom: 8 }}>
+                <span style={{ color: 'var(--text-1)', fontWeight: 600 }}>{editingCell.employee.name}</span> on {format(editingCell.date, 'EEEE, MMM d, yyyy')}
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveEdit}>
+              <div className="input-group" style={{ marginBottom: 16 }}>
+                <label className="input-label">Clock In Time</label>
+                <input 
+                  type="text" 
+                  name="inTime"
+                  className="input" 
+                  defaultValue={editingCell.record?.inTime || ''}
+                  placeholder="e.g. 10:45 AM"
+                />
+              </div>
+
+              <div className="input-group" style={{ marginBottom: 24 }}>
+                <label className="input-label">Clock Out Time</label>
+                <input 
+                  type="text" 
+                  name="outTime"
+                  className="input" 
+                  defaultValue={editingCell.record?.outTime || ''}
+                  placeholder="e.g. 8:05 PM"
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setEditingCell(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

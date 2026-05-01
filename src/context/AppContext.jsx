@@ -8,7 +8,21 @@ export function AppProvider({ children }) {
   const [transactions, setTransactions] = useState(() => db.get('transactions', []));
   const [lineItems, setLineItems]       = useState(() => db.get('lineItems', []));
   const [staffRecords, setStaffRecords] = useState(() => db.get('staffRecords', []));
-  const [employees, setEmployees]       = useState(() => db.get('employees', []));
+  const DEFAULT_EMPLOYEES = [
+    { id: '1', name: 'Yuri', role: 'Barista', rate: 53.12, scheduleStart: '10:00' },
+    { id: '2', name: 'Anthony', role: 'Barista', rate: 50.00, scheduleStart: '10:00' },
+    { id: '3', name: 'Jorieza', role: 'Server', rate: 53.00, scheduleStart: '10:00' },
+    { id: '4', name: 'Jiee', role: 'Server', rate: 50.00, scheduleStart: '10:00' },
+    { id: '5', name: 'Randy', role: 'Kitchen Staff', rate: 50.00, scheduleStart: '10:00' },
+    { id: '6', name: 'Donnel', role: 'Kitchen Staff', rate: 53.00, scheduleStart: '10:00' },
+    { id: '7', name: 'Lance', role: 'Assistant Baker', rate: 50.00, scheduleStart: '10:00' },
+    { id: '8', name: 'Paul', role: 'Sanitation Staff', rate: 50.00, scheduleStart: '10:00' },
+  ];
+
+  const [employees, setEmployees]       = useState(() => {
+    const saved = db.get('employees', []);
+    return saved.length > 0 ? saved : DEFAULT_EMPLOYEES;
+  });
   const [expenses, setExpenses]         = useState(() => db.get('expenses', []));
   const [incomeEntries, setIncomeEntries] = useState(() => db.get('incomeEntries', []));
 
@@ -40,8 +54,18 @@ export function AppProvider({ children }) {
   // Import Staff CSV
   function importStaff(parsedRows) {
     const records = parseStaffCSV(parsedRows);
-    setStaffRecords(prev => [...prev, ...records]);
+    setStaffRecords(prev => {
+      const existingKeys = new Set(prev.map(r => `${r.staff}_${r.inDate}`));
+      const fresh = records.filter(r => !existingKeys.has(`${r.staff}_${r.inDate}`));
+      return [...prev, ...fresh];
+    });
     return records.length;
+  }
+
+  function updateStaffRecord(staff, inDate, updates) {
+    setStaffRecords(prev => prev.map(r => 
+      (r.staff === staff && r.inDate === inDate) ? { ...r, ...updates } : r
+    ));
   }
 
   // Add / update employee
@@ -75,7 +99,7 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider value={{
       transactions, lineItems, staffRecords, employees, expenses, incomeEntries,
-      importTransactions, importStaff,
+      importTransactions, importStaff, updateStaffRecord,
       upsertEmployee, deleteEmployee,
       addExpense, deleteExpense, addIncomeEntry,
     }}>
