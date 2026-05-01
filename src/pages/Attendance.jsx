@@ -1,15 +1,15 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
-import { startOfWeek, endOfWeek, eachDayOfInterval, format, isSameDay, parse, differenceInMinutes } from 'date-fns';
-import { Upload, FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2 } from 'lucide-react';
+import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
+import { FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 // ─── Upload status toast ──────────────────────────────────────
-function Toast({ message, type, onClose }) {
+function Toast({ message, type }) {
   if (!message) return null;
   return (
     <div className="fade-in" style={{
-      position: 'fixed', top: 20, right: 20, zIndex: 999,
+      position: 'fixed', top: 20, right: 20, zIndex: 9999,
       background: type === 'success' ? 'var(--green-light)' : 'var(--red-light)',
       border: `1px solid ${type === 'success' ? 'var(--green)' : 'var(--red)'}`,
       color: type === 'success' ? 'var(--green)' : 'var(--red)',
@@ -21,6 +21,78 @@ function Toast({ message, type, onClose }) {
     </div>
   );
 }
+
+// ─── Custom dark-themed time dropdown ────────────────────────
+function TimeSelect({ value, onChange, options, placeholder = '— Off —', disabled = false }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  const handleSelect = (val) => { onChange(val); setOpen(false); };
+
+  return (
+    <div ref={ref} style={{ position: 'relative', width: '100%' }}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => !disabled && setOpen(o => !o)}
+        style={{
+          width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          padding: '10px 14px', borderRadius: 'var(--radius)',
+          background: disabled ? 'rgba(255,255,255,0.03)' : 'var(--surface)',
+          border: `1px solid ${open ? 'var(--accent)' : 'var(--border)'}`,
+          color: value ? 'var(--text-1)' : 'var(--text-3)',
+          fontSize: 13, fontWeight: value ? 600 : 400,
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? 0.45 : 1,
+          transition: 'all 0.15s', textAlign: 'left',
+        }}
+      >
+        <span>{value || placeholder}</span>
+        <ChevronDown size={14} style={{ flexShrink: 0, color: 'var(--text-3)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+      </button>
+
+      {open && (
+        <div style={{
+          position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 9999,
+          background: 'var(--bg-2)', border: '1px solid var(--border)',
+          borderRadius: 'var(--radius)', boxShadow: 'var(--shadow-lg)',
+          maxHeight: 220, overflowY: 'auto', overscrollBehavior: 'contain',
+        }}>
+          <div
+            onClick={() => handleSelect('')}
+            style={{
+              padding: '10px 14px', fontSize: 12, color: 'var(--text-3)',
+              cursor: 'pointer', borderBottom: '1px solid var(--border)',
+              background: !value ? 'var(--surface-2)' : 'transparent',
+            }}
+          >{placeholder}</div>
+          {options.map(opt => (
+            <div
+              key={opt}
+              onClick={() => handleSelect(opt)}
+              style={{
+                padding: '10px 14px', fontSize: 13, fontWeight: 500,
+                color: value === opt ? 'var(--accent)' : 'var(--text-1)',
+                background: value === opt ? 'rgba(232,124,58,0.08)' : 'transparent',
+                cursor: 'pointer', transition: 'background 0.1s',
+              }}
+              onMouseEnter={e => { if (value !== opt) e.currentTarget.style.background = 'var(--surface-2)'; }}
+              onMouseLeave={e => { if (value !== opt) e.currentTarget.style.background = 'transparent'; }}
+            >{opt}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 export default function Attendance() {
   const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule } = useApp();
@@ -433,74 +505,80 @@ export default function Attendance() {
       {/* Edit Schedule Modal */}
       {editingScheduleEmp && (
         <div className="modal-overlay" onClick={() => setEditingScheduleEmp(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)' }}>
-                Edit Schedule — {editingScheduleEmp.name}
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, width: '100%' }}>
+            
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>
+                  Edit Schedule
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
+                  {editingScheduleEmp.name} · {editingScheduleEmp.role}
+                </div>
               </div>
-              <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)}><XCircle size={20} /></button>
+              <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)} style={{ marginLeft: 8, flexShrink: 0 }}>
+                <XCircle size={20} />
+              </button>
             </div>
-            <p style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 20 }}>Leave blank to mark as day off.</p>
+            <p style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 20, marginTop: 6 }}>
+              Leave In Time blank to mark that day as day off.
+            </p>
 
             <form onSubmit={handleSaveSchedule}>
-              {/* Header */}
-              <div style={{ display: 'grid', gridTemplateColumns: '52px 1fr 1fr', gap: '8px 12px', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', paddingBottom: 10, borderBottom: '1px solid var(--border)', marginBottom: 10 }}>
-                <div>Day</div>
+              {/* Column headers */}
+              <div style={{
+                display: 'grid', gridTemplateColumns: '44px 1fr 1fr',
+                gap: '0 10px', fontSize: 10, fontWeight: 700,
+                color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em',
+                paddingBottom: 8, borderBottom: '1px solid var(--border)', marginBottom: 8,
+                textAlign: 'center',
+              }}>
+                <div style={{ textAlign: 'left' }}>Day</div>
                 <div>In Time</div>
                 <div>Out Time</div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24 }}>
+              {/* Day rows */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 24 }}>
                 {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => {
                   const row = scheduleRows[day] || { in: '', out: '' };
                   const hasIn = !!row.in;
                   return (
-                    <div key={day} style={{ display: 'grid', gridTemplateColumns: '52px 1fr 1fr', gap: '8px 12px', alignItems: 'center' }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: hasIn ? 'var(--text-1)' : 'var(--text-3)' }}>{day}</div>
+                    <div key={day} style={{
+                      display: 'grid', gridTemplateColumns: '44px 1fr 1fr',
+                      gap: '0 10px', alignItems: 'center',
+                      padding: '6px 10px', borderRadius: 'var(--radius)',
+                      background: hasIn ? 'rgba(232,124,58,0.05)' : 'var(--surface)',
+                      border: `1px solid ${hasIn ? 'rgba(232,124,58,0.2)' : 'var(--border)'}`,
+                      transition: 'all 0.2s',
+                    }}>
+                      <div style={{
+                        fontSize: 13, fontWeight: 700,
+                        color: hasIn ? 'var(--text-1)' : 'var(--text-3)',
+                        textAlign: 'left',
+                      }}>{day}</div>
 
-                      {/* In Time dropdown */}
-                      <select
+                      <TimeSelect
                         value={row.in}
-                        onChange={e => handleScheduleInChange(day, e.target.value)}
-                        style={{
-                          background: 'var(--surface)', border: '1px solid var(--border)',
-                          borderRadius: 'var(--radius)', padding: '8px 10px',
-                          color: row.in ? 'var(--text-1)' : 'var(--text-3)',
-                          fontSize: 13, outline: 'none', cursor: 'pointer',
-                          transition: 'border-color 0.2s',
-                        }}
-                        onFocus={e => e.target.style.borderColor = 'var(--accent)'}
-                        onBlur={e => e.target.style.borderColor = 'var(--border)'}
-                      >
-                        <option value="">— Off —</option>
-                        {TIME_SLOTS.map(t => <option key={t} value={t}>{t}</option>)}
-                      </select>
+                        onChange={val => handleScheduleInChange(day, val)}
+                        options={TIME_SLOTS}
+                        placeholder="— Off —"
+                      />
 
-                      {/* Out Time dropdown */}
-                      <select
+                      <TimeSelect
                         value={row.out}
-                        onChange={e => handleScheduleOutChange(day, e.target.value)}
+                        onChange={val => handleScheduleOutChange(day, val)}
+                        options={TIME_SLOTS}
+                        placeholder="— None —"
                         disabled={!hasIn}
-                        style={{
-                          background: hasIn ? 'var(--surface)' : 'var(--surface-3)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 'var(--radius)', padding: '8px 10px',
-                          color: row.out ? 'var(--text-1)' : 'var(--text-3)',
-                          fontSize: 13, outline: 'none', cursor: hasIn ? 'pointer' : 'not-allowed',
-                          opacity: hasIn ? 1 : 0.5, transition: 'all 0.2s',
-                        }}
-                        onFocus={e => e.target.style.borderColor = 'var(--accent)'}
-                        onBlur={e => e.target.style.borderColor = 'var(--border)'}
-                      >
-                        <option value="">— None —</option>
-                        {TIME_SLOTS.map(t => <option key={t} value={t}>{t}</option>)}
-                      </select>
+                      />
                     </div>
                   );
                 })}
               </div>
 
-              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setEditingScheduleEmp(null)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">Save Schedule</button>
               </div>
@@ -511,3 +589,4 @@ export default function Attendance() {
     </div>
   );
 }
+
