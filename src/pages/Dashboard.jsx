@@ -79,8 +79,8 @@ function getGranularity(start, end) {
 }
 
 // ─── Build sales trend data ───────────────────────────────────
-function buildTrendData(transactions, start, end) {
-  const gran = getGranularity(start, end);
+function buildTrendData(transactions, start, end, granOverride) {
+  const gran = granOverride || getGranularity(start, end);
   const map = new Map();
 
   for (const tx of transactions) {
@@ -93,6 +93,12 @@ function buildTrendData(transactions, start, end) {
         key = `${h}:00`;
       } else if (gran === 'daily') {
         key = format(d, 'MMM d');
+      } else if (gran === 'weekly') {
+        // ISO week — "Week of MMM d"
+        const day = d.getDay();
+        const mon = new Date(d);
+        mon.setDate(d.getDate() - ((day + 6) % 7));
+        key = `Wk ${format(mon, 'MMM d')}`;
       } else {
         key = format(d, 'MMM yyyy');
       }
@@ -181,6 +187,7 @@ export default function Dashboard() {
   const [rangeKey, setRangeKey] = useState('this_month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  const [granOverride, setGranOverride] = useState(null); // null = auto
 
   const { start, end } = useMemo(
     () => getDateRange(rangeKey, customStart, customEnd),
@@ -200,7 +207,8 @@ export default function Dashboard() {
   const metrics = useMemo(() => computeMetrics(filteredTx), [filteredTx]);
 
   // Chart data
-  const trendData   = useMemo(() => buildTrendData(filteredTx, start, end), [filteredTx, start, end]);
+  const trendData   = useMemo(() => buildTrendData(filteredTx, start, end, granOverride), [filteredTx, start, end, granOverride]);
+  const activeGran  = granOverride || getGranularity(start, end);
   const topItems    = useMemo(() => buildTopItems(filteredItems), [filteredItems]);
   const hourlyData  = useMemo(() => buildHourlyData(filteredTx), [filteredTx]);
   const dayData     = useMemo(() => buildDayData(filteredTx), [filteredTx]);
@@ -283,6 +291,22 @@ export default function Dashboard() {
                 <div>
                   <div className="chart-title">Sales Trend</div>
                   <div className="chart-subtitle">Gross Sales &amp; Gross Profit over time</div>
+                </div>
+                <div style={{ display: 'flex', gap: 4, background: 'var(--surface)', borderRadius: 'var(--radius-sm)', padding: 3 }}>
+                  {[{ key: null, label: 'Auto' }, { key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
+                    <button key={opt.label}
+                      onClick={() => setGranOverride(opt.key)}
+                      style={{
+                        padding: '4px 10px', borderRadius: 'var(--radius-sm)',
+                        fontSize: 11, fontWeight: 600, border: 'none', cursor: 'pointer',
+                        background: activeGran === opt.key || (opt.key === null && !granOverride)
+                          ? 'var(--accent)' : 'transparent',
+                        color: activeGran === opt.key || (opt.key === null && !granOverride)
+                          ? '#fff' : 'var(--text-2)',
+                        transition: 'all var(--transition)',
+                      }}
+                    >{opt.label}</button>
+                  ))}
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={220}>
