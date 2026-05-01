@@ -317,7 +317,7 @@ export default function Dashboard() {
                   <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false}
                     tickFormatter={v => '₱' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)} />
-                  <Tooltip content={<PesoTooltip />} />
+                  <Tooltip content={<PesoTooltip />} animationDuration={0} />
                   <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text-2)' }} />
                   <Line type="monotone" dataKey="sales"  name="Gross Sales"  stroke={C.accent} strokeWidth={2.5} dot={false} />
                   <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2}   dot={false} strokeDasharray="4 2" />
@@ -343,8 +343,8 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
-                    <Tooltip content={<CustomTooltip />} cursor={false} />
-                    <Bar dataKey="count" name="Orders" fill={C.accent} radius={[4,4,0,0]} />
+                    <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)', radius: 4 }} animationDuration={0} />
+                    <Bar dataKey="count" name="Orders" fill={C.accent} radius={[4,4,0,0]} activeBar={{ fill: '#8fc4ff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -364,8 +364,8 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
-                    <Tooltip content={<PesoTooltip />} cursor={false} />
-                    <Bar dataKey="sales" name="Sales" fill={C.blue} radius={[4,4,0,0]} />
+                    <Tooltip content={<PesoTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)', radius: 4 }} animationDuration={0} />
+                    <Bar dataKey="sales" name="Sales" fill={C.blue} radius={[4,4,0,0]} activeBar={{ fill: '#a0ccff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -464,7 +464,7 @@ export default function Dashboard() {
                     <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false}
                       tickFormatter={v => '₱' + v.toFixed(0)} />
-                    <Tooltip content={<PesoTooltip />} />
+                    <Tooltip content={<PesoTooltip />} animationDuration={0} />
                     <Line type="monotone" dataKey="avg" name="Avg Value" stroke={C.yellow} strokeWidth={2.5} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
@@ -486,8 +486,8 @@ export default function Dashboard() {
                     <XAxis type="number" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="name" width={100}
                       tick={{ fill: 'var(--text-2)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip content={<CustomTooltip />} cursor={false} />
-                    <Bar dataKey="qty" name="Qty Sold" fill={C.purple} radius={[0,4,4,0]} />
+                    <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)', radius: 4 }} animationDuration={0} />
+                    <Bar dataKey="qty" name="Qty Sold" fill={C.purple} radius={[0,4,4,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
