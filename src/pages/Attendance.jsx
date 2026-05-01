@@ -200,7 +200,13 @@ export default function Attendance() {
             <table>
               <thead>
                 <tr>
-                  <th style={{ width: 180, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>Employee</th>
+                  <th style={{ width: 180, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>
+                    Employee
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 8, fontSize: 9, fontWeight: 600, letterSpacing: '0.04em' }}>
+                      <span style={{ color: 'var(--green)', display: 'flex', alignItems: 'center', gap: 4 }}>▲ Attendance</span>
+                      <span style={{ color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 4 }}>▼ Schedule</span>
+                    </div>
+                  </th>
                   {daysInWeek.map(day => (
                     <th key={day.toString()} style={{ textAlign: 'center', minWidth: 100 }}>
                       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{format(day, 'EEE')}</div>
@@ -236,54 +242,91 @@ export default function Attendance() {
                         if (record) weeklyPaidMins += (record.paidMinutes || 0);
 
                         return (
-                          <td key={day.toString()} style={{ padding: '8px', borderRight: '1px solid rgba(255,255,255,0.02)' }}>
+                          <td key={day.toString()} style={{ padding: '6px 4px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top' }}>
                             <div 
                               onClick={() => setEditingCell({ employee: emp, date: day, record })}
                               style={{
-                                padding: '8px',
-                                height: '100%',
-                                minHeight: 60,
+                                minHeight: 76,
                                 cursor: 'pointer',
                                 transition: 'all 0.15s',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                position: 'relative',
-                                borderRadius: 'var(--radius-sm)'
+                                borderRadius: 'var(--radius-sm)',
+                                overflow: 'hidden',
                               }}
                               className="attendance-cell"
                             >
-                              {!record ? (
-                                daySched && daySched.isOff ? (
-                                  <div style={{ 
-                                    padding: '4px 12px', background: 'var(--surface-3)', 
-                                    borderRadius: '12px', fontSize: 10, fontWeight: 600, 
-                                    color: 'var(--text-3)', letterSpacing: '0.05em' 
+                              {/* ── Top row: Actual Attendance ── */}
+                              <div style={{
+                                padding: '6px 8px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: 1,
+                                minHeight: 36,
+                                justifyContent: 'center',
+                              }}>
+                                {!record ? (
+                                  daySched && daySched.isOff ? (
+                                    <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
+                                  ) : (
+                                    record?.missingClockOut ? (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, color: 'var(--red)', fontWeight: 600 }}>
+                                        <AlertCircle size={10} /> Missing Out
+                                      </div>
+                                    ) : (
+                                      <span style={{ fontSize: 9, color: 'var(--text-3)' }}>No Data</span>
+                                    )
+                                  )
+                                ) : record.missingClockOut ? (
+                                  <>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, color: 'var(--red)', fontWeight: 600 }}>
+                                      <AlertCircle size={10} /> Missing Out
+                                    </div>
+                                    <div style={{ fontSize: 10, color: 'var(--red)', opacity: 0.8 }}>{record.inTime}</div>
+                                  </>
+                                ) : (
+                                  <div style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    color: getStatusTextColor(record, daySched),
+                                    textAlign: 'center',
+                                    lineHeight: 1.4,
+                                  }}>
+                                    {record.inTime}<br />
+                                    <span style={{ fontWeight: 500 }}>{record.outTime}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* ── Divider ── */}
+                              <div style={{ height: 1, background: 'rgba(255,255,255,0.05)', margin: '0 6px' }} />
+
+                              {/* ── Bottom row: Schedule ── */}
+                              <div style={{
+                                padding: '5px 8px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: 1,
+                                minHeight: 32,
+                                justifyContent: 'center',
+                              }}>
+                                {daySched && daySched.isOff ? (
+                                  <div style={{
+                                    padding: '2px 10px',
+                                    background: 'rgba(255,255,255,0.05)',
+                                    borderRadius: '10px',
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    color: 'var(--text-3)',
+                                    letterSpacing: '0.06em',
                                   }}>OFF</div>
                                 ) : (
-                                  <span style={{ color: 'var(--text-3)', fontSize: 11 }}>—</span>
-                                )
-                              ) : record.missingClockOut ? (
-                                <>
-                                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--red)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                    <AlertCircle size={12} /> Missing Out
+                                  <div style={{ fontSize: 9.5, color: 'var(--text-3)', textAlign: 'center', lineHeight: 1.4 }}>
+                                    {daySched ? daySched.in : '10:00 AM'}<br />
+                                    <span>{daySched ? daySched.out : '07:00 PM'}</span>
                                   </div>
-                                  <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 4 }}>{record.inTime} - ???</div>
-                                </>
-                              ) : (
-                                <>
-                                  <div style={{ 
-                                    fontSize: 11, fontWeight: 600, 
-                                    color: getStatusTextColor(record, daySched) 
-                                  }}>
-                                    {record.inTime} - {record.outTime}
-                                  </div>
-                                  <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 4 }}>
-                                    {daySched && !daySched.isOff ? `${daySched.in} - ${daySched.out}` : 'OFF'}
-                                  </div>
-                                </>
-                              )}
+                                )}
+                              </div>
                             </div>
                           </td>
                         );
