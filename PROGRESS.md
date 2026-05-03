@@ -54,6 +54,19 @@
 
 ---
 
+### Session 6 — May 4, 2026 (continued)
+**What was done:**
+- Fixed: sales transactions still dropping from 4k+ to 3k+ after the previous Firestore-only refactor.
+- **Root cause:** Two bugs interacting:
+  1. `appendToFirestore` calculated where to write new chunks based on the caller's `existingCount` (React state). If Firestore actually had MORE data than the client thought (from another device or stale chunks from a prior larger dataset), the meta got overwritten with a SMALLER `chunkCount`, silently orphaning the higher chunks. Next read returned the smaller count.
+  2. `importTransactions` deduped against local state only — if local was behind cloud, freshly-uploaded items could be skipped or collide.
+- **Fix in `src/lib/firestoreService.js`:** `appendToFirestore` now reads its own meta document to find the real tail of the data, ignores the caller's `existingCount`. Added defensive trim of partial chunks. Returns the new total.
+- **Fix in `src/context/AppContext.jsx` (importTransactions):** Re-fetches Firestore before deduping, appends, then reads back the verified result and syncs local state to it. The local state always reflects what's actually in Firestore.
+- Committed: `Fix: sales transactions truly persist now — Firestore meta is the source of truth`
+- Built and deployed to Firebase: https://dluca-v2.web.app
+
+---
+
 ### Session 5 — May 4, 2026
 **What was done:**
 - **Major refactor:** Removed ALL local storage (localStorage via db.js) and IndexedDB cache (cache.js) from AppContext. Firestore is now the single and only source of truth.
