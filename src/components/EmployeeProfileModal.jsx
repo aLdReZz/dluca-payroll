@@ -1,0 +1,534 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { X, Edit2, Trash2, Clock, ChevronDown, Check } from 'lucide-react';
+import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOfWeek } from 'date-fns';
+import { useApp } from '../context/AppContext';
+import DateRangePicker from './DateRangePicker';
+import { getDateRange } from '../lib/utils';
+
+// ─── Helpers ───────────────────────────────────────────────────────────────────
+function parseTime(t) {
+  if (!t) return null;
+  try { const d = parse(t, 'h:mm a', new Date()); return isValid(d) ? d : null; }
+  catch { return null; }
+}
+function minsToHours(m) {
+  if (!m || m <= 0) return '0h';
+  const h = Math.floor(m / 60), min = m % 60;
+  return min === 0 ? `${h}h` : `${h}h ${min}m`;
+}
+function calcMins(inStr, outStr) {
+  const i = parseTime(inStr), o = parseTime(outStr);
+  if (!i || !o) return 0;
+  let d = differenceInMinutes(o, i);
+  return d < 0 ? d + 1440 : d;
+}
+
+// 9 AM – 11 PM for schedule
+const SCHED_SLOTS = (() => {
+  const s = [];
+  for (let h = 9; h <= 23; h++) {
+    const p = h < 12 ? 'AM' : 'PM', d = h > 12 ? h - 12 : h;
+    s.push(`${d}:00 ${p}`);
+  }
+  return s;
+})();
+
+// ─── Schedule Dropdown (fixed-position to escape modal overflow) ──────────────
+function SchedDropdown({ value, onChange, placeholder = '—' }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos]   = useState({ top: 0, left: 0, width: 120 });
+  const btnRef = useRef(null);
+  const listRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const fn = e => { if (!btnRef.current?.contains(e.target) && !listRef.current?.contains(e.target)) setOpen(false); };
+    const scrollFn = () => setOpen(false);
+    
+    document.addEventListener('mousedown', fn);
+    // Use capture phase to catch scrolls on any scrollable parent
+    window.addEventListener('scroll', scrollFn, true);
+    
+    return () => {
+      document.removeEventListener('mousedown', fn);
+      window.removeEventListener('scroll', scrollFn, true);
+    };
+  }, [open]);
+
+  function handleOpen(e) {
+    e.stopPropagation();
+    if (!open && btnRef.current) {
+      const r = btnRef.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 4, left: r.left, width: Math.max(r.width, 110) });
+    }
+    setOpen(o => !o);
+  }
+
+  return (
+    <div style={{ position: 'relative', display: 'inline-block' }}>
+      <button ref={btnRef} onClick={handleOpen}
+        style={{ display:'flex', alignItems:'center', gap:4, padding:'5px 9px', background:open?'var(--accent-light)':'var(--surface-2)', border:`1px solid ${open?'var(--accent)':'var(--glass-border)'}`, borderRadius:8, color:value?'var(--accent)':'var(--text-3)', fontSize:11, fontWeight:600, cursor:'pointer', whiteSpace:'nowrap' }}>
+        {value || placeholder} <ChevronDown size={10} style={{ transform:open?'rotate(180deg)':'none', transition:'0.15s' }} />
+      </button>
+      {open && createPortal(
+        <div ref={listRef} style={{ position:'fixed', top:pos.top, left:pos.left, width:pos.width, zIndex:4000, background:'var(--bg-2)', border:'1px solid var(--glass-border)', borderRadius:10, maxHeight:200, overflowY:'auto', boxShadow:'var(--shadow-lg)' }}>
+          <button onClick={e => { e.stopPropagation(); onChange(''); setOpen(false); }}
+            style={{ width:'100%', padding:'7px 12px', fontSize:11, color:'var(--text-3)', background:'none', border:'none', cursor:'pointer', textAlign:'left' }}>— Off —</button>
+          {SCHED_SLOTS.map(slot => (
+            <button key={slot} onClick={e => { e.stopPropagation(); onChange(slot); setOpen(false); }}
+              style={{ width:'100%', padding:'6px 12px', fontSize:11, color:slot===value?'var(--accent)':'var(--text-1)', background:slot===value?'var(--accent-light)':'none', border:'none', cursor:'pointer', textAlign:'left', fontWeight:slot===value?700:400 }}>
+              {slot}
+            </button>
+          ))}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
+
+// ─── Status Badge ──────────────────────────────────────────────────────────────
+function StatusBadge({ status }) {
+  const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
+  const [bg, color] = map[status] || map.OFF;
+  return <span style={{ background:bg, color, padding:'3px 8px', borderRadius:6, fontSize:10, fontWeight:700 }}>{status||'—'}</span>;
+}
+
+// ─── Metric Card ───────────────────────────────────────────────────────────────
+function MetricCard({ label, value, color }) {
+  return (
+    <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:10, padding:'10px', textAlign:'center' }}>
+      <div style={{ fontSize:9, color:'var(--text-3)', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>{label}</div>
+      <div style={{ fontSize:16, fontWeight:800, color:color||'var(--text-1)' }}>{value}</div>
+    </div>
+  );
+}
+
+// ─── Main Component ────────────────────────────────────────────────────────────
+export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, saveWeekSchedule, getWeekSchedule } = useApp();
+  // Always read the LIVE employee from context so schedule changes reflect instantly
+  const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
+  const [activeTab, setActiveTab]         = useState('log');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // editingCell: { dateStr, dayName, field: 'schedule'|'attendance' }
+  const [editingCell, setEditingCell]     = useState(null);
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+
+  // Editing state
+  const [editSchedIn, setEditSchedIn]   = useState('');
+  const [editSchedOut, setEditSchedOut] = useState('');
+  const [editInTime, setEditInTime]     = useState('');
+  const [editOutTime, setEditOutTime]   = useState('');
+
+  // Date range
+  const [rangeKey, setRangeKey]       = useState('this_week');
+  const [customStart, setCustomStart] = useState(null);
+  const [customEnd, setCustomEnd]     = useState(null);
+
+  // Rate form state
+  const [showRateForm, setShowRateForm] = useState(false);
+  const [newRate, setNewRate]           = useState('');
+  const [rateEffDate, setRateEffDate]   = useState('');
+  const [rateNote, setRateNote]         = useState('');
+  function handleRangeChange(k, cs, ce) { setRangeKey(k); setCustomStart(cs||null); setCustomEnd(ce||null); setEditingCell(null); }
+
+  const { start: rangeStart, end: rangeEnd } = useMemo(
+    () => getDateRange(rangeKey, customStart, customEnd),
+    [rangeKey, customStart, customEnd]
+  );
+  const days = useMemo(() => eachDayOfInterval({ start: rangeStart, end: rangeEnd }), [rangeStart, rangeEnd]);
+
+  const logs = useMemo(() => days.map(day => {
+    const dateStr    = format(day, 'yyyy-MM-dd');
+    const dayName    = format(day, 'EEE');
+    const weekStartDate = startOfWeek(day, { weekStartsOn: 1 });
+    const weekStartStr  = format(weekStartDate, 'yyyy-MM-dd');
+    // Use the same week-specific schedule lookup as the Attendance page
+    const weekSched  = getWeekSchedule(employee, weekStartStr);
+    const daySched   = weekSched?.[dayName];
+    const record     = staffRecords.find(r => r.staff === employee.name && r.inDate === dateStr);
+    let sInStr='', sOutStr='', isOff=true, schedMins=0;
+    if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
+    if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
+    let loginMins=0, paidMins=0, status=isOff?'OFF':'ABSENT';
+    if (record) {
+      if (record.inTime && record.outTime) { loginMins=calcMins(record.inTime, record.outTime); paidMins=record.paidMinutes||0; }
+      status='PRESENT';
+    }
+    return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, sInStr, sOutStr, scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins, timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—', loginMins, paidMins, record };
+  }), [days, employee, staffRecords, getWeekSchedule]);
+
+  const totals = useMemo(() => {
+    let scheduled=0, login=0, paid=0, absences=0;
+    logs.forEach(l => { scheduled+=l.schedMins; login+=l.loginMins; paid+=l.paidMins; if(l.status==='ABSENT') absences++; });
+    return { scheduled, login, paid, absences, diff: paid-scheduled };
+  }, [logs]);
+
+  const totalEarnings = ((totals.paid/60)*(employee.rate||0)).toFixed(2);
+  const isEditing = !!editingCell;
+
+  function openEdit(log, field) {
+    setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });
+    if (field === 'schedule') { setEditSchedIn(log.sInStr); setEditSchedOut(log.sOutStr); }
+    else { setEditInTime(log.record?.inTime||''); setEditOutTime(log.record?.outTime||''); }
+  }
+
+  function saveSchedule(inVal, outVal) {
+    const inTime  = inVal  !== undefined ? inVal  : editSchedIn;
+    const outTime = outVal !== undefined ? outVal : editSchedOut;
+    // Get the week-specific schedule for this day's week, then patch the one day
+    const currentWeekSched = getWeekSchedule(employee, editingCell.weekStartStr);
+    const newSched = { ...currentWeekSched };
+    newSched[editingCell.dayName] = { in: inTime, out: outTime, isOff: !inTime };
+    // Save as week-specific — same storage as the Attendance page
+    saveWeekSchedule(employee.id, editingCell.weekStartStr, newSched);
+    setEditingCell(null);
+  }
+
+  // When Off is chosen, immediately save as Off and close edit
+  function handleSchedInChange(val) {
+    setEditSchedIn(val);
+    if (!val) {
+      setEditSchedOut('');
+    } else {
+      // auto-fill Out as In + 9 hours
+      const inIdx = SCHED_SLOTS.indexOf(val);
+      const outIdx = inIdx + 9;
+      const autoOut = outIdx < SCHED_SLOTS.length ? SCHED_SLOTS[outIdx] : SCHED_SLOTS[SCHED_SLOTS.length - 1];
+      setEditSchedOut(autoOut);
+    }
+  }
+
+  function saveAttendance() {
+    const inStr  = editInTime.trim();
+    const outStr = editOutTime.trim();
+    let paidMinutes = inStr && outStr ? calcMins(inStr, outStr) : 0;
+    // Auto-deduct 60 min lunch break for shifts >= 5 hours
+    if (paidMinutes >= 300) paidMinutes -= 60;
+    updateStaffRecord(employee.name, editingCell.dateStr, { inTime:inStr, outTime:outStr, paidMinutes, missingClockOut:!outStr });
+    setEditingCell(null);
+  }
+
+  // ── Modal width expands when editing ─────────────────────────
+  const modalMaxW = isEditing ? 900 : 720;
+
+  const renderEditSched = (log) => (
+    <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
+      <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+        <SchedDropdown value={editSchedIn} onChange={handleSchedInChange} placeholder="Off" />
+        {editSchedIn && (
+          <>
+            <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
+            <SchedDropdown value={editSchedOut} onChange={setEditSchedOut} placeholder="Out" />
+          </>
+        )}
+      </div>
+      <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+        <button onClick={() => saveSchedule()} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
+        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+      </div>
+    </div>
+  );
+
+  const renderEditAttn = (log) => (
+    <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
+      <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+        <input value={editInTime} onChange={e=>setEditInTime(e.target.value)} placeholder="10:45 AM"
+          style={{ width:isMobile?'100%':80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:isMobile?1:0, minWidth:0 }} />
+        <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
+        <input value={editOutTime} onChange={e=>setEditOutTime(e.target.value)} placeholder="8:05 PM"
+          style={{ width:isMobile?'100%':80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:isMobile?1:0, minWidth:0 }} />
+      </div>
+      <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+        <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
+        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+      </div>
+    </div>
+  );
+
+  const renderLog = () => (
+    <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:6 }}>
+        <MetricCard label="Scheduled"  value={minsToHours(totals.scheduled)} />
+        <MetricCard label="Login Hrs"  value={minsToHours(totals.login)} />
+        <MetricCard label="Paid Hrs"   value={minsToHours(totals.paid)} />
+        <MetricCard label="Difference" value={totals.diff===0?'0h':(totals.diff<0?`-${minsToHours(Math.abs(totals.diff))}`:'+'+minsToHours(totals.diff))} color={totals.diff<0?'var(--red)':totals.diff>0?'var(--green)':'var(--text-1)'} />
+        <MetricCard label="Absences"   value={totals.absences} color={totals.absences>0?'var(--red)':'var(--text-1)'} />
+        <MetricCard label="Est. Pay"   value={`₱${totalEarnings}`} color="var(--accent)" />
+      </div>
+
+      <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
+        <div style={{ padding:'10px 14px', borderBottom:'1px solid var(--glass-border)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+          <span style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>Daily Activity</span>
+          <span style={{ fontSize:10, color:'var(--text-3)' }}>Click Scheduled or Time In/Out to edit</span>
+        </div>
+        
+        {isMobile ? (
+          <div style={{ display:'flex', flexDirection:'column', gap:12, padding:'14px', background:'var(--bg-2)' }}>
+            {logs.map((log, i) => {
+              const isEditSched = editingCell?.dateStr===log.dateStr && editingCell?.field==='schedule';
+              const isEditAttn  = editingCell?.dateStr===log.dateStr && editingCell?.field==='attendance';
+              return (
+                <div key={i} style={{ background:'var(--surface-2)', padding:'12px', borderRadius:'12px', border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:10 }}>
+                  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+                    <div style={{ fontSize:13, fontWeight:700, color:'var(--text-1)' }}>{log.date}</div>
+                    <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                      <div style={{ fontSize:10, fontWeight:600, color:'var(--text-3)' }}>
+                        <span>{log.schedMins>0 ? minsToHours(log.schedMins) : '—'}</span>
+                        <span style={{ margin:'0 4px', opacity:0.3 }}>|</span>
+                        <span style={{ color:log.paidMins>0?'var(--green)':'inherit' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
+                      </div>
+                      <StatusBadge status={log.status} />
+                    </div>
+                  </div>
+                  
+                  <div style={{ display:'grid', gridTemplateColumns:(isEditSched||isEditAttn)?'1fr':'1fr 1fr', gap:10 }}>
+                    <div style={{ background:'var(--bg-1)', padding:'10px', borderRadius:'8px', border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:isEditSched?8:0, cursor:'pointer' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
+                      {!isEditSched ? (
+                        <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
+                          <div style={{ fontSize:10, color:'var(--text-3)', fontWeight:700, textTransform:'uppercase' }}>Scheduled</div>
+                          <div style={{ fontSize:12, color:'var(--text-1)' }}>{log.scheduled}</div>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+                            <div style={{ fontSize:11, color:'var(--text-3)', fontWeight:600 }}>Scheduled</div>
+                          </div>
+                          {renderEditSched(log)}
+                        </>
+                      )}
+                    </div>
+
+                    <div style={{ background:'var(--bg-1)', padding:'10px', borderRadius:'8px', border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:isEditAttn?8:0, cursor:'pointer' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
+                      {!isEditAttn ? (
+                        <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
+                          <div style={{ fontSize:10, color:'var(--text-3)', fontWeight:700, textTransform:'uppercase' }}>Time In/Out</div>
+                          <div style={{ fontSize:12, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)', fontWeight:log.timeInOut==='—'?400:600 }}>{log.timeInOut}</div>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+                            <div style={{ fontSize:11, color:'var(--text-3)', fontWeight:600 }}>Time In/Out</div>
+                          </div>
+                          {renderEditAttn(log)}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 640 }}>
+              <thead>
+                <tr style={{ background:'var(--surface-2)' }}>
+                  {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','Rate'].map((h,i) => (
+                    <th key={h} style={{ padding:'8px 12px', fontSize:9, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', textAlign:i<=2?'left':'center', whiteSpace:'nowrap' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((log, i) => {
+                  const isEditSched = editingCell?.dateStr===log.dateStr && editingCell?.field==='schedule';
+                  const isEditAttn  = editingCell?.dateStr===log.dateStr && editingCell?.field==='attendance';
+                  return (
+                    <tr key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
+                      <td style={{ padding:'10px 12px', fontSize:12, fontWeight:600, color:'var(--text-1)', whiteSpace:'nowrap' }}>{log.date}</td>
+                      <td style={{ padding:'10px 12px' }}><StatusBadge status={log.status} /></td>
+
+                      {/* Scheduled cell */}
+                      <td style={{ padding:'8px 12px', cursor:'pointer' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
+                        {isEditSched ? renderEditSched(log) : <span style={{ fontSize:11, color:'var(--text-2)' }}>{log.scheduled}</span>}
+                      </td>
+
+                      <td style={{ padding:'10px 12px', fontSize:11, fontWeight:600, color:'var(--text-1)', textAlign:'center' }}>
+                        {isEditSched
+                          ? (editSchedIn&&editSchedOut ? minsToHours(calcMins(editSchedIn,editSchedOut)) : '—')
+                          : (log.schedMins>0 ? minsToHours(log.schedMins) : '—')}
+                      </td>
+
+                      {/* Time In/Out cell */}
+                      <td style={{ padding:'8px 12px', cursor:'pointer' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
+                        {isEditAttn ? renderEditAttn(log) : <span style={{ fontSize:11, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)', textAlign:'center' }}>{log.timeInOut}</span>}
+                      </td>
+
+                      <td style={{ padding:'10px 12px', fontSize:11, fontWeight:600, color:log.paidMins>0?'var(--green)':'var(--text-3)', textAlign:'center' }}>
+                        {isEditAttn
+                          ? (editInTime&&editOutTime ? minsToHours(calcMins(editInTime,editOutTime)) : '—')
+                          : (log.paidMins>0 ? minsToHours(log.paidMins) : '—')}
+                      </td>
+                      <td style={{ padding:'10px 12px', fontSize:11, color:'var(--text-2)', textAlign:'center' }}>₱{(employee.rate||0).toFixed(2)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  function handleSaveRate(e) {
+    e.preventDefault();
+    const parsed = parseFloat(newRate);
+    if (isNaN(parsed) || parsed <= 0) return;
+    if (!rateEffDate) return;
+    updateEmployeeRate(employee.id, parsed, rateEffDate, rateNote.trim());
+    setNewRate(''); setRateEffDate(''); setRateNote(''); setShowRateForm(false);
+  }
+
+  const renderSettings = () => (
+    <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+
+      {/* ── Rate Management ── */}
+      <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
+        {/* Current rate header */}
+        <div style={{ padding:'12px 14px', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+          <div>
+            <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:4 }}>Current Rate</div>
+            <div style={{ fontSize:26, fontWeight:800, color:'var(--accent)' }}>₱{(employee.rate||0).toFixed(2)}<span style={{ fontSize:12, color:'var(--text-3)', fontWeight:400 }}>/hr</span></div>
+            <div style={{ fontSize:11, color:'var(--text-3)', marginTop:3 }}>₱{((employee.rate||0) * 8).toFixed(2)} <span style={{ opacity:0.6 }}>/ 8hr day</span></div>
+          </div>
+          <button
+            onClick={() => { setShowRateForm(f => !f); setNewRate(''); setRateEffDate(''); setRateNote(''); }}
+            style={{ padding:'7px 14px', background: showRateForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}
+          >
+            {showRateForm ? 'Cancel' : '+ Set New Rate'}
+          </button>
+        </div>
+
+        {/* Rate change form */}
+        {showRateForm && (
+          <form onSubmit={handleSaveRate} style={{ padding:'12px 14px', borderTop:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:10, background:'var(--bg-2)' }}>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+              <div>
+                <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>New Rate (₱/hr)</div>
+                <input
+                  type="number" step="0.01" min="0" required
+                  value={newRate} onChange={e => setNewRate(e.target.value)}
+                  placeholder="e.g. 55.00"
+                  style={{ width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', boxSizing:'border-box' }}
+                />
+              </div>
+              <div>
+                <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Effective Date</div>
+                <input
+                  type="date" required
+                  value={rateEffDate} onChange={e => setRateEffDate(e.target.value)}
+                  style={{ width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', colorScheme:'dark', boxSizing:'border-box' }}
+                />
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Note <span style={{ fontWeight:400, textTransform:'none' }}>(optional)</span></div>
+              <input
+                type="text"
+                value={rateNote} onChange={e => setRateNote(e.target.value)}
+                placeholder="e.g. Annual salary increase"
+                style={{ width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', boxSizing:'border-box' }}
+              />
+            </div>
+            <button type="submit" style={{ padding:'9px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer' }}>
+              Save Rate Change
+            </button>
+          </form>
+        )}
+
+        {/* Rate History */}
+        <div style={{ borderTop:'1px solid var(--glass-border)' }}>
+          <div style={{ padding:'8px 14px', fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>Rate History</div>
+          {(employee.rateHistory || []).length === 0 ? (
+            <div style={{ padding:'10px 14px', fontSize:12, color:'var(--text-3)' }}>No history yet.</div>
+          ) : (
+            [...(employee.rateHistory || [])]
+              .sort((a, b) => new Date(b.effectiveDate) - new Date(a.effectiveDate))
+              .map((h, i) => (
+                <div key={i} style={{ padding:'10px 14px', borderTop:'1px solid rgba(255,255,255,0.04)', display:'flex', alignItems:'center', gap:12 }}>
+                  <div style={{ flex:1 }}>
+                    <div style={{ fontSize:14, fontWeight:700, color: i === 0 ? 'var(--accent)' : 'var(--text-1)' }}>
+                      ₱{Number(h.rate).toFixed(2)}/hr
+                      {i === 0 && <span style={{ marginLeft:8, fontSize:10, background:'var(--accent-light)', color:'var(--accent)', padding:'2px 7px', borderRadius:99, fontWeight:700 }}>Current</span>}
+                    </div>
+                    {h.note && <div style={{ fontSize:11, color:'var(--text-3)', marginTop:2 }}>{h.note}</div>}
+                  </div>
+                  <div style={{ textAlign:'right', flexShrink:0 }}>
+                    <div style={{ fontSize:11, fontWeight:600, color:'var(--text-2)' }}>Effective</div>
+                    <div style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>{new Date(h.effectiveDate + 'T00:00:00').toLocaleDateString('en-PH', { year:'numeric', month:'short', day:'numeric' })}</div>
+                  </div>
+                </div>
+              ))
+          )}
+        </div>
+      </div>
+
+      {/* Delete */}
+      {!confirmDelete
+        ? <button onClick={() => setConfirmDelete(true)} style={{ padding:'11px', background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.2)', borderRadius:12, color:'var(--red)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><Trash2 size={14}/>Remove Employee</button>
+        : <div style={{ background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.25)', borderRadius:12, padding:14 }}>
+            <div style={{ fontSize:13, fontWeight:600, color:'var(--red)', marginBottom:4 }}>Are you sure?</div>
+            <div style={{ fontSize:11, color:'var(--text-3)', marginBottom:10 }}>This will permanently remove {employee.name}.</div>
+            <div style={{ display:'flex', gap:8 }}>
+              <button onClick={() => setConfirmDelete(false)} style={{ flex:1, padding:'8px', background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:12, fontWeight:600, cursor:'pointer' }}>Cancel</button>
+              <button onClick={() => { deleteEmployee(employee.id); onClose(); }} style={{ flex:1, padding:'8px', background:'var(--red)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>Delete</button>
+            </div>
+          </div>
+      }
+    </div>
+  );
+
+  const inner = (
+    <div style={{ display:'flex', flexDirection:'column', overflow:'hidden', height:'100%' }}>
+      {/* Header */}
+      <div style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
+        <div style={{ width:36, height:36, borderRadius:'50%', flexShrink:0, background:'var(--surface-3)', border:'2px solid var(--accent)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:14, fontWeight:800, color:'var(--accent)' }}>{employee.name[0]}</div>
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ fontSize:14, fontWeight:700, color:'var(--text-1)' }}>{employee.name}</div>
+          <div style={{ fontSize:11, color:'var(--text-3)' }}>{employee.role||'Staff'} · ₱{(employee.rate||0).toFixed(2)}/hr</div>
+        </div>
+        <button onClick={onClose} style={{ background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, width:30, height:30, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'var(--text-2)', flexShrink:0 }}><X size={15}/></button>
+      </div>
+      {/* Tabs + DatePicker */}
+      <div style={{ display:'flex', alignItems:'center', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
+        {[{id:'log',label:'Activity Log',icon:<Clock size={12}/>},{id:'settings',label:'Settings',icon:<Edit2 size={12}/>}].map(tab => (
+          <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{ display:'flex', alignItems:'center', gap:5, padding:'10px 14px', fontSize:12, fontWeight:600, background:'none', border:'none', cursor:'pointer', color:activeTab===tab.id?'var(--accent)':'var(--text-3)', borderBottom:`2px solid ${activeTab===tab.id?'var(--accent)':'transparent'}`, transition:'all 0.15s', whiteSpace:'nowrap' }}>{tab.icon}{tab.label}</button>
+        ))}
+        <div style={{ marginLeft:'auto', paddingRight:12 }}>
+          <DateRangePicker value={rangeKey} customStart={customStart} customEnd={customEnd} onChange={handleRangeChange} />
+        </div>
+      </div>
+      {/* Summary strip */}
+      <div style={{ padding:'6px 14px', background:'var(--surface)', borderBottom:'1px solid var(--glass-border)', display:'flex', alignItems:'center', gap:16, flexShrink:0, flexWrap:'wrap' }}>
+        {[['Scheduled',minsToHours(totals.scheduled),'var(--text-1)'],['Paid Hrs',minsToHours(totals.paid),'var(--green)'],['Diff.',totals.diff===0?'0h':(totals.diff<0?`-${minsToHours(Math.abs(totals.diff))}`:'+'+minsToHours(totals.diff)),totals.diff<0?'var(--red)':totals.diff>0?'var(--green)':'var(--text-1)']].map(([l,v,c])=>(
+          <div key={l}><div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{l}</div><div style={{ fontSize:12, fontWeight:800, color:c }}>{v}</div></div>
+        ))}
+        <div style={{ marginLeft:'auto', textAlign:'right' }}>
+          <div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>Est. Pay</div>
+          <div style={{ fontSize:12, fontWeight:800, color:'var(--accent)' }}>₱{totalEarnings}</div>
+        </div>
+      </div>
+      {/* Content */}
+      <div style={{ flex:1, overflowY:'auto', padding:'12px 14px', display:'flex', flexDirection:'column', gap:10, minHeight:0 }}>
+        {activeTab==='log'      && renderLog()}
+        {activeTab==='settings' && renderSettings()}
+      </div>
+    </div>
+  );
+
+  if (isMobile) {
+    return <div style={{ position:'fixed', inset:0, zIndex:2000, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>;
+  }
+
+  return (
+    <div style={{ position:'fixed', inset:0, zIndex:2000, background:'rgba(0,0,0,0.6)', backdropFilter:'blur(4px)', display:'flex', alignItems:'center', justifyContent:'center', padding:'20px 16px' }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()}
+        style={{ width:'100%', maxWidth:modalMaxW, maxHeight:'88vh', background:'var(--bg-2)', border:'1px solid var(--glass-border)', borderRadius:20, display:'flex', flexDirection:'column', overflow:'hidden', boxShadow:'var(--shadow-lg)' }}>
+        {inner}
+      </div>
+    </div>
+  );
+}
