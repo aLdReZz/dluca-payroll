@@ -10,22 +10,28 @@
 |---|---|
 | Project setup (React + Vite) | Located at `C:\Users\Carl\Downloads\New Dluca\dluca-app\` |
 | Design system (`index.css`) | Dark SaaS, amber accent #e87c3a, Inter font |
-| Data layer (`lib/db.js`) | localStorage now — will swap to Firebase later |
+| Data layer (`lib/db.js`) | localStorage fallback — Firebase is now primary |
 | Utility functions (`lib/utils.js`) | CSV parsers, metric formulas, date range helpers |
-| App context (`context/AppContext.jsx`) | Global state + persistence |
+| App context (`context/AppContext.jsx`) | Global state + Firestore sync + IndexedDB cache |
 | Sidebar component | Collapsible, all nav groups, responsive |
 | DateRangePicker component | All presets + custom range |
 | **Dashboard page** (`/`) | 6 metric cards + 7 charts, date filter, empty state |
 | **Sales Tracking page** (`/sales`) | CSV upload (drag & drop), transaction table with expand, filters, summary bar |
-| Routing (App.jsx) | All routes defined, placeholder pages for unbuilt sections |
+| **Attendance page** (`/attendance`) | CSV upload, weekly grid, schedule editing, late/missing clock-out flags, mobile responsive |
+| **Payroll page** (`/payroll`) | Semi-monthly periods, OT approval, late forgiveness, SC distribution, estimator |
+| **Firebase integration** | Firestore as primary DB, IndexedDB as cache layer, Auth + Login page |
+| EmployeeProfileModal component | View/edit employee details, rate history |
+| Login page (`/login`) | Firebase Auth, redirects to app |
+| PWA assets | manifest.json, sw.js, icons added to `/public` |
+| Routing (App.jsx) | All routes defined, error boundary, splash screen |
 
 ---
 
-## 🔲 IN PROGRESS
+## 🔲 IN PROGRESS / NEXT
 
 | Page / Feature | Next Action |
 |---|---|
-| **Attendance** (`/attendance`) | Build CSV upload + weekly grid + flag missing clock-outs — **THIS IS NEXT** |
+| **Accounting — Transactions** (`/accounting/transactions`) | Build manual income/expense ledger — **THIS IS NEXT** |
 
 ---
 
@@ -33,25 +39,49 @@
 
 | # | Page / Feature | Notes |
 |---|---|---|
-| 2 | Attendance (`/attendance`) | CSV upload, weekly grid, flag missing clock-outs |
-| 4 | Payroll (`/payroll`) | Auto-compute, OT/late approval, SC distribution, estimator |
-| 5 | Accounting — Transactions (`/accounting/transactions`) | Manual income/expense ledger |
-| 6 | Accounting — Profit & Loss (`/accounting/pnl`) | Auto-generated P&L |
-| 7 | Accounting — Chart of Accounts (`/accounting/accounts`) | Account categories |
-| 8 | Inventory — Stock & Supplies (`/inventory/stock`) | Later dedicated session |
-| 9 | Inventory — Pricelist (`/inventory/pricelist`) | Later dedicated session |
-| 10 | Inventory — Purchase Request (`/inventory/purchases`) | Later dedicated session |
-| 11 | Costing Analysis (`/costing`) | Later dedicated session |
-| 12 | Firebase integration | After all pages done — swap `lib/db.js` |
-| 13 | PWA (manifest + service worker) | After Firebase |
+| 1 | Accounting — Transactions (`/accounting/transactions`) | Manual income/expense ledger (QuickBooks-style) |
+| 2 | Accounting — Profit & Loss (`/accounting/pnl`) | Auto-generated from sales CSV + accounting entries |
+| 3 | Accounting — Chart of Accounts (`/accounting/accounts`) | Account category management |
+| 4 | Inventory — Stock & Supplies (`/inventory/stock`) | Later dedicated session |
+| 5 | Inventory — Pricelist (`/inventory/pricelist`) | Later dedicated session |
+| 6 | Inventory — Purchase Request (`/inventory/purchases`) | Later dedicated session |
+| 7 | Costing Analysis (`/costing`) | Later dedicated session |
+| 8 | PWA service worker activation | sw.js exists in /public but not fully wired — do after accounting |
 
 ---
 
-## 📋 LAST SESSION SUMMARY
-**Date:** May 2, 2026 at ~1:15 AM PHT
+## 📋 SESSION HISTORY
+
+---
+
+### Session 3 — May 3, 2026
+**What was done:**
+- Fixed critical bug: attendance/schedule data not persisting on page refresh
+- **Root cause:** Write effects saved to Firestore but never updated the IndexedDB cache. On refresh, stale cache loaded first. Firestore background sync skipped re-applying data when record count was unchanged (even if content changed — e.g. editing a clock-out time).
+- **Fix applied in `src/context/AppContext.jsx`:**
+  1. All write effects (`staffRecords`, `employees`, `expenses`, `incomeEntries`, `otApprovals`, `lateForgivenKeys`) now call `cacheSet()` alongside `saveToFirestore()` — cache always stays current.
+  2. Firestore read side now always applies fresh cloud data unconditionally instead of only when record count differs.
+- Built the app and deployed to Firebase Hosting: https://dluca-v2.web.app
+- Committed: `Fix: attendance data not persisting on refresh — sync cache on every Firestore write`
+
+---
+
+### Session 2 — May 2–3, 2026 (continued from handoff)
+**What was done:**
+- Attendance page fully built: CSV upload, weekly grid, schedule editing per employee per week, late detection, missing clock-out flags (red), mobile responsive (day-tab cards on mobile, table on desktop)
+- Multiple mobile layout fixes: Day/Employee view toggle scoped to mobile, overflow-x hidden, breakpoints at 900px/600px
+- Payroll page fully built: semi-monthly pay periods, OT approval/rejection per instance, late forgiveness, service charge distribution (proportional by hours, daily), payroll estimator
+- Firebase integration completed: `lib/firebase.js`, `lib/firestoreService.js`, `lib/cache.js` (IndexedDB), `context/AuthContext.jsx`, `pages/Login.jsx`
+- EmployeeProfileModal component added
+- Splash/loading screen added to App.jsx
+- PWA assets added to /public (manifest.json, sw.js, icons)
+
+---
+
+### Session 1 — May 2, 2026
 **What was done:**
 - Full project scaffolded from scratch
-- Complete design system built
+- Complete design system built (dark SaaS, amber #e87c3a, Inter font)
 - All shared components created (Sidebar, DateRangePicker)
 - Dashboard page fully built with 6 metrics + 7 charts
 - Sales Tracking page fully built with CSV upload, transaction table, filters, expandable rows
@@ -59,21 +89,15 @@
 - Handoff documents + PROGRESS.md + START.txt created
 - Git repo initialized and first commit made
 
-**What was discussed but NOT yet built:**
-- Attendance page (next!)
-- All other pages
-
-**Open questions / pending decisions:**
-- Employee list needs to be manually entered into the app (8 employees known — see HANDOFF.md Section 9)
-- Firebase setup deferred until all pages are built
-- Inventory deferred to a later dedicated session
-
 ---
 
 ## 🔑 QUICK REFERENCE
 
 **Run app:** `cd "C:\Users\Carl\Downloads\New Dluca\dluca-app" && npm run dev`
-**App URL:** http://localhost:5173/
-**Reference site:** https://dluca.netlify.app/
+**App URL (local):** http://localhost:5173/
+**App URL (live):** https://dluca-v2.web.app
+**Deploy:** `npm run build && firebase deploy`
+**Reference site (old app):** https://dluca.netlify.app/
 **Full handoff doc:** `HANDOFF.md` in this same folder
 **One-liner prompt:** `START.txt` in this same folder
+**Firebase project:** dluca-v2 (console: https://console.firebase.google.com/project/dluca-v2/overview)
