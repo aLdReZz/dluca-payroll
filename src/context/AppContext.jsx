@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV } from '../lib/utils';
-import { getFromFirestore, saveToFirestore, appendToFirestore } from '../lib/firestoreService';
+import { getFromFirestore, saveToFirestore } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 
 const AppContext = createContext(null);
@@ -126,16 +126,12 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current) saveToFirestore('lateForgivenKeys', lateForgivenKeys); }, [lateForgivenKeys, user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
-  // Uses Firestore as the source of truth for deduplication AND for the append
-  // tail position. The local `transactions` state may be stale (e.g. another
-  // device just uploaded), so we re-read Firestore before deciding what's new.
   async function importTransactions(parsedRows) {
     const { transactions: newTx, lineItems: newItems } = parseTransactionsCSV(parsedRows);
     if (!newTx.length) throw new Error('No valid transactions found in this CSV. Check the file format.');
-
     if (!user) throw new Error('You must be signed in to upload transactions.');
 
-    // ── 1. Re-fetch the latest from Firestore to dedupe against the truth ──
+    // ── 1. Always read current truth from Firestore first ──
     const [cloudTx, cloudLi] = await Promise.all([
       getFromFirestore('transactions'),
       getFromFirestore('lineItems'),
@@ -143,44 +139,35 @@ export function AppProvider({ children }) {
     const baseTx = cloudTx || [];
     const baseLi = cloudLi || [];
 
-    // ── 2. Filter out duplicates against Firestore (not just local state) ──
+    // ── 2. Dedupe against Firestore ──
     const existingTxIds = new Set(baseTx.map(t => t.id));
     const freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
     const freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
 
     if (!freshTx.length) {
-      // Sync local state with cloud truth in case it was behind
-      startTransition(() => {
-        setTransactions(baseTx);
-        setLineItems(baseLi);
-      });
+      startTransition(() => { setTransactions(baseTx); setLineItems(baseLi); });
       return 0;
     }
 
-    const freshTxForFirestore = freshTx.map(({ items, ...rest }) => rest);
+    // ── 3. Full rewrite — one atomic batch per collection, no append complexity ──
+    // saveToFirestore writes ALL chunks + meta in a single Firestore batch commit.
+    // This is the only safe approach: append logic has race conditions between
+    // the chunk writes and the meta update that cause data loss on next read.
+    const allTxForFirestore = [
+      ...baseTx,
+      ...freshTx.map(({ items, ...rest }) => rest),
+    ];
+    const allLi = [...baseLi, ...freshItems];
 
-    // ── 3. Append to Firestore (uses real meta, not the client's count) ──
-    try {
-      await appendToFirestore('transactions', null, freshTxForFirestore);
-    } catch {
-      await saveToFirestore('transactions', [...baseTx, ...freshTxForFirestore]);
-    }
+    await saveToFirestore('transactions', allTxForFirestore);
+    await saveToFirestore('lineItems', allLi);
 
-    try {
-      await appendToFirestore('lineItems', null, freshItems);
-    } catch {
-      await saveToFirestore('lineItems', [...baseLi, ...freshItems]);
-    }
+    console.log(`[Import] Wrote ${allTxForFirestore.length} transactions, ${allLi.length} lineItems to Firestore`);
 
-    // ── 4. Verify by reading back, then set local state to the verified truth ──
-    const [verifiedTx, verifiedLi] = await Promise.all([
-      getFromFirestore('transactions'),
-      getFromFirestore('lineItems'),
-    ]);
-
+    // ── 4. Update local state — include items[] on fresh transactions for immediate display ──
     startTransition(() => {
-      if (verifiedTx) setTransactions(verifiedTx);
-      if (verifiedLi) setLineItems(verifiedLi);
+      setTransactions([...baseTx, ...freshTx]);
+      setLineItems(allLi);
     });
 
     return freshTx.length;
