@@ -54,6 +54,22 @@
 
 ---
 
+### Session 5 — May 4, 2026
+**What was done:**
+- **Major refactor:** Removed ALL local storage (localStorage via db.js) and IndexedDB cache (cache.js) from AppContext. Firestore is now the single and only source of truth.
+- **Root cause of cross-device issue:** Previous architecture used a stale-while-revalidate cache — IndexedDB served data instantly on load, then Firestore updated in the background. Different devices had different IndexedDB caches, so they showed different data until Firestore sync completed (and sometimes the sync overwrote the wrong data due to race conditions).
+- **New architecture (in `src/context/AppContext.jsx`):**
+  - On login: show loading screen → fetch ALL data from Firestore → render. No local reads at all.
+  - On any data change: write to Firestore via existing write effects. State updates optimistically in React.
+  - `lineItems` import is now awaited (was fire-and-forget — could leave Firestore with partial data if user refreshed mid-import).
+  - `loading` boolean exposed from context.
+- **`src/App.jsx`:** `ProtectedApp` now shows `SplashScreen` while `loading=true` — pages never render with empty data.
+- The `db.js` and `cache.js` files remain in the repo but are no longer imported or used.
+- Committed: `Refactor: remove all local/cache storage — Firestore is single source of truth`
+- Built and deployed to Firebase: https://dluca-v2.web.app
+
+---
+
 ### Session 4 — May 3, 2026 (continued)
 **What was done:**
 - Fixed critical bug: sales transactions dropping from 4k+ to 3k+ on refresh or page navigation
