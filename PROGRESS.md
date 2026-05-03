@@ -54,13 +54,24 @@
 
 ---
 
+### Session 4 — May 3, 2026 (continued)
+**What was done:**
+- Fixed critical bug: sales transactions dropping from 4k+ to 3k+ on refresh or page navigation
+- **Root cause:** Race condition between the background Firestore sync and CSV import. When the app loads, it immediately serves cached data and starts a Firestore background sync in parallel. If the user uploads a CSV (bringing local state to 4k), and the background sync completes AFTER the import with OLD data (it read from Firestore before the import wrote to it), it would overwrite the 4k local state back to 3k. The Session 3 fix that made Firestore always overwrite local state made this race trigger on every import.
+- **Fix applied in `src/context/AppContext.jsx`:**
+  - `transactions` and `lineItems` in the background Firestore sync now use a functional updater form that compares against current state — only applies Firestore data if it has equal or more items. This prevents any background sync from ever downgrading transaction count. Other data (employees, staffRecords, etc.) still always applies Firestore data (these are small, edited in-place, no race risk).
+- Committed: `Fix: sales transactions lost on refresh/navigation — race condition in Firestore sync`
+- Built and deployed to Firebase: https://dluca-v2.web.app
+
+---
+
 ### Session 3 — May 3, 2026
 **What was done:**
 - Fixed critical bug: attendance/schedule data not persisting on page refresh
 - **Root cause:** Write effects saved to Firestore but never updated the IndexedDB cache. On refresh, stale cache loaded first. Firestore background sync skipped re-applying data when record count was unchanged (even if content changed — e.g. editing a clock-out time).
 - **Fix applied in `src/context/AppContext.jsx`:**
   1. All write effects (`staffRecords`, `employees`, `expenses`, `incomeEntries`, `otApprovals`, `lateForgivenKeys`) now call `cacheSet()` alongside `saveToFirestore()` — cache always stays current.
-  2. Firestore read side now always applies fresh cloud data unconditionally instead of only when record count differs.
+  2. Firestore read side now always applies fresh cloud data unconditionally instead of only when record count differs (scoped to non-transaction data only, after Session 4 fix).
 - Built the app and deployed to Firebase Hosting: https://dluca-v2.web.app
 - Committed: `Fix: attendance data not persisting on refresh — sync cache on every Firestore write`
 
