@@ -152,12 +152,24 @@ export function AppProvider({ children }) {
             cacheSet('staffRecords', staffData);
           }
           if (txData?.length) {
-            startTransition(() => setTransactions(txData));
-            cacheSet('transactions', txData);
+            startTransition(() => {
+              setTransactions(current => {
+                // Never downgrade — local state may include a just-imported CSV
+                // that the background Firestore read hasn't caught up to yet
+                if (txData.length < current.length) return current;
+                cacheSet('transactions', txData);
+                return txData;
+              });
+            });
           }
           if (liData?.length) {
-            startTransition(() => setLineItems(liData));
-            cacheSet('lineItems', liData);
+            startTransition(() => {
+              setLineItems(current => {
+                if (liData.length < current.length) return current;
+                cacheSet('lineItems', liData);
+                return liData;
+              });
+            });
           }
           if (expData?.length) {
             setExpenses(expData);
