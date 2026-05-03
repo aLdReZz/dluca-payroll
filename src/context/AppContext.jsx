@@ -126,41 +126,61 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current) saveToFirestore('lateForgivenKeys', lateForgivenKeys); }, [lateForgivenKeys, user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
+  // Uses Firestore as the source of truth for deduplication AND for the append
+  // tail position. The local `transactions` state may be stale (e.g. another
+  // device just uploaded), so we re-read Firestore before deciding what's new.
   async function importTransactions(parsedRows) {
     const { transactions: newTx, lineItems: newItems } = parseTransactionsCSV(parsedRows);
     if (!newTx.length) throw new Error('No valid transactions found in this CSV. Check the file format.');
 
-    const existingTxIds = new Set(transactions.map(t => t.id));
+    if (!user) throw new Error('You must be signed in to upload transactions.');
+
+    // ── 1. Re-fetch the latest from Firestore to dedupe against the truth ──
+    const [cloudTx, cloudLi] = await Promise.all([
+      getFromFirestore('transactions'),
+      getFromFirestore('lineItems'),
+    ]);
+    const baseTx = cloudTx || [];
+    const baseLi = cloudLi || [];
+
+    // ── 2. Filter out duplicates against Firestore (not just local state) ──
+    const existingTxIds = new Set(baseTx.map(t => t.id));
     const freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
     const freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
 
-    if (!freshTx.length) return 0;
+    if (!freshTx.length) {
+      // Sync local state with cloud truth in case it was behind
+      startTransition(() => {
+        setTransactions(baseTx);
+        setLineItems(baseLi);
+      });
+      return 0;
+    }
 
     const freshTxForFirestore = freshTx.map(({ items, ...rest }) => rest);
 
-    if (user) {
-      const existingTxCount = transactions.length;
-      const existingLiCount = lineItems.length;
-
-      // Save transactions — append is fast, falls back to full rewrite
-      try {
-        await appendToFirestore('transactions', existingTxCount, freshTxForFirestore);
-      } catch {
-        const allTxForFirestore = [...transactions.map(({ items, ...rest }) => rest), ...freshTxForFirestore];
-        await saveToFirestore('transactions', allTxForFirestore);
-      }
-
-      // Save lineItems — also awaited so refresh is safe immediately after import
-      try {
-        await appendToFirestore('lineItems', existingLiCount, freshItems);
-      } catch {
-        await saveToFirestore('lineItems', [...lineItems, ...freshItems]);
-      }
+    // ── 3. Append to Firestore (uses real meta, not the client's count) ──
+    try {
+      await appendToFirestore('transactions', null, freshTxForFirestore);
+    } catch {
+      await saveToFirestore('transactions', [...baseTx, ...freshTxForFirestore]);
     }
 
+    try {
+      await appendToFirestore('lineItems', null, freshItems);
+    } catch {
+      await saveToFirestore('lineItems', [...baseLi, ...freshItems]);
+    }
+
+    // ── 4. Verify by reading back, then set local state to the verified truth ──
+    const [verifiedTx, verifiedLi] = await Promise.all([
+      getFromFirestore('transactions'),
+      getFromFirestore('lineItems'),
+    ]);
+
     startTransition(() => {
-      setTransactions(prev => [...prev, ...freshTx]);
-      setLineItems(prev => [...prev, ...freshItems]);
+      if (verifiedTx) setTransactions(verifiedTx);
+      if (verifiedLi) setLineItems(verifiedLi);
     });
 
     return freshTx.length;
