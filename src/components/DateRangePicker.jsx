@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, addMonths, subMonths, isSameDay, isSameMonth, isWithinInterval, isBefore } from 'date-fns';
 import { DATE_RANGES, getDateRange } from '../lib/utils';
@@ -70,15 +71,21 @@ function MiniCalendar({ rangeStart, rangeEnd, onDateClick }) {
 }
 
 // ─── Date Range Picker ────────────────────────────────────────
-export default function DateRangePicker({ value, customStart, customEnd, onChange }) {
+export default function DateRangePicker({ value, customStart, customEnd, onChange, customOnly }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos]   = useState({ top: 0, right: 0 });
   const [picking, setPicking] = useState(null); // null | 'start' | 'end'
   const [tempStart, setTempStart] = useState(null);
   const [tempEnd, setTempEnd] = useState(null);
   const ref = useRef(null);
 
   useEffect(() => {
-    function handler(e) { if (ref.current && !ref.current.contains(e.target)) { setOpen(false); setPicking(null); } }
+    function handler(e) { 
+      if (ref.current && !ref.current.contains(e.target) && !e.target.closest('.date-range-dropdown')) { 
+        setOpen(false); 
+        setPicking(null); 
+      } 
+    }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
@@ -113,43 +120,57 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
     }
   }
 
-  const displayLabel = value === 'custom' && customStart && customEnd
+  const displayLabel = (value === 'custom' || customOnly) && customStart && customEnd
     ? `${format(new Date(customStart), 'MMM d')} – ${format(new Date(customEnd), 'MMM d, yyyy')}`
     : label;
 
+  function handleToggle() {
+    if (!open && ref.current) {
+      const r = ref.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+      if (customOnly) setPicking('start');
+    }
+    setOpen(o => !o);
+  }
+
   return (
     <div className="date-range-wrapper" ref={ref}>
-      <button className="date-range-btn" onClick={() => setOpen(o => !o)}>
+      <button className="date-range-btn" onClick={handleToggle}>
         <Calendar size={14} color="var(--accent)" />
         <span className="date-range-label">{displayLabel}</span>
         <ChevronDown size={14} color="var(--text-2)" />
       </button>
 
-      {open && (
-        <div className="date-range-dropdown fade-in">
+      {open && createPortal(
+        <div className="date-range-dropdown fade-in" style={{ position: 'fixed', top: pos.top, right: pos.right, zIndex: 4000 }}>
           {/* Preset list */}
-          <div className="date-range-presets">
-            {DATE_RANGES.filter(r => r.key !== 'custom').map(r => (
+          {!customOnly && (
+            <div className="date-range-presets">
+              {DATE_RANGES.filter(r => r.key !== 'custom').map((r, i, arr) => (
+                <React.Fragment key={r.key}>
+                  <button
+                    className={`date-range-option ${value === r.key ? 'active' : ''}`}
+                    onClick={() => selectPreset(r.key)}
+                  >{r.label}</button>
+                  {/* Separator after 'All Dates' */}
+                  {r.key === 'all_dates' && <div className="date-range-divider" />}
+                </React.Fragment>
+              ))}
+              <div className="date-range-divider" />
               <button
-                key={r.key}
-                className={`date-range-option ${value === r.key ? 'active' : ''}`}
-                onClick={() => selectPreset(r.key)}
-              >{r.label}</button>
-            ))}
-            <div className="date-range-divider" />
-            <button
-              className={`date-range-option ${picking ? 'active' : ''}`}
-              onClick={startCustomPick}
-            >
-              Custom Range…
-            </button>
-          </div>
+                className={`date-range-option ${picking ? 'active' : ''}`}
+                onClick={startCustomPick}
+              >
+                Custom Range…
+              </button>
+            </div>
+          )}
 
           {/* Calendar for custom pick */}
-          {picking && (
+          {(picking || customOnly) && (
             <div className="date-range-calendar">
               <div className="date-range-pick-hint">
-                {picking === 'start'
+                {(!picking || picking === 'start')
                   ? '← Pick start date'
                   : '← Now pick end date'}
               </div>
@@ -160,7 +181,8 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
               />
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

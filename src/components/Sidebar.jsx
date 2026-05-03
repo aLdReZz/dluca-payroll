@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, BarChart2, Package, DollarSign,
@@ -89,6 +90,9 @@ function NavItem({ item, collapsed }) {
 }
 
 export default function Sidebar({ collapsed, onToggle }) {
+  const { user, signOut } = useAuth();
+  const displayName = user?.displayName || 'Admin';
+  const initials = displayName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
       {/* Logo */}
@@ -115,14 +119,27 @@ export default function Sidebar({ collapsed, onToggle }) {
       {/* Footer */}
       <div className="sidebar-footer">
         <div className="user-card">
-          <div className="user-avatar">A</div>
+          {user?.photoURL
+            ? <img src={user.photoURL} alt={displayName} style={{ width: 28, height: 28, borderRadius: '50%', border: '1.5px solid var(--accent)', flexShrink: 0 }} />
+            : <div className="user-avatar">{initials}</div>
+          }
           {!collapsed && (
             <div style={{ flex: 1, overflow: 'hidden' }}>
-              <div className="user-name">Admin</div>
+              <div className="user-name">{displayName}</div>
               <div className="user-role">Restaurant Owner</div>
             </div>
           )}
         </div>
+        {!collapsed && (
+          <button
+            onClick={signOut}
+            className="nav-item"
+            style={{ width: '100%', marginTop: 4, color: 'var(--red)', gap: 10 }}
+          >
+            <LogOut size={17} />
+            <span className="nav-item-label">Sign Out</span>
+          </button>
+        )}
       </div>
     </aside>
   );

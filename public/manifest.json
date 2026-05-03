@@ -1,0 +1,27 @@
+{
+  "name": "D'Luca Bistro & Cafe",
+  "short_name": "D'Luca",
+  "description": "Business management for D'Luca Bistro & Cafe — sales, payroll, and attendance.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1117",
+  "theme_color": "#0f1117",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "finance", "food"],
+  "lang": "en",
+  "dir": "ltr"
+}

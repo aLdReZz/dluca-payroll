@@ -1,6 +1,6 @@
 import React, { useState, useRef, useMemo, useCallback } from 'react';
 import Papa from 'papaparse';
-import { parse, format } from 'date-fns';
+import { parse, format, isValid } from 'date-fns';
 import {
   Upload, FileSpreadsheet, ChevronDown, ChevronRight,
   Search, Filter, Trash2, CheckCircle, XCircle, AlertCircle
@@ -8,7 +8,7 @@ import {
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import {
-  peso, getDateRange, filterTransactionsByDate, filterLineItemsByDate
+  peso, getDateRange, parseUTakDate, filterTransactionsByDate, filterLineItemsByDate
 } from '../lib/utils';
 
 // ─── Upload status toast ──────────────────────────────────────
@@ -30,9 +30,9 @@ function Toast({ message, type, onClose }) {
 }
 
 // ─── Transaction row (desktop table) ──────────────────────────
-function TransactionRow({ tx, lineItems }) {
+// Items are pre-resolved by the parent via lineItemsMap — no O(n) scan per row
+function TransactionRow({ tx, items }) {
   const [expanded, setExpanded] = useState(false);
-  const items = lineItems.filter(li => li.txId === tx.id);
   const profit = tx.total - tx.totalCost - tx.serviceAmount;
   return (
     <>
@@ -70,9 +70,8 @@ function TransactionRow({ tx, lineItems }) {
 }
 
 // ─── Transaction card (mobile) ────────────────────────────────
-function TransactionCard({ tx, lineItems }) {
+function TransactionCard({ tx, items }) {
   const [expanded, setExpanded] = useState(false);
-  const items = lineItems.filter(li => li.txId === tx.id);
   const profit = tx.total - tx.totalCost - tx.serviceAmount;
   return (
     <div className="mobile-tx-card fade-in" onClick={() => setExpanded(e => !e)}>
@@ -111,6 +110,7 @@ export default function SalesTracking() {
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState({ message: '', type: '' });
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState(''); // 'parsing' | 'saving' | ''
   const [rangeKey, setRangeKey] = useState('this_month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -120,34 +120,43 @@ export default function SalesTracking() {
   const [filterType, setFilterType] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
 
-  // Toast helper
-  const showToast = useCallback((message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success', duration = 5000) => {
     setToast({ message, type });
-    setTimeout(() => setToast({ message: '', type: '' }), 4000);
+    setTimeout(() => setToast({ message: '', type: '' }), duration);
   }, []);
 
-  // ─── CSV processing ────────────────────────────────────────
+  // ─── CSV processing ─────────────────────────────────────────
   function processFile(file) {
     if (!file || !file.name.endsWith('.csv')) {
       showToast('Please upload a CSV file.', 'error');
       return;
     }
     setUploading(true);
+    setUploadStatus('parsing');
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
-      complete(results) {
+      async complete(results) {
         try {
-          const count = importTransactions(results.data);
-          showToast(`Successfully imported ${count} transactions!`);
+          setUploadStatus('saving');
+          const count = await importTransactions(results.data);
+          setUploading(false);
+          setUploadStatus('');
+          if (count === 0) {
+            showToast('All transactions already exist — no new records added.', 'success', 5000);
+          } else {
+            showToast(`✓ ${count.toLocaleString()} new transactions saved to cloud!`, 'success', 6000);
+          }
         } catch (err) {
-          showToast('Error parsing CSV: ' + err.message, 'error');
+          setUploading(false);
+          setUploadStatus('');
+          showToast('Upload failed: ' + err.message, 'error', 7000);
         }
-        setUploading(false);
       },
       error(err) {
-        showToast('Error reading file: ' + err.message, 'error');
         setUploading(false);
+        setUploadStatus('');
+        showToast('Error reading file: ' + err.message, 'error');
       }
     });
   }
@@ -165,13 +174,23 @@ export default function SalesTracking() {
   }
 
   // ─── Filtering ─────────────────────────────────────────────
-  const { start, end } = useMemo(
+  const { start, end, allDates } = useMemo(
     () => getDateRange(rangeKey, customStart, customEnd),
     [rangeKey, customStart, customEnd]
   );
 
+  // Build a txId → lineItems[] map once — O(n) — so each row never has to scan
+  const lineItemsMap = useMemo(() => {
+    const map = new Map();
+    for (const li of lineItems) {
+      if (!map.has(li.txId)) map.set(li.txId, []);
+      map.get(li.txId).push(li);
+    }
+    return map;
+  }, [lineItems]);
+
   const filteredTx = useMemo(() => {
-    let tx = filterTransactionsByDate(transactions, start, end);
+    let tx = filterTransactionsByDate(transactions, start, end, allDates);
 
     if (filterCashier !== 'all') tx = tx.filter(t => t.cashier === filterCashier);
     if (filterPayment !== 'all') tx = tx.filter(t => t.paymentType === filterPayment);
@@ -181,12 +200,12 @@ export default function SalesTracking() {
       tx = tx.filter(t =>
         t.receiptNo?.toLowerCase().includes(q) ||
         t.cashier?.toLowerCase().includes(q) ||
-        t.items?.some(i => i.item?.toLowerCase().includes(q))
+        lineItemsMap.get(t.id)?.some(i => i.item?.toLowerCase().includes(q))
       );
     }
 
     return tx;
-  }, [transactions, start, end, filterCashier, filterPayment, filterType, searchQuery]);
+  }, [transactions, lineItemsMap, start, end, allDates, filterCashier, filterPayment, filterType, searchQuery]);
 
   // Unique filter options
   const cashiers = useMemo(() => [...new Set(transactions.map(t => t.cashier).filter(Boolean))], [transactions]);
@@ -208,13 +227,13 @@ export default function SalesTracking() {
   const uploadedRanges = useMemo(() => {
     if (transactions.length === 0) return null;
     const dates = transactions
-      .map(t => { try { return parse(t.date, 'd MMM yyyy', new Date()); } catch { return null; } })
+      .map(t => { try { const d = parseUTakDate(t.date); return (d && isValid(d)) ? d : null; } catch { return null; } })
       .filter(Boolean)
       .sort((a, b) => a - b);
     if (dates.length === 0) return null;
     return {
       from: format(dates[0], 'MMM d, yyyy'),
-      to: format(dates[dates.length - 1], 'MMM d, yyyy'),
+      to:   format(dates[dates.length - 1], 'MMM d, yyyy'),
       count: transactions.length,
     };
   }, [transactions]);
@@ -247,17 +266,27 @@ export default function SalesTracking() {
           onDragOver={e => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
           onDrop={onDrop}
-          onClick={() => fileInputRef.current?.click()}
-          style={uploading ? { opacity: 0.5, pointerEvents: 'none' } : {}}
+          onClick={() => !uploading && fileInputRef.current?.click()}
+          style={uploading ? { opacity: 0.7, pointerEvents: 'none', cursor: 'default' } : {}}
         >
           <input ref={fileInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={onFileSelect} />
           <div className="drop-zone-icon">
-            <Upload size={28} color={dragOver ? 'var(--accent)' : 'var(--text-3)'} />
+            {uploading
+              ? <div style={{ width: 28, height: 28, borderRadius: '50%', border: '3px solid var(--glass-border)', borderTop: '3px solid var(--accent)', animation: 'spin 0.8s linear infinite' }} />
+              : <Upload size={28} color={dragOver ? 'var(--accent)' : 'var(--text-3)'} />
+            }
           </div>
           <div className="drop-zone-text">
-            {uploading ? 'Processing...' : 'Drag & drop your Utak Transactions CSV here'}
+            {uploadStatus === 'parsing' && 'Parsing CSV…'}
+            {uploadStatus === 'saving'  && 'Saving to cloud — please wait…'}
+            {!uploading && 'Drag & drop your Utak Transactions CSV here'}
           </div>
-          <div className="drop-zone-hint">or click to browse · .csv files only · duplicates are auto-skipped</div>
+          <div className="drop-zone-hint">
+            {uploading
+              ? 'Do not close or refresh this page'
+              : 'or click to browse · .csv files only · duplicates are auto-skipped'
+            }
+          </div>
         </div>
 
         {/* Uploaded data summary */}
@@ -394,7 +423,7 @@ export default function SalesTracking() {
                         </td>
                       </tr>
                     ) : filteredTx.map(tx => (
-                      <TransactionRow key={tx.id} tx={tx} lineItems={lineItems} />
+                      <TransactionRow key={tx.id} tx={tx} items={lineItemsMap.get(tx.id) || []} />
                     ))}
                   </tbody>
                 </table>
@@ -408,7 +437,7 @@ export default function SalesTracking() {
                   No transactions found for this filter.
                 </div>
               ) : filteredTx.map(tx => (
-                <TransactionCard key={tx.id} tx={tx} lineItems={lineItems} />
+                <TransactionCard key={tx.id} tx={tx} items={lineItemsMap.get(tx.id) || []} />
               ))}
             </div>
 

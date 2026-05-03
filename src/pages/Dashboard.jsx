@@ -12,7 +12,7 @@ import { parse, format, getHours, getDay, differenceInDays, differenceInMonths }
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import {
-  peso, computeMetrics, getDateRange,
+  peso, computeMetrics, getDateRange, parseUTakDate,
   filterTransactionsByDate, filterLineItemsByDate
 } from '../lib/utils';
 
@@ -64,7 +64,7 @@ function CustomTooltip({ active, payload, label, prefix = '' }) {
 function PesoTooltip(props) { return <CustomTooltip {...props} prefix="₱" />; }
 
 // ─── Metric card ──────────────────────────────────────────────
-function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir }) {
+function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir, formula }) {
   return (
     <div className="metric-card fade-in">
       <div className="metric-header">
@@ -78,6 +78,20 @@ function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir }
         <div className={`metric-sub ${subDir}`}>
           {subDir === 'up' ? <TrendingUp size={12}/> : subDir === 'down' ? <TrendingDown size={12}/> : null}
           {sub}
+        </div>
+      )}
+      {formula && (
+        <div style={{
+          marginTop: 8,
+          paddingTop: 7,
+          borderTop: '1px solid rgba(255,255,255,0.06)',
+          fontSize: 10,
+          color: 'rgba(255,255,255,0.28)',
+          letterSpacing: '0.01em',
+          fontFamily: 'monospace',
+          lineHeight: 1.4,
+        }}>
+          {formula}
         </div>
       )}
     </div>
@@ -100,7 +114,8 @@ function buildTrendData(transactions, start, end, granOverride) {
   for (const tx of transactions) {
     if (!tx.date) continue;
     try {
-      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      const d = parseUTakDate(tx.date);
+      if (!d) continue;
       let key, sortKey;
       if (gran === 'hourly') {
         const h = tx.time ? parseInt(tx.time) : 0;
@@ -119,13 +134,14 @@ function buildTrendData(transactions, start, end, granOverride) {
         key = format(d, 'MMM yyyy');
         sortKey = d.getTime();
       }
-      const prev = map.get(key) || { sales: 0, profit: 0, _sort: sortKey };
-      map.set(key, { sales: prev.sales + tx.total, profit: prev.profit + (tx.total - tx.totalCost - tx.serviceAmount), _sort: Math.min(prev._sort, sortKey) });
+      const net = tx.total - tx.serviceAmount;
+      const prev = map.get(key) || { net: 0, profit: 0, _sort: sortKey };
+      map.set(key, { net: prev.net + net, profit: prev.profit + (net - tx.totalCost), _sort: Math.min(prev._sort, sortKey) });
     } catch { /* skip */ }
   }
 
   return Array.from(map.entries())
-    .map(([name, v]) => ({ name, sales: v.sales, profit: v.profit, _sort: v._sort }))
+    .map(([name, v]) => ({ name, net: v.net, profit: v.profit, _sort: v._sort }))
     .sort((a, b) => a._sort - b._sort);
 }
 
@@ -171,7 +187,8 @@ function buildDayData(transactions) {
   for (const tx of transactions) {
     if (!tx.date) continue;
     try {
-      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      const d = parseUTakDate(tx.date);
+      if (!d) continue;
       const dayIdx = (getDay(d) + 6) % 7; // Mon=0
       const dayName = DAYS_OF_WEEK[dayIdx];
       map[dayName]++;
@@ -188,7 +205,8 @@ function buildAvgTxData(transactions, start, end) {
   for (const tx of transactions) {
     if (!tx.date || !tx.total) continue;
     try {
-      const d = parse(tx.date, 'd MMM yyyy', new Date());
+      const d = parseUTakDate(tx.date);
+      if (!d) continue;
       const key = gran === 'hourly' ? format(d, 'ha') :
                   gran === 'daily'  ? format(d, 'MMM d') :
                                       format(d, 'MMM yyyy');
@@ -209,19 +227,19 @@ export default function Dashboard() {
   const [customEnd, setCustomEnd] = useState('');
   const [granOverride, setGranOverride] = useState(null); // null = auto
 
-  const { start, end } = useMemo(
+  const { start, end, allDates } = useMemo(
     () => getDateRange(rangeKey, customStart, customEnd),
     [rangeKey, customStart, customEnd]
   );
 
   const filteredTx = useMemo(
-    () => filterTransactionsByDate(transactions, start, end),
-    [transactions, start, end]
+    () => filterTransactionsByDate(transactions, start, end, allDates),
+    [transactions, start, end, allDates]
   );
 
   const filteredItems = useMemo(
-    () => filterLineItemsByDate(lineItems, start, end),
-    [lineItems, start, end]
+    () => filterLineItemsByDate(lineItems, start, end, allDates),
+    [lineItems, start, end, allDates]
   );
 
   const metrics = useMemo(() => computeMetrics(filteredTx), [filteredTx]);
@@ -326,12 +344,17 @@ export default function Dashboard() {
 
         {/* Metric Cards */}
         <div className="metric-grid">
-          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}  icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"  />
-          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}    icon={TrendingUp}   color={C.blue}   colorLight="rgba(125,180,255,0.10)"   />
-          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)} icon={DollarSign}   color={C.accent} colorLight="rgba(91,156,255,0.10)"   />
-          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}        icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"  />
-          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}    color={C.yellow} colorLight="rgba(255,217,122,0.10)"   />
-          <MetricCard label="Transactions"   value={totalTx.toLocaleString()} icon={BarChart2}    color={C.blue}   colorLight="rgba(125,180,255,0.10)"
+          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}      icon={TrendingUp}   color={C.blue}   colorLight="rgba(125,180,255,0.10)"
+            formula="Gross Sales − Service Charge" />
+          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}    icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"
+            formula="Net Sales + Service Charge" />
+          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)}   icon={DollarSign}   color={C.accent} colorLight="rgba(91,156,255,0.10)"
+            formula="Net Sales − Cost of Goods" />
+          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}          icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"
+            formula="└ subtracted from Net Sales" />
+          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}      color={C.yellow} colorLight="rgba(255,217,122,0.10)"
+            formula="└ subtracted from Gross Sales" />
+          <MetricCard label="Transactions"   value={totalTx.toLocaleString()}    icon={BarChart2}    color={C.blue}   colorLight="rgba(125,180,255,0.10)"
             sub={`Avg ${peso(avgTx)} / order`} />
         </div>
 
@@ -352,7 +375,7 @@ export default function Dashboard() {
               <div className="chart-header">
                 <div>
                   <div className="chart-title">Sales Trend</div>
-                  <div className="chart-subtitle">Gross Sales &amp; Gross Profit over time</div>
+                  <div className="chart-subtitle">Net Sales &amp; Gross Profit over time</div>
                 </div>
                 <div className="chart-granularity">
                   {[{ key: null, label: 'Auto' }, { key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
@@ -363,8 +386,8 @@ export default function Dashboard() {
                   ))}
                 </div>
               </div>
-              <ResponsiveContainer width="100%" height={220}>
-                <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
+              <ResponsiveContainer width="100%" height={260}>
+                <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 40, left: 0 }}>
                   <defs>
                     <linearGradient id="salesLine" x1="0" y1="0" x2="1" y2="0">
                       <stop offset="0%" stopColor={C.accent} />
@@ -372,13 +395,26 @@ export default function Dashboard() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <XAxis
+                    dataKey="name"
+                    interval={0}
+                    angle={-35}
+                    textAnchor="end"
+                    tick={{ fill: 'var(--text-3)', fontSize: 10 }}
+                    axisLine={false}
+                    tickLine={false}
+                    height={50}
+                  />
                   <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false}
                     tickFormatter={v => '₱' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)} />
                   <Tooltip content={<PesoTooltip />} animationDuration={0} />
                   <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text-2)' }} />
-                  <Line type="monotone" dataKey="sales"  name="Gross Sales"  stroke="url(#salesLine)" strokeWidth={2.5} dot={false} />
-                  <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2} dot={false} strokeDasharray="4 2" />
+                  <Line type="monotone" dataKey="net"    name="Net Sales"   stroke="url(#salesLine)" strokeWidth={2.5}
+                    dot={{ r: 3, fill: C.accent, stroke: '#0d0d14', strokeWidth: 1.5 }}
+                    activeDot={{ r: 5, fill: C.accent, stroke: '#fff', strokeWidth: 1.5 }} />
+                  <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2} strokeDasharray="4 2"
+                    dot={{ r: 3, fill: C.green, stroke: '#0d0d14', strokeWidth: 1.5 }}
+                    activeDot={{ r: 5, fill: C.green, stroke: '#fff', strokeWidth: 1.5 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>

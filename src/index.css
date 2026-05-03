@@ -55,6 +55,9 @@
   --shadow:    0 8px 30px rgba(0,0,0,0.2);
   --shadow-lg: 0 16px 50px rgba(0,0,0,0.3);
 
+  /* Alias for --glass-border — used widely as var(--border) */
+  --border: rgba(255,255,255,0.08);
+
   --transition: 0.2s ease;
   --blur: 20px;
 }
@@ -183,7 +186,7 @@ button:active { transform: scale(0.97); }
 }
 .page-title { font-size: 16px; font-weight: 700; color: var(--text-1); letter-spacing: -0.3px; }
 .page-subtitle { font-size: 11px; color: var(--text-2); margin-top: 1px; }
-.page-body { padding: 20px 24px; flex: 1; overflow-x: hidden; box-sizing: border-box; }
+.page-body { padding: 16px 20px; flex: 1; overflow-x: hidden; box-sizing: border-box; }
 
 /* ─── Glass Cards ────────────────────────────────────────── */
 .card {
@@ -252,28 +255,52 @@ button:active { transform: scale(0.97); }
 }
 .btn-ghost:hover { background: var(--surface-2); color: var(--text-1); border-color: var(--glass-hover); }
 .btn-sm { padding: 6px 12px; font-size: 12px; }
+.btn-secondary {
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--glass-border);
+}
+.btn-secondary:hover { background: var(--surface-3); color: var(--text-1); }
+.btn-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: var(--radius-sm);
+  background: var(--glass); border: 1px solid var(--glass-border);
+  color: var(--text-2); cursor: pointer; transition: all var(--transition);
+  flex-shrink: 0;
+}
+.btn-icon:hover { background: var(--surface-2); color: var(--text-1); border-color: var(--glass-hover); }
+
 
 /* ─── Modals & Forms ─────────────────────────────────────── */
 .modal-overlay {
   position: fixed; inset: 0; z-index: 1000;
   background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: flex-end; justify-content: center;
   padding: 16px;
 }
 .modal-content {
   background: var(--bg-2); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); padding: 24px;
-  width: 100%; max-width: 500px;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 24px;
+  width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto;
   box-shadow: var(--shadow-lg); animation: fade-in 0.2s ease-out;
 }
 .input-group { display: flex; flex-direction: column; gap: 6px; }
-.input-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
-.input {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 10px 14px;
-  color: var(--text-1); font-size: 14px; outline: none; transition: all 0.2s;
+.input[type="time"] { color-scheme: dark; }
+
+input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%235b9cff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>');
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.7;
+  transition: all 0.2s;
 }
-.input:focus { border-color: var(--accent); }
+input[type="time"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
 .attendance-cell:hover { transform: scale(1.05); z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
 
 /* ─── Attendance Responsive Layout ──────────────────────── */
@@ -286,14 +313,55 @@ button:active { transform: scale(0.97); }
   .attendance-desktop { display: block; }
 }
 
-/* Modal scrollable on small screens */
-.modal-overlay { align-items: flex-end; }
-.modal-content { max-height: 90vh; overflow-y: auto; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-
+/* Modal: desktop centers, mobile slides up from bottom */
 @media (min-width: 640px) {
   .modal-overlay { align-items: center; }
   .modal-content { border-radius: var(--radius-lg); max-height: 85vh; }
 }
+
+/* Employee Profile Modal Responsive Layout */
+.profile-modal-scroll-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow-y: auto;
+}
+.profile-modal-left {
+  width: 100%;
+  border-right: none;
+  border-bottom: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+}
+.profile-modal-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+.profile-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 768px) {
+  .profile-modal-scroll-container {
+    flex-direction: row;
+    overflow-y: hidden;
+  }
+  .profile-modal-left {
+    width: 340px;
+    border-right: 1px solid var(--glass-border);
+    border-bottom: none;
+    overflow-y: auto;
+  }
+  .profile-modal-right {
+    padding: 32px;
+    overflow-y: auto;
+  }
+}
+
 
 
 /* ─── Date Range Picker ──────────────────────────────────── */
@@ -313,7 +381,7 @@ button:active { transform: scale(0.97); }
   position: absolute; top: calc(100% + 6px); right: 0;
   background: var(--bg-2); backdrop-filter: blur(var(--blur));
   border: 1px solid var(--glass-border); border-radius: var(--radius-lg);
-  z-index: 200; min-width: 200px; box-shadow: var(--shadow-lg);
+  z-index: 3000; min-width: 200px; box-shadow: var(--shadow-lg);
   display: flex; overflow: hidden;
 }
 .date-range-presets {
@@ -478,14 +546,43 @@ tbody tr:hover { background: var(--surface); }
 .positive { color: var(--green); } .negative { color: var(--red); }
 .divider { height: 1px; background: var(--glass-border); }
 
-/* ─── Animations ─────────────────────────────────────────── */
-@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+/* ─── Animations ─────────────────────────────────────────────── */
+@keyframes fadeIn      { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fade-in     { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes spin        { to { transform: rotate(360deg); } }
+
+/* Splash screen animations */
+@keyframes splashLogoIn {
+  from { opacity: 0; transform: scale(0.72) translateY(12px); }
+  to   { opacity: 1; transform: scale(1)    translateY(0);    }
+}
+@keyframes splashTextIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0);    }
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1);    opacity: 0.8; }
+  50%       { transform: scale(1.12); opacity: 1;   }
+}
+
 .fade-in { animation: fadeIn 0.3s ease forwards; }
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 .skeleton {
   background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%);
   background-size: 200%; animation: shimmer 1.4s infinite; border-radius: var(--radius-sm);
 }
+
+/* ─── Attendance Week Slide ──────────────────────────────────── */
+@keyframes slideInFromRight {
+  from { opacity: 0; transform: translateX(36px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes slideInFromLeft {
+  from { opacity: 0; transform: translateX(-36px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.attend-slide-right { animation: slideInFromRight 0.22s cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
+.attend-slide-left  { animation: slideInFromLeft  0.22s cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
 
 /* ─── Responsive: Tablet ─────────────────────────────────── */
 @media (max-width: 1024px) {
@@ -515,7 +612,7 @@ tbody tr:hover { background: var(--surface); }
   .date-range-presets { border-right: none; border-bottom: 1px solid var(--glass-border); min-width: unset; padding: 6px; }
   .date-range-presets .date-range-option { font-size: 11px; padding: 6px 10px; }
   .date-range-calendar { min-width: unset; }
-  .page-body { padding: 12px 14px; }
+  .page-body { padding: 8px 10px; }
   .metric-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .metric-card { padding: 12px 14px; gap: 8px; }
   .metric-label { font-size: 9px; }

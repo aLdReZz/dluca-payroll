@@ -3,6 +3,8 @@ import Papa from 'papaparse';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
 import { FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import EmployeeProfileModal from '../components/EmployeeProfileModal';
+import DateRangePicker from '../components/DateRangePicker';
 
 // ─── Upload status toast ──────────────────────────────────────
 function Toast({ message, type }) {
@@ -80,7 +82,7 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
               style={{
                 padding: '10px 14px', fontSize: 13, fontWeight: 500,
                 color: value === opt ? 'var(--accent)' : 'var(--text-1)',
-                background: value === opt ? 'rgba(232,124,58,0.08)' : 'transparent',
+                background: value === opt ? 'var(--accent-light)' : 'transparent',
                 cursor: 'pointer', transition: 'background 0.1s',
               }}
               onMouseEnter={e => { if (value !== opt) e.currentTarget.style.background = 'var(--surface-2)'; }}
@@ -95,7 +97,7 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
 
 
 export default function Attendance() {
-  const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule } = useApp();
+  const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule } = useApp();
 
   // ── Time slot helpers ──
   const TIME_SLOTS = (() => {
@@ -120,17 +122,25 @@ export default function Attendance() {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
 
-  // Week selection
+  // Date range selection
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
   const [selectedDay, setSelectedDay] = useState(new Date());
   
-  const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
-  const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
+  // Slide animation state
+  const [slideDir, setSlideDir] = useState(null); // 'left' | 'right'
+  const [slideKey, setSlideKey] = useState(0);
+
+  const weekStart = customStart ? new Date(customStart) : startOfWeek(currentDate, { weekStartsOn: 1 });
+  const weekEnd = customEnd ? new Date(customEnd) : endOfWeek(currentDate, { weekStartsOn: 1 });
   const daysInWeek = eachDayOfInterval({ start: weekStart, end: weekEnd });
 
   // Modal state
   const [editingCell, setEditingCell] = useState(null);
+  const [profileEmp, setProfileEmp] = useState(null);
   const [editingScheduleEmp, setEditingScheduleEmp] = useState(null);
+  const [editingScheduleWeek, setEditingScheduleWeek] = useState(''); // weekStart string for week-specific save
   const [scheduleRows, setScheduleRows] = useState({});
 
   // View mode toggle
@@ -192,32 +202,69 @@ export default function Attendance() {
     return 'var(--green)'; // On time
   };
 
+  const to24Hour = (timeStr) => {
+    if (!timeStr) return '';
+    try {
+      const d = parse(timeStr, 'h:mm a', new Date());
+      return isNaN(d) ? '' : format(d, 'HH:mm');
+    } catch { return ''; }
+  };
+  
+  const to12Hour = (timeStr) => {
+    if (!timeStr) return '';
+    try {
+      const d = parse(timeStr, 'HH:mm', new Date());
+      return isNaN(d) ? '' : format(d, 'h:mm a');
+    } catch { return ''; }
+  };
+
   const handleSaveEdit = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
+    const inTime24 = formData.get('inTime') || '';
+    const outTime24 = formData.get('outTime') || '';
+    
+    const inTimeStr = to12Hour(inTime24);
+    const outTimeStr = to12Hour(outTime24);
+    const missingClockOut = !outTimeStr;
+    
+    let paidMinutes = 0;
+    if (inTimeStr && outTimeStr) {
+      const inD = parseTime(inTimeStr);
+      const outD = parseTime(outTimeStr);
+      if (inD && outD) {
+        let diff = differenceInMinutes(outD, inD);
+        if (diff < 0) diff += 24 * 60;
+        // Auto-deduct 60 min lunch break for shifts >= 5 hours
+        if (diff >= 300) diff -= 60;
+        paidMinutes = diff;
+      }
+    }
+
     const updates = {
-      inTime: formData.get('inTime'),
-      outTime: formData.get('outTime'),
-      missingClockOut: !formData.get('outTime')
+      inTime: inTimeStr,
+      outTime: outTimeStr,
+      missingClockOut,
+      paidMinutes
     };
     
-    // If fixing missing clockout, we might also want to recalculate paidMinutes manually
-    // But for now, we just update the outTime and clear the flag
-    
-    const dateStr = format(editingCell.date, 'd MMM yyyy');
+    const dateStr = format(editingCell.date, 'yyyy-MM-dd');
     updateStaffRecord(editingCell.employee.name, dateStr, updates);
     setEditingCell(null);
   };
 
   const openScheduleModal = (emp) => {
     const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const weekStartStr = format(weekStart, 'yyyy-MM-dd');
+    const weekSched = getWeekSchedule(emp, weekStartStr);
     const initial = {};
     DAYS.forEach(day => {
-      const s = emp.schedule?.[day];
+      const s = weekSched?.[day];
       initial[day] = { in: s?.in || '', out: s?.out || '' };
     });
     setScheduleRows(initial);
     setEditingScheduleEmp(emp);
+    setEditingScheduleWeek(weekStartStr);
   };
 
   const handleScheduleInChange = (day, val) => {
@@ -240,7 +287,8 @@ export default function Attendance() {
         isOff: !scheduleRows[day]?.in,
       };
     });
-    updateEmployeeSchedule(editingScheduleEmp.id, newSchedule);
+    // Save as week-specific — does NOT affect other weeks
+    saveWeekSchedule(editingScheduleEmp.id, editingScheduleWeek, newSchedule);
     setEditingScheduleEmp(null);
   };
 
@@ -252,51 +300,63 @@ export default function Attendance() {
       <div className="page-header" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ flex: 1 }}>
           <div className="page-title">Attendance</div>
-          <div className="page-subtitle" style={{ display: 'none' }} className="desktop-only page-subtitle">Staff schedules &amp; clock-in tracking</div>
+          <div className="desktop-only page-subtitle">Staff schedules &amp; clock-in tracking</div>
         </div>
-        {/* Week navigator — always visible in header */}
+        {/* Actions & Date range picker — always visible in header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button className="btn-icon" onClick={() => setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; })}><ChevronLeft size={18}/></button>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', whiteSpace: 'nowrap' }}>
-            {format(weekStart,'MMM d')} – {format(weekEnd,'MMM d, yyyy')}
-          </span>
-          <button className="btn-icon" onClick={() => setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; })}><ChevronRight size={18}/></button>
+          <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={e => handleFileUpload(e.target.files[0])} />
+          <button 
+            className="btn btn-ghost btn-sm"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <FileSpreadsheet size={14} />
+            <span className="desktop-only">Upload CSV</span>
+          </button>
+          
+          <button className="btn-icon" onClick={() => {
+            setSlideDir('left');
+            setSlideKey(k => k + 1);
+            setCustomStart(''); setCustomEnd('');
+            setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; });
+          }}><ChevronLeft size={18}/></button>
+          
+          <DateRangePicker 
+            value="custom"
+            customOnly={true}
+            customStart={customStart || format(weekStart, 'yyyy-MM-dd')}
+            customEnd={customEnd || format(weekEnd, 'yyyy-MM-dd')}
+            onChange={(key, start, end) => {
+              setSlideDir(null);
+              setSlideKey(k => k + 1);
+              setCustomStart(start);
+              setCustomEnd(end);
+            }}
+          />
+
+          <button className="btn-icon" onClick={() => {
+            setSlideDir('right');
+            setSlideKey(k => k + 1);
+            setCustomStart(''); setCustomEnd('');
+            setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
+          }}><ChevronRight size={18}/></button>
         </div>
       </div>
 
       <div className="page-body">
-
-        {/* ── Upload strip ── */}
         <div
-          className="card"
-          style={{
-            marginBottom: 14, padding: '12px 16px',
-            border: isDragging ? '2px dashed var(--accent)' : '1px dashed var(--border)',
-            display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12,
-            cursor: 'pointer', background: isDragging ? 'rgba(232,124,58,0.06)' : 'var(--surface)',
-            transition: 'all 0.2s',
-          }}
-          onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
+          key={slideKey}
+          className={slideDir === 'right' ? 'attend-slide-right' : slideDir === 'left' ? 'attend-slide-left' : ''}
+          style={{ display: 'flex', flexDirection: 'column', gap: 0 }}
         >
-          <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={e => handleFileUpload(e.target.files[0])} />
-          <FileSpreadsheet size={22} color="var(--accent)" style={{ flexShrink: 0 }} />
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>Upload Staff CSV</div>
-            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>Drag &amp; drop or click to upload Utak Staff Details CSV</div>
-          </div>
-        </div>
 
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
         <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
 
           {/* View Toggle */}
-          <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 4, marginBottom: 14, boxSizing: 'border-box' }}>
+          <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 10, boxSizing: 'border-box' }}>
             {[['day', 'Day View'], ['employee', 'Employee View']].map(([mode, label]) => (
               <button key={mode} onClick={() => setViewMode(mode)} style={{
-                flex: '1 1 0', minWidth: 0, padding: '8px 0', borderRadius: 8, border: 'none',
+                flex: '1 1 0', minWidth: 0, padding: '6px 0', borderRadius: 8, border: 'none',
                 background: viewMode === mode ? 'var(--accent)' : 'transparent',
                 color: viewMode === mode ? '#fff' : 'var(--text-3)',
                 fontSize: 13, fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s',
@@ -309,40 +369,41 @@ export default function Attendance() {
           {viewMode === 'day' && (
             <>
               {/* Day tab selector */}
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 12, width: '100%', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 8, width: '100%', boxSizing: 'border-box' }}>
                 {daysInWeek.map(day => {
                   const isActive = format(day, 'yyyy-MM-dd') === format(selectedDay, 'yyyy-MM-dd');
                   return (
                     <button key={day.toString()} onClick={() => setSelectedDay(day)} style={{
-                      flexShrink: 0, width: 44, padding: '6px 0', borderRadius: 10,
+                      flexShrink: 0, width: 40, padding: '4px 0', borderRadius: 8,
                       border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
                       background: isActive ? 'var(--accent)' : 'var(--surface)',
                       color: isActive ? '#fff' : 'var(--text-2)',
-                      fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
+                      fontSize: 10, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1,
                     }}>
-                      <span style={{ fontSize: 9, opacity: 0.8 }}>{format(day, 'EEE').toUpperCase()}</span>
-                      <span style={{ fontSize: 15 }}>{format(day, 'd')}</span>
+                      <span style={{ fontSize: 8, opacity: 0.8 }}>{format(day, 'EEE').toUpperCase()}</span>
+                      <span style={{ fontSize: 14 }}>{format(day, 'd')}</span>
                     </button>
                   );
                 })}
               </div>
 
               {/* Employee cards for selected day */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%', boxSizing: 'border-box' }}>
                 {employees.map(emp => {
                   const dateStr = format(selectedDay, 'yyyy-MM-dd');
                   const dayName = format(selectedDay, 'EEE');
-                  const daySched = emp.schedule?.[dayName] || null;
+                  const weekSched = getWeekSchedule(emp, format(weekStart, 'yyyy-MM-dd'));
+                  const daySched = weekSched?.[dayName] || null;
                   const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const color = getStatusTextColor(record, daySched);
                   return (
-                    <div key={emp.id} className="card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
-                      <div style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, background: 'rgba(232,124,58,0.12)', border: '1.5px solid rgba(232,124,58,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>{emp.name[0]}</div>
+                    <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
+                      <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1.5px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{emp.name[0]}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-1)' }}>{emp.name}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}</div>
+                        <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{emp.name}</div>
+                        <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}</div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
                         {isOff ? (
@@ -368,19 +429,19 @@ export default function Attendance() {
           {viewMode === 'employee' && (
             <>
               {/* Employee pill selector */}
-              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, marginBottom: 14, width: '100%', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 10, width: '100%', boxSizing: 'border-box' }}>
                 {employees.map(emp => {
                   const isActive = selectedEmp?.id === emp.id;
                   return (
                     <button key={emp.id} onClick={() => setSelectedEmp(emp)} style={{
-                      flexShrink: 0, padding: '8px 14px', borderRadius: 20,
+                      flexShrink: 0, padding: '6px 12px', borderRadius: 16,
                       border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
                       background: isActive ? 'var(--accent)' : 'var(--surface)',
                       color: isActive ? '#fff' : 'var(--text-2)',
-                      fontSize: 12, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
-                      display: 'flex', alignItems: 'center', gap: 7,
+                      fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
+                      display: 'flex', alignItems: 'center', gap: 6,
                     }}>
-                      <span style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, background: isActive ? 'rgba(255,255,255,0.2)' : 'rgba(232,124,58,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, color: isActive ? '#fff' : 'var(--accent)' }}>{emp.name[0]}</span>
+                      <span style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0, background: isActive ? 'rgba(255,255,255,0.2)' : 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 800, color: isActive ? '#fff' : 'var(--accent)' }}>{emp.name[0]}</span>
                       {emp.name}
                     </button>
                   );
@@ -388,61 +449,102 @@ export default function Attendance() {
               </div>
 
               {/* Week breakdown for selected employee */}
-              {selectedEmp ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', boxSizing: 'border-box' }}>
+              {(() => {
+                if (!selectedEmp) return (
+                  <div className="card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-3)', fontSize: 13 }}>
+                    Select an employee above to see their week
+                  </div>
+                );
+                let mPaid = 0;
+                let mSched = 0;
+                daysInWeek.forEach(day => {
+                  const dateStr = format(day, 'yyyy-MM-dd');
+                  const dayName = format(day, 'EEE');
+                  const daySched = selectedEmp.schedule?.[dayName] || null;
+                  const record = staffRecords.find(r => r.staff === selectedEmp.name && r.inDate === dateStr);
+                  if (record) mPaid += (record.paidMinutes || 0);
+
+                  let sInStr = '10:00 AM';
+                  let sOutStr = '07:00 PM';
+                  let isOff = false;
+                  if (daySched) {
+                    if (daySched.in) sInStr = daySched.in;
+                    if (daySched.out) sOutStr = daySched.out;
+                    isOff = daySched.isOff;
+                  }
+                  if (!isOff) {
+                    const sIn = parseTime(sInStr);
+                    const sOut = parseTime(sOutStr);
+                    if (sIn && sOut) {
+                      let diff = differenceInMinutes(sOut, sIn);
+                      if (diff < 0) diff += 24 * 60;
+                      mSched += diff;
+                    }
+                  }
+                });
+
+                return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%', boxSizing: 'border-box' }}>
                   {/* Employee header card */}
-                  <div className="card" style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-                    <div style={{ width: 44, height: 44, borderRadius: '50%', flexShrink: 0, background: 'rgba(232,124,58,0.15)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{selectedEmp.name[0]}</div>
+                  <div 
+                    className="card" 
+                    style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, marginBottom: 2, cursor: 'pointer' }}
+                    onClick={() => setProfileEmp(selectedEmp)}
+                  >
+                    <div style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 800, color: 'var(--accent)' }}>{selectedEmp.name[0]}</div>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--text-1)' }}>{selectedEmp.name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{selectedEmp.role}</div>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-1)' }}>{selectedEmp.name}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{selectedEmp.role} · Tap for full profile</div>
                     </div>
-                    <button className="btn-ghost btn-sm" style={{ fontSize: 11, whiteSpace: 'nowrap' }} onClick={() => openScheduleModal(selectedEmp)}>
-                      <Edit2 size={11} style={{ marginRight: 4 }} /> Edit Schedule
-                    </button>
+                    <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 3, paddingRight: 4 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>{(mPaid / 60).toFixed(1)}h</div>
+                      <div style={{ height: 1, background: 'rgba(255,255,255,0.05)', width: '100%' }} />
+                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-3)', lineHeight: 1 }}>{(mSched / 60).toFixed(1)}h sched</div>
+                    </div>
                   </div>
 
                   {daysInWeek.map(day => {
                     const dateStr = format(day, 'yyyy-MM-dd');
                     const dayName = format(day, 'EEE');
-                    const daySched = selectedEmp.schedule?.[dayName] || null;
+                    const weekSched = getWeekSchedule(selectedEmp, format(weekStart, 'yyyy-MM-dd'));
+                    const daySched = weekSched?.[dayName] || null;
                     const record = staffRecords.find(r => r.staff === selectedEmp.name && r.inDate === dateStr);
                     const isOff = daySched?.isOff || !daySched?.in;
                     const color = getStatusTextColor(record, daySched);
                     const borderColor = isOff ? 'var(--border)' : record ? color : 'rgba(255,255,255,0.08)';
                     return (
                       <div key={day.toString()} className="card" style={{
-                        padding: '12px 14px', display: 'flex', alignItems: 'stretch', gap: 12,
+                        padding: '8px 10px', display: 'flex', alignItems: 'stretch', gap: 10,
                         borderLeft: `3px solid ${borderColor}`, width: '100%', boxSizing: 'border-box', overflow: 'hidden',
                       }}>
                         {/* Day number */}
-                        <div style={{ textAlign: 'center', minWidth: 32, flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                          <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{format(day, 'EEE')}</div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-1)', lineHeight: 1 }}>{format(day, 'd')}</div>
+                        <div style={{ textAlign: 'center', minWidth: 28, flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                          <div style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{format(day, 'EEE')}</div>
+                          <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-1)', lineHeight: 1 }}>{format(day, 'd')}</div>
                         </div>
 
                         {/* Vertical divider */}
                         <div style={{ width: 1, background: 'var(--border)', flexShrink: 0 }} />
 
                         {/* Stacked content */}
-                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {/* Attendance row */}
                           <div>
-                            <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 2 }}>Attendance</div>
+                            <div style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 1 }}>Attendance</div>
                             {record?.missingClockOut
-                              ? <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--red)' }}>⚠ Missing clock-out ({record.inTime})</div>
+                              ? <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--red)' }}>⚠ Missing clock-out ({record.inTime})</div>
                               : record
-                                ? <div style={{ fontSize: 13, fontWeight: 700, color }}>{record.inTime} – {record.outTime}</div>
-                                : <span style={{ fontSize: 12, color: 'var(--text-3)' }}>No Data</span>
+                                ? <div style={{ fontSize: 12, fontWeight: 700, color }}>{record.inTime} – {record.outTime}</div>
+                                : <span style={{ fontSize: 11, color: 'var(--text-3)' }}>No Data</span>
                             }
                           </div>
 
                           {/* Schedule row */}
                           <div>
-                            <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 2 }}>Schedule</div>
+                            <div style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 1 }}>Schedule</div>
                             {isOff
-                              ? <span style={{ display: 'inline-block', padding: '1px 8px', background: 'rgba(255,255,255,0.05)', borderRadius: 10, fontSize: 10, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
-                              : <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{daySched?.in} – {daySched?.out}</div>
+                              ? <span style={{ display: 'inline-block', padding: '1px 6px', background: 'rgba(255,255,255,0.05)', borderRadius: 8, fontSize: 9, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
+                              : <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{daySched?.in} – {daySched?.out}</div>
                             }
                           </div>
                         </div>
@@ -450,11 +552,8 @@ export default function Attendance() {
                     );
                   })}
                 </div>
-              ) : (
-                <div className="card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-3)', fontSize: 13 }}>
-                  Select an employee above to see their week
-                </div>
-              )}
+                );
+              })()}
             </>
           )}
         </div>
@@ -468,10 +567,6 @@ export default function Attendance() {
                 <tr>
                   <th style={{ width: 160, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>
                     Employee
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 6, fontSize: 9, fontWeight: 600, letterSpacing: '0.04em' }}>
-                      <span style={{ color: 'var(--green)' }}>▲ Attendance</span>
-                      <span style={{ color: 'var(--text-3)' }}>▼ Schedule</span>
-                    </div>
                   </th>
                   {daysInWeek.map(day => (
                     <th key={day.toString()} style={{ textAlign: 'center', minWidth: 90 }}>
@@ -485,28 +580,55 @@ export default function Attendance() {
               <tbody>
                 {employees.map(emp => {
                   let weeklyPaidMins = 0;
+                  let weeklySchedMins = 0;
                   return (
                     <tr key={emp.id}>
-                      <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1, borderRight: '1px solid var(--border)' }}>
-                        <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-1)' }}>{emp.name}</div>
-                        <button className="btn-ghost btn-sm" style={{ marginTop: 5, padding: '3px 7px', fontSize: 10 }} onClick={() => openScheduleModal(emp)}>
-                          <Edit2 size={9} style={{ marginRight: 3 }} /> Edit Sched
-                        </button>
+                      <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1, borderRight: '1px solid var(--border)', padding: '12px 14px' }}>
+                        <div 
+                          style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+                          onClick={() => setProfileEmp(emp)}
+                        >
+                          <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)' }}>
+                            {emp.name[0]}
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{emp.name}</div>
+                            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500 }}>{emp.role || 'Staff'}</div>
+                          </div>
+                        </div>
                       </td>
                       {daysInWeek.map(day => {
                         const dateStr = format(day, 'yyyy-MM-dd');
                         const dayName = format(day, 'EEE');
-                        const daySched = emp.schedule ? emp.schedule[dayName] : null;
+                        const weekSched = getWeekSchedule(emp, format(weekStart, 'yyyy-MM-dd'));
+                        const daySched = weekSched ? weekSched[dayName] : null;
                         const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
                         if (record) weeklyPaidMins += (record.paidMinutes || 0);
 
+                        let sInStr = '10:00 AM';
+                        let sOutStr = '07:00 PM';
+                        let isOff = false;
+                        if (daySched) {
+                          if (daySched.in) sInStr = daySched.in;
+                          if (daySched.out) sOutStr = daySched.out;
+                          isOff = daySched.isOff;
+                        }
+                        
+                        if (!isOff) {
+                          const sIn = parseTime(sInStr);
+                          const sOut = parseTime(sOutStr);
+                          if (sIn && sOut) {
+                            let diff = differenceInMinutes(sOut, sIn);
+                            if (diff < 0) diff += 24 * 60;
+                            weeklySchedMins += diff;
+                          }
+                        }
+
                         return (
-                          <td key={day.toString()} style={{ padding: '6px 4px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top' }}>
+                          <td key={day.toString()} style={{ padding: '4px 3px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top' }}>
                             <div 
-                              onClick={() => setEditingCell({ employee: emp, date: day, record })}
                               style={{
-                                minHeight: 76,
-                                cursor: 'pointer',
+                                minHeight: 64,
                                 transition: 'all 0.15s',
                                 borderRadius: 'var(--radius-sm)',
                                 overflow: 'hidden',
@@ -514,26 +636,27 @@ export default function Attendance() {
                               className="attendance-cell"
                             >
                               {/* ── Top row: Actual Attendance ── */}
-                              <div style={{
-                                padding: '6px 8px',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: 1,
-                                minHeight: 36,
-                                justifyContent: 'center',
-                              }}>
+                              <div 
+                                onClick={() => setEditingCell({ employee: emp, date: day, record })}
+                                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                style={{
+                                  padding: '4px 6px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  gap: 1,
+                                  minHeight: 32,
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  transition: 'background 0.15s',
+                                }}
+                              >
                                 {!record ? (
                                   daySched && daySched.isOff ? (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
                                   ) : (
-                                    record?.missingClockOut ? (
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, color: 'var(--red)', fontWeight: 600 }}>
-                                        <AlertCircle size={10} /> Missing Out
-                                      </div>
-                                    ) : (
-                                      <span style={{ fontSize: 9, color: 'var(--text-3)' }}>No Data</span>
-                                    )
+                                    <span style={{ fontSize: 9, color: 'var(--text-3)' }}>No Data</span>
                                   )
                                 ) : record.missingClockOut ? (
                                   <>
@@ -544,32 +667,38 @@ export default function Attendance() {
                                   </>
                                 ) : (
                                   <div style={{
-                                    fontSize: 10.5,
+                                    fontSize: 10,
                                     fontWeight: 700,
                                     color: getStatusTextColor(record, daySched),
                                     textAlign: 'center',
-                                    lineHeight: 1.4,
+                                    whiteSpace: 'nowrap',
                                   }}>
-                                    {record.inTime}<br />
-                                    <span style={{ fontWeight: 500 }}>{record.outTime}</span>
+                                    {record.inTime} – <span style={{ fontWeight: 500 }}>{record.outTime}</span>
                                   </div>
                                 )}
                               </div>
 
                               {/* ── Divider ── */}
-                              <div style={{ height: 1, background: 'rgba(255,255,255,0.05)', margin: '0 6px' }} />
+                              <div style={{ height: 1, background: 'rgba(255,255,255,0.05)', margin: '0 4px' }} />
 
                               {/* ── Bottom row: Schedule ── */}
-                              <div style={{
-                                padding: '5px 8px',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: 1,
-                                minHeight: 32,
-                                justifyContent: 'center',
-                              }}>
-                                {daySched && daySched.isOff ? (
+                              <div 
+                                onClick={() => openScheduleModal(emp)}
+                                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                style={{
+                                  padding: '4px 6px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  gap: 1,
+                                  minHeight: 28,
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  transition: 'background 0.15s',
+                                }}
+                              >
+                                {isOff ? (
                                   <div style={{
                                     padding: '2px 10px',
                                     background: 'rgba(255,255,255,0.05)',
@@ -580,9 +709,8 @@ export default function Attendance() {
                                     letterSpacing: '0.06em',
                                   }}>OFF</div>
                                 ) : (
-                                  <div style={{ fontSize: 9.5, color: 'var(--text-3)', textAlign: 'center', lineHeight: 1.4 }}>
-                                    {daySched ? daySched.in : '10:00 AM'}<br />
-                                    <span>{daySched ? daySched.out : '07:00 PM'}</span>
+                                  <div style={{ fontSize: 9, color: 'var(--text-3)', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    {sInStr} – <span>{sOutStr}</span>
                                   </div>
                                 )}
                               </div>
@@ -591,8 +719,18 @@ export default function Attendance() {
                         );
                       })}
                       
-                      <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--accent)' }}>
-                        {(weeklyPaidMins / 60).toFixed(1)}h
+                      <td style={{ verticalAlign: 'top', padding: '4px 3px' }}>
+                        <div style={{
+                          minHeight: 64, display: 'flex', flexDirection: 'column',
+                        }}>
+                          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 32 }}>
+                            <span style={{ fontWeight: 700, color: 'var(--accent)', fontSize: 11 }}>{(weeklyPaidMins / 60).toFixed(1)}h</span>
+                          </div>
+                          <div style={{ height: 1, background: 'rgba(255,255,255,0.05)', margin: '0 4px' }} />
+                          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 28 }}>
+                            <span style={{ fontWeight: 600, color: 'var(--text-3)', fontSize: 10 }}>{(weeklySchedMins / 60).toFixed(1)}h</span>
+                          </div>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -601,6 +739,7 @@ export default function Attendance() {
             </table>
           </div>
         </div>
+        </div> {/* end slide animation wrapper */}
       </div>
 
       {/* Edit Modal */}
@@ -624,27 +763,25 @@ export default function Attendance() {
               <div className="input-group" style={{ marginBottom: 16 }}>
                 <label className="input-label">Clock In Time</label>
                 <input 
-                  type="text" 
+                  type="time" 
                   name="inTime"
                   className="input" 
-                  defaultValue={editingCell.record?.inTime || ''}
-                  placeholder="e.g. 10:45 AM"
+                  defaultValue={editingCell.record?.inTime ? to24Hour(editingCell.record.inTime) : ''}
                 />
               </div>
 
               <div className="input-group" style={{ marginBottom: 24 }}>
                 <label className="input-label">Clock Out Time</label>
                 <input 
-                  type="text" 
+                  type="time" 
                   name="outTime"
                   className="input" 
-                  defaultValue={editingCell.record?.outTime || ''}
-                  placeholder="e.g. 8:05 PM"
+                  defaultValue={editingCell.record?.outTime ? to24Hour(editingCell.record.outTime) : ''}
                 />
               </div>
 
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setEditingCell(null)}>Cancel</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setEditingCell(null)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">Save Changes</button>
               </div>
             </form>
@@ -661,10 +798,10 @@ export default function Attendance() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
               <div>
                 <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>
-                  Edit Schedule
+                  Edit Schedule — This Week Only
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
-                  {editingScheduleEmp.name} · {editingScheduleEmp.role}
+                  {editingScheduleEmp.name} · {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
                 </div>
               </div>
               <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)} style={{ marginLeft: 8, flexShrink: 0 }}>
@@ -699,8 +836,8 @@ export default function Attendance() {
                       display: 'grid', gridTemplateColumns: '44px 1fr 1fr',
                       gap: '0 10px', alignItems: 'center',
                       padding: '6px 10px', borderRadius: 'var(--radius)',
-                      background: hasIn ? 'rgba(232,124,58,0.05)' : 'var(--surface)',
-                      border: `1px solid ${hasIn ? 'rgba(232,124,58,0.2)' : 'var(--border)'}`,
+                      background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
+                      border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,  
                       transition: 'all 0.2s',
                     }}>
                       <div style={{
@@ -735,6 +872,16 @@ export default function Attendance() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Employee Profile Modal */}
+      {profileEmp && (
+        <EmployeeProfileModal 
+          employee={profileEmp} 
+          onClose={() => setProfileEmp(null)} 
+          dateRange={{ start: weekStart, end: weekEnd }} 
+          staffRecords={staffRecords} 
+        />
       )}
     </div>
   );

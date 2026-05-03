@@ -46,16 +46,14 @@ export function parseTransactionsCSV(rows) {
         totalCost,  // COGS
         serviceAmount: serviceAmt,
         refunded,
-        items: []
       });
     } else {
       // Add service amount from subsequent rows
-      const tx = txMap.get(txId);
-      tx.serviceAmount += serviceAmt;
+      txMap.get(txId).serviceAmount += serviceAmt;
     }
 
-    // Line item
-    const item = {
+    // Line item (stored separately — NOT embedded in transaction)
+    lineItems.push({
       txId,
       date,
       time,
@@ -71,10 +69,7 @@ export function parseTransactionsCSV(rows) {
       cashier,
       type,
       paymentType
-    };
-
-    txMap.get(txId).items.push(item);
-    lineItems.push(item);
+    });
   }
 
   const transactions = Array.from(txMap.values());
@@ -192,9 +187,53 @@ export function computeMetrics(transactions) {
 import { startOfDay, endOfDay, startOfWeek, endOfWeek,
          startOfMonth, endOfMonth, startOfQuarter, endOfQuarter,
          startOfYear, endOfYear, subWeeks, subMonths, subQuarters,
-         isWithinInterval, subDays } from 'date-fns';
+         isWithinInterval, isValid, subDays } from 'date-fns';
+
+// ─── Philippine Standard Time helpers (UTC+8) ─────────────────
+// Forces all date-range calculations to use PST regardless of
+// what timezone the user's browser/device is configured for.
+const PHT_OFFSET_MS = 8 * 60 * 60 * 1000; // 8 hours in ms
+
+function nowPHT() {
+  // Convert current instant to a Date whose getFullYear/getMonth/getDate
+  // return the Philippine local values, even in non-PHT browsers.
+  const utcMs = Date.now() + new Date().getTimezoneOffset() * 60_000;
+  return new Date(utcMs + PHT_OFFSET_MS);
+}
+
+// ─── Robust Utak date parser ───────────────────────────────────
+// Handles all formats Utak may export: "31 Aug 2025", "Aug 31 2025",
+// "8/31/2025", "2025-08-31", "31 08 2025", "08 31 2025", etc.
+export function parseUTakDate(dateStr) {
+  if (!dateStr) return null;
+  const s = dateStr.trim();
+  if (!s) return null;
+
+  const FORMATS = [
+    'd MMM yyyy',   // 31 Aug 2025  ← primary Utak format
+    'MMM d yyyy',   // Aug 31 2025
+    'MMM d, yyyy',  // Aug 31, 2025
+    'MM/dd/yyyy',   // 08/31/2025
+    'M/d/yyyy',     // 8/31/2025
+    'yyyy-MM-dd',   // 2025-08-31
+    'MM dd yyyy',   // 08 31 2025
+    'M d yyyy',     // 8 31 2025
+    'dd MM yyyy',   // 31 08 2025
+  ];
+
+  for (const fmt of FORMATS) {
+    try {
+      const d = parse(s, fmt, new Date());
+      if (isValid(d)) return d;
+    } catch { /* try next */ }
+  }
+  // Native fallback
+  const native = new Date(s);
+  return isValid(native) ? native : null;
+}
 
 export const DATE_RANGES = [
+  { label: 'All Dates',      key: 'all_dates' },
   { label: 'Today',          key: 'today' },
   { label: 'Yesterday',      key: 'yesterday' },
   { label: 'This Week',      key: 'this_week' },
@@ -208,52 +247,43 @@ export const DATE_RANGES = [
 ];
 
 export function getDateRange(key, customStart, customEnd) {
-  const now = new Date();
+  const now = nowPHT(); // ← always Philippine Standard Time
   switch (key) {
-    case 'today':        return { start: startOfDay(now), end: endOfDay(now) };
-    case 'yesterday':    return { start: startOfDay(subDays(now,1)), end: endOfDay(subDays(now,1)) };
-    case 'this_week':    return { start: startOfWeek(now,{weekStartsOn:1}), end: endOfWeek(now,{weekStartsOn:1}) };
-    case 'last_week': {
-      const lw = subWeeks(now,1);
-      return { start: startOfWeek(lw,{weekStartsOn:1}), end: endOfWeek(lw,{weekStartsOn:1}) };
-    }
-    case 'this_month':   return { start: startOfMonth(now), end: endOfMonth(now) };
-    case 'last_month': {
-      const lm = subMonths(now,1);
-      return { start: startOfMonth(lm), end: endOfMonth(lm) };
-    }
-    case 'this_quarter':  return { start: startOfQuarter(now), end: endOfQuarter(now) };
-    case 'last_quarter': {
-      const lq = subQuarters(now,1);
-      return { start: startOfQuarter(lq), end: endOfQuarter(lq) };
-    }
-    case 'this_year':    return { start: startOfYear(now), end: endOfYear(now) };
+    case 'all_dates':   return { start: new Date(0), end: new Date('2999-12-31'), allDates: true };
+    case 'today':       return { start: startOfDay(now), end: endOfDay(now) };
+    case 'yesterday': { const y = subDays(now,1); return { start: startOfDay(y), end: endOfDay(y) }; }
+    case 'this_week':   return { start: startOfWeek(now,{weekStartsOn:1}), end: endOfWeek(now,{weekStartsOn:1}) };
+    case 'last_week': { const lw = subWeeks(now,1); return { start: startOfWeek(lw,{weekStartsOn:1}), end: endOfWeek(lw,{weekStartsOn:1}) }; }
+    case 'this_month':  return { start: startOfMonth(now), end: endOfMonth(now) };
+    case 'last_month': { const lm = subMonths(now,1); return { start: startOfMonth(lm), end: endOfMonth(lm) }; }
+    case 'this_quarter': return { start: startOfQuarter(now), end: endOfQuarter(now) };
+    case 'last_quarter': { const lq = subQuarters(now,1); return { start: startOfQuarter(lq), end: endOfQuarter(lq) }; }
+    case 'this_year':   return { start: startOfYear(now), end: endOfYear(now) };
     case 'custom':
       return {
         start: customStart ? startOfDay(new Date(customStart)) : startOfMonth(now),
-        end:   customEnd   ? endOfDay(new Date(customEnd))     : endOfMonth(now)
+        end:   customEnd   ? endOfDay(new Date(customEnd))     : endOfMonth(now),
       };
-    default:             return { start: startOfMonth(now), end: endOfMonth(now) };
+    default: return { start: startOfMonth(now), end: endOfMonth(now) };
   }
 }
 
-export function filterTransactionsByDate(transactions, start, end) {
+export function filterTransactionsByDate(transactions, start, end, allDates) {
+  if (allDates) return transactions; // All Dates — skip parsing entirely
   return transactions.filter(tx => {
     if (!tx.date) return false;
-    // Parse "1 May 2026" format
-    try {
-      const d = parse(tx.date, 'd MMM yyyy', new Date());
-      return isWithinInterval(d, { start, end });
-    } catch { return false; }
+    const d = parseUTakDate(tx.date);
+    return d && isWithinInterval(d, { start, end });
   });
 }
 
-export function filterLineItemsByDate(items, start, end) {
+export function filterLineItemsByDate(items, start, end, allDates) {
+  if (allDates) return items;
   return items.filter(item => {
     if (!item.date) return false;
-    try {
-      const d = parse(item.date, 'd MMM yyyy', new Date());
-      return isWithinInterval(d, { start, end });
-    } catch { return false; }
+    const d = parseUTakDate(item.date);
+    return d && isWithinInterval(d, { start, end });
   });
 }
+
+
