@@ -122,6 +122,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [editSchedOut, setEditSchedOut] = useState('');
   const [editInTime, setEditInTime]     = useState('');
   const [editOutTime, setEditOutTime]   = useState('');
+  const [expandedOT, setExpandedOT]     = useState(null); // otKey of the row showing approve/reject
 
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
@@ -193,7 +194,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const otKey    = `${employee.name}_${dateStr}`;
     const otMins   = otCalcMins;
     const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
-    return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, sInStr, sOutStr,
+    // Late flag: clocked in more than 5 min after scheduled start
+    const isLate = !isOff && !!(record) && !record.missingClockOut && (() => {
+      const ai = parseTime(record?.inTime); const si = parseTime(sInStr);
+      return ai && si && differenceInMinutes(ai, si) > 5;
+    })();
+    return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, isLate, sInStr, sOutStr,
       scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
       timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—',
       loginMins, paidMins, otMins, otKey, otStatus, record };
@@ -201,12 +207,21 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
 
   const totals = useMemo(() => {
-    let scheduled=0, login=0, paid=0, absences=0;
-    logs.forEach(l => { scheduled+=l.schedMins; login+=l.loginMins; paid+=l.paidMins; if(l.status==='ABSENT') absences++; });
-    return { scheduled, login, paid, absences, diff: paid-scheduled };
+    let scheduled=0, login=0, paid=0, absences=0, present=0, late=0;
+    logs.forEach(l => {
+      scheduled += l.schedMins; login += l.loginMins; paid += l.paidMins;
+      if (l.status === 'ABSENT')  absences++;
+      if (l.status === 'PRESENT') present++;
+      if (l.isLate)               late++;
+    });
+    return { scheduled, login, paid, absences, present, late, diff: paid-scheduled };
   }, [logs]);
 
-  const totalEarnings = ((totals.paid/60)*(employee.rate||0)).toFixed(2);
+  // Approved OT adds to earnings
+  const approvedOtMins = useMemo(() => logs.reduce((s,l) => l.otStatus==='approved' ? s+l.otMins : s, 0), [logs]);
+  const totalPaidWithOT = totals.paid + approvedOtMins;
+  const totalEarnings = (totalPaidWithOT / 60 * (employee.rate || 0))
+    .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
 
   function openEdit(log, field) {
@@ -291,12 +306,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const renderLog = () => (
     <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
       <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:6 }}>
-        <MetricCard label="Scheduled"  value={minsToHours(totals.scheduled)} />
-        <MetricCard label="Login Hrs"  value={minsToHours(totals.login)} />
-        <MetricCard label="Paid Hrs"   value={minsToHours(totals.paid)} />
-        <MetricCard label="Difference" value={totals.diff===0?'0h':(totals.diff<0?`-${minsToHours(Math.abs(totals.diff))}`:'+'+minsToHours(totals.diff))} color={totals.diff<0?'var(--red)':totals.diff>0?'var(--green)':'var(--text-1)'} />
-        <MetricCard label="Absences"   value={totals.absences} color={totals.absences>0?'var(--red)':'var(--text-1)'} />
-        <MetricCard label="Est. Pay"   value={`₱${totalEarnings}`} color="var(--accent)" />
+        <MetricCard label="Scheduled" value={minsToHours(totals.scheduled)} />
+        <MetricCard label="Login Hrs" value={minsToHours(totals.login)} />
+        <MetricCard label="Paid Hrs"  value={minsToHours(totals.paid)} />
+        <MetricCard label="Present"   value={totals.present} color="var(--green)" />
+        <MetricCard label="Absences"  value={totals.absences} color={totals.absences>0?'var(--red)':'var(--text-1)'} />
+        <MetricCard label="Late"      value={totals.late} color={totals.late>0?'#f59e0b':'var(--text-1)'} />
       </div>
 
       <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
@@ -396,36 +411,44 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                         {isEditAttn ? renderEditAttn(log) : <span style={{ fontSize:11, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)', textAlign:'center' }}>{log.timeInOut}</span>}
                       </td>
 
-                      <td style={{ padding:'10px 12px', fontSize:11, fontWeight:600, color:log.paidMins>0?'var(--green)':'var(--text-3)', textAlign:'center' }}>
+                      <td style={{ padding:'6px 8px', fontSize:11, fontWeight:600, color:log.paidMins>0?'var(--green)':'var(--text-3)', textAlign:'center', whiteSpace:'nowrap' }}>
                         {isEditAttn
                           ? (editInTime&&editOutTime ? minsToHours(calcMins(editInTime,editOutTime)) : '—')
-                          : (log.paidMins>0 ? minsToHours(log.paidMins) : '—')}
+                          : log.paidMins>0
+                            ? minsToHours(log.otStatus==='approved' ? log.paidMins+log.otMins : log.paidMins)
+                            : '—'}
                       </td>
 
-                      {/* OT column */}
-                      <td style={{ padding:'6px 12px', textAlign:'center', minWidth:130 }}>
+                      {/* OT column — blue badge, click to expand approve/reject */}
+                      <td style={{ padding:'4px 6px', textAlign:'center', minWidth:90 }}>
                         {log.otMins > 0 ? (
-                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4 }}>
-                            <span style={{ fontSize:10, fontWeight:700,
-                              color: log.otStatus==='approved'?'var(--green)':log.otStatus==='rejected'?'var(--red)':'var(--yellow)' }}>
-                              +{minsToHours(log.otMins)} · {log.otStatus||'pending'}
-                            </span>
-                            <div style={{ display:'flex', gap:4 }}>
-                              {log.otStatus !== 'approved' && (
-                                <button onClick={() => approveOT(log.otKey)}
-                                  style={{ padding:'3px 8px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:6, color:'var(--green)', fontSize:10, fontWeight:700, cursor:'pointer' }}>
-                                  ✓ Approve
-                                </button>
-                              )}
-                              {log.otStatus !== 'rejected' && (
-                                <button onClick={() => rejectOT(log.otKey)}
-                                  style={{ padding:'3px 8px', background:'rgba(248,113,113,0.1)', border:'1px solid rgba(248,113,113,0.3)', borderRadius:6, color:'var(--red)', fontSize:10, fontWeight:700, cursor:'pointer' }}>
-                                  ✗ Reject
-                                </button>
-                              )}
-                            </div>
+                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:3 }}>
+                            <button
+                              onClick={() => setExpandedOT(expandedOT===log.otKey ? null : log.otKey)}
+                              style={{ background:'none', border:'none', cursor:'pointer', padding:'2px 4px' }}>
+                              <span style={{ fontSize:10, fontWeight:700,
+                                color: log.otStatus==='approved'?'var(--green)':log.otStatus==='rejected'?'var(--red)':'#60a5fa' }}>
+                                +{minsToHours(log.otMins)}{log.otStatus!=='pending'&&log.otStatus ? ` · ${log.otStatus}` : ''}
+                              </span>
+                            </button>
+                            {expandedOT === log.otKey && (
+                              <div style={{ display:'flex', gap:3 }}>
+                                {log.otStatus !== 'approved' && (
+                                  <button onClick={() => { approveOT(log.otKey); setExpandedOT(null); }}
+                                    style={{ padding:'2px 7px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:6, color:'var(--green)', fontSize:9, fontWeight:700, cursor:'pointer' }}>
+                                    ✓ Approve
+                                  </button>
+                                )}
+                                {log.otStatus !== 'rejected' && (
+                                  <button onClick={() => { rejectOT(log.otKey); setExpandedOT(null); }}
+                                    style={{ padding:'2px 7px', background:'rgba(248,113,113,0.1)', border:'1px solid rgba(248,113,113,0.3)', borderRadius:6, color:'var(--red)', fontSize:9, fontWeight:700, cursor:'pointer' }}>
+                                    ✗ Reject
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
-                        ) : <span style={{ color:'var(--text-3)' }}>—</span>}
+                        ) : <span style={{ color:'var(--text-3)', fontSize:11 }}>—</span>}
                       </td>
 
                       <td style={{ padding:'10px 12px', fontSize:11, color:'var(--text-2)', textAlign:'center' }}>₱{(employee.rate||0).toFixed(2)}</td>
