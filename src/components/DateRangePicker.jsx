@@ -121,7 +121,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
   }
 
   const displayLabel = (value === 'custom' || customOnly) && customStart && customEnd
-    ? `${format(new Date(customStart), 'MMM d')} – ${format(new Date(customEnd), 'MMM d, yyyy')}`
+    ? `${format(new Date(customStart), 'MMM d')} – ${format(new Date(customEnd), 'MMM d')}`
     : label;
 
   function handleToggle() {

@@ -5,6 +5,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOf
 import { useApp } from '../context/AppContext';
 import DateRangePicker from './DateRangePicker';
 import { getDateRange } from '../lib/utils';
+import { getEffectivePaidMins } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function parseTime(t) {
@@ -158,12 +159,19 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
     let loginMins=0, paidMins=0, status=isOff?'OFF':'ABSENT';
     if (record) {
-      if (record.inTime && record.outTime) { loginMins=calcMins(record.inTime, record.outTime); paidMins=record.paidMinutes||0; }
+      if (record.inTime && record.outTime) {
+        loginMins = calcMins(record.inTime, record.outTime);
+        // Effective paid: strip early clock-in, cap at schedule for reg pay
+        const effectivePaid = getEffectivePaidMins(record, daySched);
+        // Regular pay = up to scheduled duration; OT = anything beyond schedule end
+        paidMins = schedMins > 0 ? Math.min(effectivePaid, schedMins) : effectivePaid;
+      }
       status='PRESENT';
     }
-    // OT = effective paid beyond scheduled
+    // OT = effective paid beyond scheduled duration (pending approval)
     const otKey    = `${employee.name}_${dateStr}`;
-    const otMins   = schedMins > 0 ? Math.max(paidMins - schedMins, 0) : 0;
+    const effectiveTotal = record && record.inTime && record.outTime ? getEffectivePaidMins(record, daySched) : 0;
+    const otMins   = schedMins > 0 ? Math.max(effectiveTotal - schedMins, 0) : 0;
     const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
     return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, sInStr, sOutStr,
       scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
@@ -223,7 +231,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   }
 
   // ── Modal width expands when editing ─────────────────────────
-  const modalMaxW = isEditing ? 900 : 720;
+  const modalMaxW = isEditing ? 1100 : 1050;
 
   const renderEditSched = (log) => (
     <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
@@ -334,7 +342,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           </div>
         ) : (
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 720 }}>
+            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 860 }}>
               <thead>
                 <tr style={{ background:'var(--surface-2)' }}>
                   {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','OT','Rate'].map((h,i) => (
@@ -352,18 +360,18 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       <td style={{ padding:'10px 12px' }}><StatusBadge status={log.status} /></td>
 
                       {/* Scheduled cell */}
-                      <td style={{ padding:'8px 12px', cursor:'pointer' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
+                      <td style={{ padding:'8px 12px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
                         {isEditSched ? renderEditSched(log) : <span style={{ fontSize:11, color:'var(--text-2)' }}>{log.scheduled}</span>}
                       </td>
 
-                      <td style={{ padding:'10px 12px', fontSize:11, fontWeight:600, color:'var(--text-1)', textAlign:'center' }}>
+                      <td style={{ padding:'10px 12px', fontSize:11, fontWeight:600, color:'var(--text-1)', textAlign:'center', whiteSpace:'nowrap' }}>
                         {isEditSched
                           ? (editSchedIn&&editSchedOut ? minsToHours(calcMins(editSchedIn,editSchedOut)) : '—')
                           : (log.schedMins>0 ? minsToHours(log.schedMins) : '—')}
                       </td>
 
                       {/* Time In/Out cell */}
-                      <td style={{ padding:'8px 12px', cursor:'pointer' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
+                      <td style={{ padding:'8px 12px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
                         {isEditAttn ? renderEditAttn(log) : <span style={{ fontSize:11, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)', textAlign:'center' }}>{log.timeInOut}</span>}
                       </td>
 
