@@ -86,9 +86,16 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
         setPicking(null); 
       } 
     }
+    function handleEsc(e) {
+      if (e.key === 'Escape' && open) { setOpen(false); setPicking(null); }
+    }
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [open]);
 
   const { start, end } = getDateRange(value, customStart, customEnd);
   const label = DATE_RANGES.find(r => r.key === value)?.label || 'Custom';

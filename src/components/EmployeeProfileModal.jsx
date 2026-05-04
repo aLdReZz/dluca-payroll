@@ -108,7 +108,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT } = useApp();
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -132,13 +132,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [profHireDate, setProfHireDate] = useState(employee.hireDate || '');
   const [profMobile, setProfMobile]     = useState(employee.mobile || '');
   const [profEmail, setProfEmail]       = useState(employee.email || '');
-  const [profNotes, setProfNotes]       = useState(employee.notes || '');
-  const [profBankName, setProfBankName]   = useState(employee.bankName || '');
-  const [profBankAcct, setProfBankAcct]   = useState(employee.bankAccount || '');
-  const [profSaved, setProfSaved]       = useState(false);
+  const [profBankName, setProfBankName] = useState(employee.bankName || '');
+  const [profBankAcct, setProfBankAcct] = useState(employee.bankAccount || '');
   const [hireDateOpen, setHireDateOpen] = useState(false);
   const [statusOpen, setStatusOpen]     = useState(false);
   const [hoveredStatus, setHoveredStatus] = useState(null);
+  // Auto-save state
+  const [saveStatus, setSaveStatus]     = useState('idle'); // 'idle' | 'saving' | 'saved'
+  const autoSaveTimer = useRef(null);
+  const isMounted     = useRef(false);
   const hireDateRef = useRef(null);
   const statusRef   = useRef(null);
   const inputStyle  = { width:'100%', padding:'6px 9px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-1)', fontSize:12, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
@@ -153,6 +155,47 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Auto-save: debounce 800ms after any profile field changes
+  useEffect(() => {
+    if (!isMounted.current) { isMounted.current = true; return; }
+    setSaveStatus('saving');
+    clearTimeout(autoSaveTimer.current);
+    autoSaveTimer.current = setTimeout(() => {
+      upsertEmployee({
+        ...employee,
+        name:        profName.trim(),
+        role:        profRole.trim(),
+        empStatus:   profStatus,
+        hireDate:    profHireDate,
+        mobile:      profMobile.trim(),
+        email:       profEmail.trim(),
+        bankName:    profBankName.trim(),
+        bankAccount: profBankAcct.trim(),
+        notes:       employee.notes || '',
+      });
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus('idle'), 2000);
+    }, 800);
+    return () => clearTimeout(autoSaveTimer.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profName, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct]);
+
+  // Global ESC key — closes innermost open state first, then the modal
+  useEffect(() => {
+    function handleEsc(e) {
+      if (e.key !== 'Escape') return;
+      if (statusOpen)     { setStatusOpen(false);    return; }
+      if (hireDateOpen)   { setHireDateOpen(false);  return; }
+      if (expandedOT)     { setExpandedOT(null);     return; }
+      if (editingCell)    { setEditingCell(null);    return; }
+      if (showRateForm)   { setShowRateForm(false);  return; }
+      if (confirmDelete)  { setConfirmDelete(false); return; }
+      onClose();
+    }
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [statusOpen, hireDateOpen, expandedOT, editingCell, showRateForm, confirmDelete, onClose]);
 
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
@@ -498,11 +541,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     </div>
   );
 
-  function handleSaveProfile(e) {
-    e.preventDefault();
-    upsertEmployee({ ...employee, name: profName.trim(), role: profRole.trim(), empStatus: profStatus, hireDate: profHireDate, mobile: profMobile.trim(), email: profEmail.trim(), bankName: profBankName.trim(), bankAccount: profBankAcct.trim(), notes: profNotes.trim() });
-    setProfSaved(true); setTimeout(() => setProfSaved(false), 2000);
-  }
+  // handleSaveProfile removed — profile now auto-saves on field change
 
   function handleSaveRate(e) {
     e.preventDefault();
@@ -519,8 +558,20 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   const renderProfile = () => (
     <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
-      <form onSubmit={handleSaveProfile} style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', display:'flex', flexDirection:'column', gap:8 }}>
-        <div style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:2 }}>Employee Info</div>
+      <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', display:'flex', flexDirection:'column', gap:8 }}>
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:2 }}>
+          <div style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em' }}>Employee Info</div>
+          {saveStatus === 'saving' && (
+            <span style={{ fontSize:10, color:'#f59e0b', fontWeight:600, display:'flex', alignItems:'center', gap:4 }}>
+              <span style={{ width:5, height:5, borderRadius:'50%', background:'#f59e0b', display:'inline-block' }} />Saving…
+            </span>
+          )}
+          {saveStatus === 'saved' && (
+            <span style={{ fontSize:10, color:'var(--green)', fontWeight:600, display:'flex', alignItems:'center', gap:4 }}>
+              <span style={{ width:5, height:5, borderRadius:'50%', background:'var(--green)', display:'inline-block' }} />Saved ✓
+            </span>
+          )}
+        </div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
           <div><div>{fieldLabel('Full Name')}</div><input style={inputStyle} value={profName} onChange={e=>setProfName(e.target.value)} placeholder="Full Name" required /></div>
           <div><div>{fieldLabel('Role / Position')}</div><input style={inputStyle} value={profRole} onChange={e=>setProfRole(e.target.value)} placeholder="e.g. Barista" /></div>
@@ -584,11 +635,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           <div><div>{fieldLabel('Bank Name')}</div><input style={inputStyle} value={profBankName} onChange={e=>setProfBankName(e.target.value)} placeholder="e.g. BDO, BPI, GCash" /></div>
           <div><div>{fieldLabel('Bank Account No.')}</div><input style={inputStyle} value={profBankAcct} onChange={e=>setProfBankAcct(e.target.value)} placeholder="Account number" /></div>
         </div>
-        <div><div>{fieldLabel('Notes')}</div><textarea style={{...inputStyle, resize:'vertical', minHeight:46}} value={profNotes} onChange={e=>setProfNotes(e.target.value)} placeholder="Additional notes..." /></div>
-        <button type="submit" style={{ padding:'8px', background: profSaved ? 'var(--green)' : 'var(--accent)', border:'none', borderRadius:7, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer', transition:'background 0.2s' }}>
-          {profSaved ? '✓ Saved!' : 'Save Profile'}
-        </button>
-      </form>
+      </div>
 
       {/* Rate Management */}
       <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
