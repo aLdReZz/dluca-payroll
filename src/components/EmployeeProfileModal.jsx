@@ -427,7 +427,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                               onClick={() => setExpandedOT(expandedOT===log.otKey ? null : log.otKey)}
                               style={{ background:'none', border:'none', cursor:'pointer', padding:'2px 4px' }}>
                               <span style={{ fontSize:10, fontWeight:700,
-                                color: log.otStatus==='approved'?'var(--green)':log.otStatus==='rejected'?'var(--red)':'#60a5fa' }}>
+                                color: log.otStatus==='approved' ? 'var(--green)' : '#60a5fa' }}>
                                 +{minsToHours(log.otMins)}
                               </span>
                             </button>
@@ -439,16 +439,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                                     ✓ Approve
                                   </button>
                                 )}
-                                {log.otStatus !== 'rejected' && (
+                                {log.otStatus === 'approved' && (
                                   <button onClick={() => { rejectOT(log.otKey); setExpandedOT(null); }}
-                                    style={{ padding:'2px 7px', background:'rgba(248,113,113,0.1)', border:'1px solid rgba(248,113,113,0.3)', borderRadius:6, color:'var(--red)', fontSize:9, fontWeight:700, cursor:'pointer' }}>
-                                    ✗ Reject
-                                  </button>
-                                )}
-                                {log.otStatus === 'rejected' && (
-                                  <button onClick={() => { unsetOT(log.otKey); setExpandedOT(null); }}
                                     style={{ padding:'2px 7px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:6, color:'#60a5fa', fontSize:9, fontWeight:700, cursor:'pointer' }}>
-                                    ↺ Reset
+                                    ✗ Reject
                                   </button>
                                 )}
                               </div>
