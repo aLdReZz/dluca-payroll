@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
-import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
+import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, addMonths, subMonths, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
 import { FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
@@ -153,6 +153,8 @@ export default function Attendance() {
   // View mode toggle
   const [viewMode, setViewMode] = useState('day'); // 'day' | 'employee'
   const [selectedEmp, setSelectedEmp] = useState(null);
+  // Period toggle — week or full month
+  const [viewPeriod, setViewPeriod] = useState('week'); // 'week' | 'month'
 
   const showToast = (msg, type) => {
     setToast({ msg, type });
@@ -260,9 +262,11 @@ export default function Attendance() {
     setEditingCell(null);
   };
 
-  const openScheduleModal = (emp) => {
+  const openScheduleModal = (emp, forDay) => {
     const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const weekStartStr = format(weekStart, 'yyyy-MM-dd');
+    const refDay = forDay || weekStart;
+    const weekStartDate = startOfWeek(refDay, { weekStartsOn: 1 });
+    const weekStartStr = format(weekStartDate, 'yyyy-MM-dd');
     const weekSched = getWeekSchedule(emp, weekStartStr);
     const initial = {};
     DAYS.forEach(day => {
@@ -320,14 +324,42 @@ export default function Attendance() {
             <span className="desktop-only">Upload CSV</span>
           </button>
           
+          {/* Week / Month toggle */}
+          <div style={{ display:'flex', background:'var(--surface)', borderRadius:8, padding:2, gap:1 }}>
+            {[['week','Week'],['month','Month']].map(([p, label]) => (
+              <button key={p} onClick={() => {
+                setViewPeriod(p);
+                setSlideKey(k => k + 1);
+                if (p === 'month') {
+                  setCustomStart(format(startOfMonth(currentDate), 'yyyy-MM-dd'));
+                  setCustomEnd(format(endOfMonth(currentDate), 'yyyy-MM-dd'));
+                } else {
+                  setCustomStart(''); setCustomEnd('');
+                }
+              }} style={{
+                padding:'4px 10px', borderRadius:6, border:'none',
+                background: viewPeriod === p ? 'var(--accent)' : 'transparent',
+                color: viewPeriod === p ? '#fff' : 'var(--text-3)',
+                fontSize:11, fontWeight:700, cursor:'pointer', transition:'all 0.15s',
+              }}>{label}</button>
+            ))}
+          </div>
+
           <button className="btn-icon" onClick={() => {
             setSlideDir('left');
             setSlideKey(k => k + 1);
-            setCustomStart(''); setCustomEnd('');
-            setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; });
+            if (viewPeriod === 'month') {
+              const prev = subMonths(currentDate, 1);
+              setCurrentDate(prev);
+              setCustomStart(format(startOfMonth(prev), 'yyyy-MM-dd'));
+              setCustomEnd(format(endOfMonth(prev), 'yyyy-MM-dd'));
+            } else {
+              setCustomStart(''); setCustomEnd('');
+              setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; });
+            }
           }}><ChevronLeft size={18}/></button>
-          
-          <DateRangePicker 
+
+          <DateRangePicker
             value="custom"
             customOnly={true}
             customStart={customStart || format(weekStart, 'yyyy-MM-dd')}
@@ -343,8 +375,15 @@ export default function Attendance() {
           <button className="btn-icon" onClick={() => {
             setSlideDir('right');
             setSlideKey(k => k + 1);
-            setCustomStart(''); setCustomEnd('');
-            setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
+            if (viewPeriod === 'month') {
+              const next = addMonths(currentDate, 1);
+              setCurrentDate(next);
+              setCustomStart(format(startOfMonth(next), 'yyyy-MM-dd'));
+              setCustomEnd(format(endOfMonth(next), 'yyyy-MM-dd'));
+            } else {
+              setCustomStart(''); setCustomEnd('');
+              setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
+            }
           }}><ChevronRight size={18}/></button>
         </div>
       </div>
@@ -400,7 +439,8 @@ export default function Attendance() {
                 {employees.map(emp => {
                   const dateStr = format(selectedDay, 'yyyy-MM-dd');
                   const dayName = format(selectedDay, 'EEE');
-                  const weekSched = getWeekSchedule(emp, format(weekStart, 'yyyy-MM-dd'));
+                  const selDayWeekStart = startOfWeek(selectedDay, { weekStartsOn: 1 });
+                  const weekSched = getWeekSchedule(emp, format(selDayWeekStart, 'yyyy-MM-dd'));
                   const daySched = weekSched?.[dayName] || null;
                   const record = recordMap.get(`${emp.name}_${dateStr}`);
                   const isOff = daySched?.isOff || (!daySched?.in);
@@ -424,7 +464,7 @@ export default function Attendance() {
                           </>
                         )}
                       </div>
-                      <button className="btn-icon" style={{ flexShrink: 0 }} onClick={() => openScheduleModal(emp)}><Edit2 size={15} /></button>
+                      <button className="btn-icon" style={{ flexShrink: 0 }} onClick={() => openScheduleModal(emp, selectedDay)}><Edit2 size={15} /></button>
                     </div>
                   );
                 })}
@@ -513,7 +553,8 @@ export default function Attendance() {
                   {daysInWeek.map(day => {
                     const dateStr = format(day, 'yyyy-MM-dd');
                     const dayName = format(day, 'EEE');
-                    const weekSched = getWeekSchedule(selectedEmp, format(weekStart, 'yyyy-MM-dd'));
+                    const empDayWeekStart = startOfWeek(day, { weekStartsOn: 1 });
+                    const weekSched = getWeekSchedule(selectedEmp, format(empDayWeekStart, 'yyyy-MM-dd'));
                     const daySched = weekSched?.[dayName] || null;
                     const record = recordMap.get(`${selectedEmp.name}_${dateStr}`);
                     const isOff = daySched?.isOff || !daySched?.in;
@@ -572,7 +613,7 @@ export default function Attendance() {
             <table>
               <thead>
                 <tr>
-                  <th style={{ width: 160, position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>
+                  <th style={{ width: 160, position: 'sticky', left: 0, background: '#111116', zIndex: 3 }}>
                     Employee
                   </th>
                   {daysInWeek.map(day => (
@@ -590,7 +631,7 @@ export default function Attendance() {
                   let weeklySchedMins = 0;
                   return (
                     <tr key={emp.id}>
-                      <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1, borderRight: '1px solid var(--border)', padding: '12px 14px' }}>
+                      <td style={{ position: 'sticky', left: 0, background: '#111116', zIndex: 2, borderRight: '1px solid var(--border)', padding: '12px 14px' }}>
                         <div 
                           style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
                           onClick={() => setProfileEmp(emp)}
@@ -607,7 +648,8 @@ export default function Attendance() {
                       {daysInWeek.map(day => {
                         const dateStr = format(day, 'yyyy-MM-dd');
                         const dayName = format(day, 'EEE');
-                        const weekSched = getWeekSchedule(emp, format(weekStart, 'yyyy-MM-dd'));
+                        const cellWeekStart = startOfWeek(day, { weekStartsOn: 1 });
+                        const weekSched = getWeekSchedule(emp, format(cellWeekStart, 'yyyy-MM-dd'));
                         const daySched = weekSched ? weekSched[dayName] : null;
                         const record = recordMap.get(`${emp.name}_${dateStr}`);
                         if (record) weeklyPaidMins += (record.paidMinutes || 0);
@@ -717,7 +759,7 @@ export default function Attendance() {
 
                               {/* ── Bottom row: Schedule ── */}
                               <div 
-                                onClick={() => openScheduleModal(emp)}
+                                onClick={() => openScheduleModal(emp, day)}
                                 onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
                                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                                 style={{
