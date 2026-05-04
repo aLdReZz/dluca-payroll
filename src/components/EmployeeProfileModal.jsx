@@ -531,7 +531,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               <ChevronDown size={10} color="var(--text-3)" style={{ flexShrink:0 }} />
             </button>
             {statusOpen && (
-              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, right:0, zIndex:300, background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:7, overflow:'hidden', boxShadow:'0 8px 24px rgba(0,0,0,0.5)' }}>
+              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, right:0, zIndex:300, background:'#111116', border:'1px solid var(--accent)', borderRadius:7, overflow:'hidden', boxShadow:'0 8px 24px rgba(0,0,0,0.7)' }}>
                 {['full-time','part-time','probationary','contractual'].map(opt => (
                   <div key={opt} onClick={() => { setProfStatus(opt); setStatusOpen(false); }}
                     style={{ padding:'7px 10px', fontSize:12, fontWeight: profStatus===opt?700:400, color: profStatus===opt?'var(--accent)':'var(--text-1)', background: profStatus===opt?'rgba(99,102,241,0.1)':'transparent', cursor:'pointer' }}>
@@ -551,7 +551,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               </span>
             </button>
             {hireDateOpen && (
-              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300 }}>
+              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)' }}>
                 <MiniCalendar
                   rangeStart={profHireDate ? new Date(profHireDate+'T00:00:00') : null}
                   rangeEnd={profHireDate ? new Date(profHireDate+'T00:00:00') : null}
