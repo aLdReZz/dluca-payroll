@@ -308,7 +308,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:6 }}>
         <MetricCard label="Scheduled" value={minsToHours(totals.scheduled)} />
         <MetricCard label="Login Hrs" value={minsToHours(totals.login)} />
-        <MetricCard label="Paid Hrs"  value={minsToHours(totals.paid)} />
+        <MetricCard label="Paid Hrs"  value={minsToHours(totalPaidWithOT)} />
         <MetricCard label="Present"   value={totals.present} color="var(--green)" />
         <MetricCard label="Absences"  value={totals.absences} color={totals.absences>0?'var(--red)':'var(--text-1)'} />
         <MetricCard label="Late"      value={totals.late} color={totals.late>0?'#f59e0b':'var(--text-1)'} />
@@ -428,7 +428,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                               style={{ background:'none', border:'none', cursor:'pointer', padding:'2px 4px' }}>
                               <span style={{ fontSize:10, fontWeight:700,
                                 color: log.otStatus==='approved'?'var(--green)':log.otStatus==='rejected'?'var(--red)':'#60a5fa' }}>
-                                +{minsToHours(log.otMins)}{log.otStatus!=='pending'&&log.otStatus ? ` · ${log.otStatus}` : ''}
+                                +{minsToHours(log.otMins)}
                               </span>
                             </button>
                             {expandedOT === log.otKey && (
@@ -593,9 +593,17 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       </div>
       {/* Summary strip */}
       <div style={{ padding:'6px 14px', background:'var(--surface)', borderBottom:'1px solid var(--glass-border)', display:'flex', alignItems:'center', gap:16, flexShrink:0, flexWrap:'wrap' }}>
-        {[['Scheduled',minsToHours(totals.scheduled),'var(--text-1)'],['Paid Hrs',minsToHours(totals.paid),'var(--green)'],['Diff.',totals.diff===0?'0h':(totals.diff<0?`-${minsToHours(Math.abs(totals.diff))}`:'+'+minsToHours(totals.diff)),totals.diff<0?'var(--red)':totals.diff>0?'var(--green)':'var(--text-1)']].map(([l,v,c])=>(
-          <div key={l}><div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{l}</div><div style={{ fontSize:12, fontWeight:800, color:c }}>{v}</div></div>
-        ))}
+        {(() => {
+          const paidDisplay = totalPaidWithOT;
+          const diff = paidDisplay - totals.scheduled;
+          return [
+            ['Scheduled', minsToHours(totals.scheduled), 'var(--text-1)'],
+            ['Paid Hrs',  minsToHours(paidDisplay), 'var(--green)'],
+            ['Diff.', diff===0?'0h':(diff<0?`-${minsToHours(Math.abs(diff))}`:'+'+minsToHours(diff)), diff<0?'var(--red)':diff>0?'var(--green)':'var(--text-1)'],
+          ].map(([l,v,c]) => (
+            <div key={l}><div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{l}</div><div style={{ fontSize:12, fontWeight:800, color:c }}>{v}</div></div>
+          ));
+        })()}
         <div style={{ marginLeft:'auto', textAlign:'right' }}>
           <div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>Est. Pay</div>
           <div style={{ fontSize:12, fontWeight:800, color:'var(--accent)' }}>₱{totalEarnings}</div>
