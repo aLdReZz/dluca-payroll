@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Edit2, Trash2, Clock, ChevronDown, Check } from 'lucide-react';
+import { X, Edit2, Trash2, Clock, ChevronDown, Check, User } from 'lucide-react';
 import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from './DateRangePicker';
@@ -133,8 +133,11 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [profMobile, setProfMobile]     = useState(employee.mobile || '');
   const [profEmail, setProfEmail]       = useState(employee.email || '');
   const [profNotes, setProfNotes]       = useState(employee.notes || '');
+  const [profBankName, setProfBankName]   = useState(employee.bankName || '');
+  const [profBankAcct, setProfBankAcct]   = useState(employee.bankAccount || '');
   const [profSaved, setProfSaved]       = useState(false);
-  const inputStyle = { width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
+  const inputStyle  = { width:'100%', padding:'6px 9px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-1)', fontSize:12, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
+  const selectStyle = { ...inputStyle, appearance:'none', WebkitAppearance:'none', backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E\")", backgroundRepeat:'no-repeat', backgroundPosition:'right 9px center', paddingRight:'26px' };
 
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
@@ -482,7 +485,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   function handleSaveProfile(e) {
     e.preventDefault();
-    upsertEmployee({ ...employee, name: profName.trim(), role: profRole.trim(), empStatus: profStatus, department: profDept.trim(), hireDate: profHireDate, mobile: profMobile.trim(), email: profEmail.trim(), notes: profNotes.trim() });
+    upsertEmployee({ ...employee, name: profName.trim(), role: profRole.trim(), empStatus: profStatus, hireDate: profHireDate, mobile: profMobile.trim(), email: profEmail.trim(), bankName: profBankName.trim(), bankAccount: profBankAcct.trim(), notes: profNotes.trim() });
     setProfSaved(true); setTimeout(() => setProfSaved(false), 2000);
   }
 
@@ -500,17 +503,14 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   );
 
   const renderProfile = () => (
-    <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-
-      {/* Personal Info */}
-      <form onSubmit={handleSaveProfile} style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px', display:'flex', flexDirection:'column', gap:12 }}>
-        <div style={{ fontSize:11, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:2 }}>Employee Info</div>
-        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+    <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+      <form onSubmit={handleSaveProfile} style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', display:'flex', flexDirection:'column', gap:8 }}>
+        <div style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:2 }}>Employee Info</div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
           <div><div>{fieldLabel('Full Name')}</div><input style={inputStyle} value={profName} onChange={e=>setProfName(e.target.value)} placeholder="Full Name" required /></div>
           <div><div>{fieldLabel('Role / Position')}</div><input style={inputStyle} value={profRole} onChange={e=>setProfRole(e.target.value)} placeholder="e.g. Barista" /></div>
-          <div><div>{fieldLabel('Department')}</div><input style={inputStyle} value={profDept} onChange={e=>setProfDept(e.target.value)} placeholder="e.g. Kitchen" /></div>
           <div><div>{fieldLabel('Employment Status')}</div>
-            <select style={inputStyle} value={profStatus} onChange={e=>setProfStatus(e.target.value)}>
+            <select style={selectStyle} value={profStatus} onChange={e=>setProfStatus(e.target.value)}>
               <option value="full-time">Full-Time</option>
               <option value="part-time">Part-Time</option>
               <option value="probationary">Probationary</option>
@@ -518,12 +518,13 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
             </select>
           </div>
           <div><div>{fieldLabel('Hire Date')}</div><input type="date" style={inputStyle} value={profHireDate} onChange={e=>setProfHireDate(e.target.value)} /></div>
-          <div><div>{fieldLabel('Hourly Rate (₱)')}</div><input type="number" step="0.01" min="0" style={{...inputStyle, opacity:0.6, cursor:'not-allowed'}} value={(employee.rate||0).toFixed(2)} readOnly title="Change rate via Rate History below" /></div>
           <div><div>{fieldLabel('Mobile Number')}</div><input style={inputStyle} value={profMobile} onChange={e=>setProfMobile(e.target.value)} placeholder="+63 9xx xxx xxxx" /></div>
           <div><div>{fieldLabel('Email Address')}</div><input type="email" style={inputStyle} value={profEmail} onChange={e=>setProfEmail(e.target.value)} placeholder="name@email.com" /></div>
+          <div><div>{fieldLabel('Bank Name')}</div><input style={inputStyle} value={profBankName} onChange={e=>setProfBankName(e.target.value)} placeholder="e.g. BDO, BPI, GCash" /></div>
+          <div><div>{fieldLabel('Bank Account No.')}</div><input style={inputStyle} value={profBankAcct} onChange={e=>setProfBankAcct(e.target.value)} placeholder="Account number" /></div>
         </div>
-        <div><div>{fieldLabel('Notes')}</div><textarea style={{...inputStyle, resize:'vertical', minHeight:56}} value={profNotes} onChange={e=>setProfNotes(e.target.value)} placeholder="Additional notes..." /></div>
-        <button type="submit" style={{ padding:'9px', background: profSaved ? 'var(--green)' : 'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer', transition:'background 0.2s' }}>
+        <div><div>{fieldLabel('Notes')}</div><textarea style={{...inputStyle, resize:'vertical', minHeight:46}} value={profNotes} onChange={e=>setProfNotes(e.target.value)} placeholder="Additional notes..." /></div>
+        <button type="submit" style={{ padding:'8px', background: profSaved ? 'var(--green)' : 'var(--accent)', border:'none', borderRadius:7, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer', transition:'background 0.2s' }}>
           {profSaved ? '✓ Saved!' : 'Save Profile'}
         </button>
       </form>
@@ -597,7 +598,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       </div>
       {/* Tabs + DatePicker (date picker only on Activity Log) */}
       <div style={{ display:'flex', alignItems:'center', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
-        {[{id:'log',label:'Activity Log',icon:<Clock size={12}/>},{id:'profile',label:'Profile',icon:<Edit2 size={12}/>}].map(tab => (
+        {[{id:'log',label:'Activity Log',icon:<Clock size={12}/>},{id:'profile',label:'Profile',icon:<User size={12}/>}].map(tab => (
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{ display:'flex', alignItems:'center', gap:5, padding:'10px 14px', fontSize:12, fontWeight:600, background:'none', border:'none', cursor:'pointer', color:activeTab===tab.id?'var(--accent)':'var(--text-3)', borderBottom:`2px solid ${activeTab===tab.id?'var(--accent)':'transparent'}`, transition:'all 0.15s', whiteSpace:'nowrap' }}>{tab.icon}{tab.label}</button>
         ))}
         {activeTab === 'log' && (
