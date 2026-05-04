@@ -5,7 +5,7 @@ import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, addM
 import { DATE_RANGES, getDateRange } from '../lib/utils';
 
 // ─── Mini Calendar ────────────────────────────────────────────
-function MiniCalendar({ rangeStart, rangeEnd, onDateClick }) {
+export function MiniCalendar({ rangeStart, rangeEnd, onDateClick }) {
   const [viewMonth, setViewMonth] = useState(rangeEnd || rangeStart || new Date());
 
   const weeks = useMemo(() => {

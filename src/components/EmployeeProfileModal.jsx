@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Edit2, Trash2, Clock, ChevronDown, Check, User } from 'lucide-react';
+import { X, Edit2, Trash2, Clock, ChevronDown, Check, User, Calendar } from 'lucide-react';
 import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
-import DateRangePicker from './DateRangePicker';
+import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange } from '../lib/utils';
 import { getEffectivePaidMins } from '../lib/attendanceUtils';
 
@@ -136,8 +136,22 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [profBankName, setProfBankName]   = useState(employee.bankName || '');
   const [profBankAcct, setProfBankAcct]   = useState(employee.bankAccount || '');
   const [profSaved, setProfSaved]       = useState(false);
+  const [hireDateOpen, setHireDateOpen] = useState(false);
+  const [statusOpen, setStatusOpen]     = useState(false);
+  const hireDateRef = useRef(null);
+  const statusRef   = useRef(null);
   const inputStyle  = { width:'100%', padding:'6px 9px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-1)', fontSize:12, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
   const selectStyle = { ...inputStyle, appearance:'none', WebkitAppearance:'none', backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E\")", backgroundRepeat:'no-repeat', backgroundPosition:'right 9px center', paddingRight:'26px' };
+
+  // Close custom dropdowns on outside click
+  useEffect(() => {
+    function handler(e) {
+      if (hireDateRef.current && !hireDateRef.current.contains(e.target)) setHireDateOpen(false);
+      if (statusRef.current   && !statusRef.current.contains(e.target))   setStatusOpen(false);
+    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
@@ -509,15 +523,43 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
           <div><div>{fieldLabel('Full Name')}</div><input style={inputStyle} value={profName} onChange={e=>setProfName(e.target.value)} placeholder="Full Name" required /></div>
           <div><div>{fieldLabel('Role / Position')}</div><input style={inputStyle} value={profRole} onChange={e=>setProfRole(e.target.value)} placeholder="e.g. Barista" /></div>
-          <div><div>{fieldLabel('Employment Status')}</div>
-            <select style={selectStyle} value={profStatus} onChange={e=>setProfStatus(e.target.value)}>
-              <option value="full-time">Full-Time</option>
-              <option value="part-time">Part-Time</option>
-              <option value="probationary">Probationary</option>
-              <option value="contractual">Contractual</option>
-            </select>
+          <div ref={statusRef} style={{ position:'relative' }}>
+            <div>{fieldLabel('Employment Status')}</div>
+            <button type="button" onClick={() => setStatusOpen(o=>!o)}
+              style={{ ...inputStyle, display:'flex', alignItems:'center', justifyContent:'space-between', cursor:'pointer', width:'100%', background:'var(--surface-2)' }}>
+              <span>{{'full-time':'Full-Time','part-time':'Part-Time','probationary':'Probationary','contractual':'Contractual'}[profStatus]}</span>
+              <ChevronDown size={10} color="var(--text-3)" style={{ flexShrink:0 }} />
+            </button>
+            {statusOpen && (
+              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, right:0, zIndex:300, background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:7, overflow:'hidden', boxShadow:'0 8px 24px rgba(0,0,0,0.5)' }}>
+                {['full-time','part-time','probationary','contractual'].map(opt => (
+                  <div key={opt} onClick={() => { setProfStatus(opt); setStatusOpen(false); }}
+                    style={{ padding:'7px 10px', fontSize:12, fontWeight: profStatus===opt?700:400, color: profStatus===opt?'var(--accent)':'var(--text-1)', background: profStatus===opt?'rgba(99,102,241,0.1)':'transparent', cursor:'pointer' }}>
+                    {{'full-time':'Full-Time','part-time':'Part-Time','probationary':'Probationary','contractual':'Contractual'}[opt]}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          <div><div>{fieldLabel('Hire Date')}</div><input type="date" style={inputStyle} value={profHireDate} onChange={e=>setProfHireDate(e.target.value)} /></div>
+          <div ref={hireDateRef} style={{ position:'relative' }}>
+            <div>{fieldLabel('Hire Date')}</div>
+            <button type="button" onClick={() => setHireDateOpen(o=>!o)}
+              style={{ ...inputStyle, display:'flex', alignItems:'center', gap:6, cursor:'pointer', width:'100%', background:'var(--surface-2)' }}>
+              <Calendar size={11} color="var(--accent)" />
+              <span style={{ color: profHireDate ? 'var(--text-1)' : 'var(--text-3)' }}>
+                {profHireDate ? format(new Date(profHireDate+'T00:00:00'),'MMM d, yyyy') : 'Select hire date'}
+              </span>
+            </button>
+            {hireDateOpen && (
+              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300 }}>
+                <MiniCalendar
+                  rangeStart={profHireDate ? new Date(profHireDate+'T00:00:00') : null}
+                  rangeEnd={profHireDate ? new Date(profHireDate+'T00:00:00') : null}
+                  onDateClick={(d) => { setProfHireDate(format(d,'yyyy-MM-dd')); setHireDateOpen(false); }}
+                />
+              </div>
+            )}
+          </div>
           <div><div>{fieldLabel('Mobile Number')}</div><input style={inputStyle} value={profMobile} onChange={e=>setProfMobile(e.target.value)} placeholder="+63 9xx xxx xxxx" /></div>
           <div><div>{fieldLabel('Email Address')}</div><input type="email" style={inputStyle} value={profEmail} onChange={e=>setProfEmail(e.target.value)} placeholder="name@email.com" /></div>
           <div><div>{fieldLabel('Bank Name')}</div><input style={inputStyle} value={profBankName} onChange={e=>setProfBankName(e.target.value)} placeholder="e.g. BDO, BPI, GCash" /></div>
