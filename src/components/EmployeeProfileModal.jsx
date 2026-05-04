@@ -282,7 +282,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   }
 
   // ── Modal width expands when editing ─────────────────────────
-  const modalMaxW = isEditing ? 1100 : 1050;
+  const modalMaxW = isEditing ? 870 : 820;
 
   const renderEditSched = (log) => (
     <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
@@ -393,11 +393,11 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           </div>
         ) : (
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 860 }}>
+            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 640 }}>
               <thead>
                 <tr style={{ background:'var(--surface-2)' }}>
                   {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','OT','Rate'].map((h,i) => (
-                    <th key={h} style={{ padding:'8px 12px', fontSize:9, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', textAlign:i<=2?'left':'center', whiteSpace:'nowrap' }}>{h}</th>
+                    <th key={h} style={{ padding:'5px 6px', fontSize:8, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', textAlign:i<=2?'left':'center', whiteSpace:'nowrap' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -407,31 +407,31 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                   const isEditAttn  = editingCell?.dateStr===log.dateStr && editingCell?.field==='attendance';
                   return (
                     <tr key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                      <td style={{ padding:'10px 12px', fontSize:12, fontWeight:600, color:'var(--text-1)', whiteSpace:'nowrap' }}>{log.date}</td>
-                      <td style={{ padding:'6px 12px' }}>
-                        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:3 }}>
+                      <td style={{ padding:'7px 8px', fontSize:11, fontWeight:600, color:'var(--text-1)', whiteSpace:'nowrap' }}>{log.date}</td>
+                      <td style={{ padding:'4px 6px' }}>
+                        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:2 }}>
                           <StatusBadge status={log.status} />
-                          {log.isLate && <span style={{ fontSize:8, fontWeight:800, color:'#f59e0b', background:'rgba(245,158,11,0.15)', padding:'1px 7px', borderRadius:6, letterSpacing:'0.06em' }}>LATE</span>}
+                          {log.isLate && <span style={{ fontSize:8, fontWeight:800, color:'#f59e0b', background:'rgba(245,158,11,0.15)', padding:'1px 5px', borderRadius:6, letterSpacing:'0.06em' }}>LATE</span>}
                         </div>
                       </td>
 
                       {/* Scheduled cell */}
-                      <td style={{ padding:'8px 12px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
-                        {isEditSched ? renderEditSched(log) : <span style={{ fontSize:11, color:'var(--text-2)' }}>{log.scheduled}</span>}
+                      <td style={{ padding:'6px 8px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
+                        {isEditSched ? renderEditSched(log) : <span style={{ fontSize:10, color:'var(--text-2)' }}>{log.scheduled}</span>}
                       </td>
 
-                      <td style={{ padding:'10px 12px', fontSize:11, fontWeight:600, color:'var(--text-1)', textAlign:'center', whiteSpace:'nowrap' }}>
+                      <td style={{ padding:'7px 6px', fontSize:10, fontWeight:600, color:'var(--text-1)', textAlign:'center', whiteSpace:'nowrap' }}>
                         {isEditSched
                           ? (editSchedIn&&editSchedOut ? minsToHours(calcMins(editSchedIn,editSchedOut)) : '—')
                           : (log.schedMins>0 ? minsToHours(log.schedMins) : '—')}
                       </td>
 
                       {/* Time In/Out cell */}
-                      <td style={{ padding:'8px 12px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
-                        {isEditAttn ? renderEditAttn(log) : <span style={{ fontSize:11, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)', textAlign:'center' }}>{log.timeInOut}</span>}
+                      <td style={{ padding:'6px 6px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
+                        {isEditAttn ? renderEditAttn(log) : <span style={{ fontSize:10, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)' }}>{log.timeInOut}</span>}
                       </td>
 
-                      <td style={{ padding:'6px 8px', fontSize:11, fontWeight:600, color:log.paidMins>0?'var(--green)':'var(--text-3)', textAlign:'center', whiteSpace:'nowrap' }}>
+                      <td style={{ padding:'4px 5px', fontSize:10, fontWeight:600, color:log.paidMins>0?'var(--green)':'var(--text-3)', textAlign:'center', whiteSpace:'nowrap' }}>
                         {isEditAttn
                           ? (editInTime&&editOutTime ? minsToHours(calcMins(editInTime,editOutTime)) : '—')
                           : log.paidMins>0
@@ -439,39 +439,39 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                             : '—'}
                       </td>
 
-                      {/* OT column — blue badge, click to expand approve/reject */}
-                      <td style={{ padding:'4px 6px', textAlign:'center', minWidth:90 }}>
+                      {/* OT column */}
+                      <td style={{ padding:'3px 4px', textAlign:'center', minWidth:65 }}>
                         {log.otMins > 0 ? (
-                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:3 }}>
+                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:2 }}>
                             <button
                               onClick={() => setExpandedOT(expandedOT===log.otKey ? null : log.otKey)}
-                              style={{ background:'none', border:'none', cursor:'pointer', padding:'2px 4px' }}>
-                              <span style={{ fontSize:10, fontWeight:700,
+                              style={{ background:'none', border:'none', cursor:'pointer', padding:'2px 3px' }}>
+                              <span style={{ fontSize:9, fontWeight:700,
                                 color: log.otStatus==='approved' ? 'var(--green)' : '#60a5fa' }}>
                                 +{minsToHours(log.otMins)}
                               </span>
                             </button>
                             {expandedOT === log.otKey && (
-                              <div style={{ display:'flex', gap:3 }}>
+                              <div style={{ display:'flex', gap:2 }}>
                                 {log.otStatus !== 'approved' && (
                                   <button onClick={() => { approveOT(log.otKey); setExpandedOT(null); }}
-                                    style={{ padding:'2px 7px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:6, color:'var(--green)', fontSize:9, fontWeight:700, cursor:'pointer' }}>
-                                    ✓ Approve
+                                    style={{ padding:'2px 5px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:5, color:'var(--green)', fontSize:8, fontWeight:700, cursor:'pointer' }}>
+                                    ✓
                                   </button>
                                 )}
                                 {log.otStatus === 'approved' && (
                                   <button onClick={() => { rejectOT(log.otKey); setExpandedOT(null); }}
-                                    style={{ padding:'2px 7px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:6, color:'#60a5fa', fontSize:9, fontWeight:700, cursor:'pointer' }}>
-                                    ✗ Reject
+                                    style={{ padding:'2px 5px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:5, color:'#60a5fa', fontSize:8, fontWeight:700, cursor:'pointer' }}>
+                                    ✗
                                   </button>
                                 )}
                               </div>
                             )}
                           </div>
-                        ) : <span style={{ color:'var(--text-3)', fontSize:11 }}>—</span>}
+                        ) : <span style={{ color:'var(--text-3)', fontSize:10 }}>—</span>}
                       </td>
 
-                      <td style={{ padding:'10px 12px', fontSize:11, color:'var(--text-2)', textAlign:'center' }}>₱{(employee.rate||0).toFixed(2)}</td>
+                      <td style={{ padding:'7px 6px', fontSize:10, color:'var(--text-2)', textAlign:'center', whiteSpace:'nowrap' }}>₱{(employee.rate||0).toFixed(2)}</td>
                     </tr>
                   );
                 })}
