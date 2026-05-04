@@ -181,21 +181,6 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profName, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct]);
 
-  // Global ESC key — closes innermost open state first, then the modal
-  useEffect(() => {
-    function handleEsc(e) {
-      if (e.key !== 'Escape') return;
-      if (statusOpen)     { setStatusOpen(false);    return; }
-      if (hireDateOpen)   { setHireDateOpen(false);  return; }
-      if (expandedOT)     { setExpandedOT(null);     return; }
-      if (editingCell)    { setEditingCell(null);    return; }
-      if (showRateForm)   { setShowRateForm(false);  return; }
-      if (confirmDelete)  { setConfirmDelete(false); return; }
-      onClose();
-    }
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [statusOpen, hireDateOpen, expandedOT, editingCell, showRateForm, confirmDelete, onClose]);
 
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
@@ -215,6 +200,22 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [newRate, setNewRate]           = useState('');
   const [rateEffDate, setRateEffDate]   = useState('');
   const [rateNote, setRateNote]         = useState('');
+
+  // Global ESC key — closes innermost open state first, then the modal
+  useEffect(() => {
+    function handleEsc(e) {
+      if (e.key !== 'Escape') return;
+      if (statusOpen)     { setStatusOpen(false);    return; }
+      if (hireDateOpen)   { setHireDateOpen(false);  return; }
+      if (expandedOT)     { setExpandedOT(null);     return; }
+      if (editingCell)    { setEditingCell(null);    return; }
+      if (showRateForm)   { setShowRateForm(false);  return; }
+      if (confirmDelete)  { setConfirmDelete(false); return; }
+      onClose();
+    }
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [statusOpen, hireDateOpen, expandedOT, editingCell, showRateForm, confirmDelete, onClose]);
 
   const rangeStart = useMemo(() => { try { return new Date(customStart + 'T00:00:00'); } catch { return new Date(); } }, [customStart]);
   const rangeEnd   = useMemo(() => { try { return new Date(customEnd   + 'T00:00:00'); } catch { return new Date(); } }, [customEnd]);
