@@ -122,7 +122,19 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [editSchedOut, setEditSchedOut] = useState('');
   const [editInTime, setEditInTime]     = useState('');
   const [editOutTime, setEditOutTime]   = useState('');
-  const [expandedOT, setExpandedOT]     = useState(null); // otKey of the row showing approve/reject
+  const [expandedOT, setExpandedOT]     = useState(null);
+
+  // Profile editing state
+  const [profName, setProfName]         = useState(employee.name || '');
+  const [profRole, setProfRole]         = useState(employee.role || '');
+  const [profStatus, setProfStatus]     = useState(employee.empStatus || 'full-time');
+  const [profDept, setProfDept]         = useState(employee.department || '');
+  const [profHireDate, setProfHireDate] = useState(employee.hireDate || '');
+  const [profMobile, setProfMobile]     = useState(employee.mobile || '');
+  const [profEmail, setProfEmail]       = useState(employee.email || '');
+  const [profNotes, setProfNotes]       = useState(employee.notes || '');
+  const [profSaved, setProfSaved]       = useState(false);
+  const inputStyle = { width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
 
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
@@ -393,7 +405,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                   return (
                     <tr key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
                       <td style={{ padding:'10px 12px', fontSize:12, fontWeight:600, color:'var(--text-1)', whiteSpace:'nowrap' }}>{log.date}</td>
-                      <td style={{ padding:'10px 12px' }}><StatusBadge status={log.status} /></td>
+                      <td style={{ padding:'6px 12px' }}>
+                        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:3 }}>
+                          <StatusBadge status={log.status} />
+                          {log.isLate && <span style={{ fontSize:8, fontWeight:800, color:'#f59e0b', background:'rgba(245,158,11,0.15)', padding:'1px 7px', borderRadius:6, letterSpacing:'0.06em' }}>LATE</span>}
+                        </div>
+                      </td>
 
                       {/* Scheduled cell */}
                       <td style={{ padding:'8px 12px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
@@ -463,6 +480,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     </div>
   );
 
+  function handleSaveProfile(e) {
+    e.preventDefault();
+    upsertEmployee({ ...employee, name: profName.trim(), role: profRole.trim(), empStatus: profStatus, department: profDept.trim(), hireDate: profHireDate, mobile: profMobile.trim(), email: profEmail.trim(), notes: profNotes.trim() });
+    setProfSaved(true); setTimeout(() => setProfSaved(false), 2000);
+  }
+
   function handleSaveRate(e) {
     e.preventDefault();
     const parsed = parseFloat(newRate);
@@ -472,99 +495,89 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     setNewRate(''); setRateEffDate(''); setRateNote(''); setShowRateForm(false);
   }
 
-  const renderSettings = () => (
-    <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+  const fieldLabel = (text) => (
+    <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>{text}</div>
+  );
 
-      {/* ── Rate Management ── */}
+  const renderProfile = () => (
+    <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
+
+      {/* Personal Info */}
+      <form onSubmit={handleSaveProfile} style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px', display:'flex', flexDirection:'column', gap:12 }}>
+        <div style={{ fontSize:11, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:2 }}>Employee Info</div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+          <div><div>{fieldLabel('Full Name')}</div><input style={inputStyle} value={profName} onChange={e=>setProfName(e.target.value)} placeholder="Full Name" required /></div>
+          <div><div>{fieldLabel('Role / Position')}</div><input style={inputStyle} value={profRole} onChange={e=>setProfRole(e.target.value)} placeholder="e.g. Barista" /></div>
+          <div><div>{fieldLabel('Department')}</div><input style={inputStyle} value={profDept} onChange={e=>setProfDept(e.target.value)} placeholder="e.g. Kitchen" /></div>
+          <div><div>{fieldLabel('Employment Status')}</div>
+            <select style={inputStyle} value={profStatus} onChange={e=>setProfStatus(e.target.value)}>
+              <option value="full-time">Full-Time</option>
+              <option value="part-time">Part-Time</option>
+              <option value="probationary">Probationary</option>
+              <option value="contractual">Contractual</option>
+            </select>
+          </div>
+          <div><div>{fieldLabel('Hire Date')}</div><input type="date" style={inputStyle} value={profHireDate} onChange={e=>setProfHireDate(e.target.value)} /></div>
+          <div><div>{fieldLabel('Hourly Rate (₱)')}</div><input type="number" step="0.01" min="0" style={{...inputStyle, opacity:0.6, cursor:'not-allowed'}} value={(employee.rate||0).toFixed(2)} readOnly title="Change rate via Rate History below" /></div>
+          <div><div>{fieldLabel('Mobile Number')}</div><input style={inputStyle} value={profMobile} onChange={e=>setProfMobile(e.target.value)} placeholder="+63 9xx xxx xxxx" /></div>
+          <div><div>{fieldLabel('Email Address')}</div><input type="email" style={inputStyle} value={profEmail} onChange={e=>setProfEmail(e.target.value)} placeholder="name@email.com" /></div>
+        </div>
+        <div><div>{fieldLabel('Notes')}</div><textarea style={{...inputStyle, resize:'vertical', minHeight:56}} value={profNotes} onChange={e=>setProfNotes(e.target.value)} placeholder="Additional notes..." /></div>
+        <button type="submit" style={{ padding:'9px', background: profSaved ? 'var(--green)' : 'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer', transition:'background 0.2s' }}>
+          {profSaved ? '✓ Saved!' : 'Save Profile'}
+        </button>
+      </form>
+
+      {/* Rate Management */}
       <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
-        {/* Current rate header */}
         <div style={{ padding:'12px 14px', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
           <div>
             <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:4 }}>Current Rate</div>
-            <div style={{ fontSize:26, fontWeight:800, color:'var(--accent)' }}>₱{(employee.rate||0).toFixed(2)}<span style={{ fontSize:12, color:'var(--text-3)', fontWeight:400 }}>/hr</span></div>
-            <div style={{ fontSize:11, color:'var(--text-3)', marginTop:3 }}>₱{((employee.rate||0) * 8).toFixed(2)} <span style={{ opacity:0.6 }}>/ 8hr day</span></div>
+            <div style={{ fontSize:22, fontWeight:800, color:'var(--accent)' }}>₱{(employee.rate||0).toFixed(2)}<span style={{ fontSize:12, color:'var(--text-3)', fontWeight:400 }}>/hr</span></div>
           </div>
-          <button
-            onClick={() => { setShowRateForm(f => !f); setNewRate(''); setRateEffDate(''); setRateNote(''); }}
-            style={{ padding:'7px 14px', background: showRateForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}
-          >
+          <button onClick={() => { setShowRateForm(f=>!f); setNewRate(''); setRateEffDate(''); setRateNote(''); }}
+            style={{ padding:'7px 14px', background: showRateForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>
             {showRateForm ? 'Cancel' : '+ Set New Rate'}
           </button>
         </div>
-
-        {/* Rate change form */}
         {showRateForm && (
           <form onSubmit={handleSaveRate} style={{ padding:'12px 14px', borderTop:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:10, background:'var(--bg-2)' }}>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
-              <div>
-                <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>New Rate (₱/hr)</div>
-                <input
-                  type="number" step="0.01" min="0" required
-                  value={newRate} onChange={e => setNewRate(e.target.value)}
-                  placeholder="e.g. 55.00"
-                  style={{ width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', boxSizing:'border-box' }}
-                />
-              </div>
-              <div>
-                <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Effective Date</div>
-                <input
-                  type="date" required
-                  value={rateEffDate} onChange={e => setRateEffDate(e.target.value)}
-                  style={{ width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', colorScheme:'dark', boxSizing:'border-box' }}
-                />
-              </div>
+              <div><div>{fieldLabel('New Rate (₱/hr)')}</div><input type="number" step="0.01" min="0" required value={newRate} onChange={e=>setNewRate(e.target.value)} placeholder="e.g. 55.00" style={inputStyle} /></div>
+              <div><div>{fieldLabel('Effective Date')}</div><input type="date" required value={rateEffDate} onChange={e=>setRateEffDate(e.target.value)} style={inputStyle} /></div>
             </div>
-            <div>
-              <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Note <span style={{ fontWeight:400, textTransform:'none' }}>(optional)</span></div>
-              <input
-                type="text"
-                value={rateNote} onChange={e => setRateNote(e.target.value)}
-                placeholder="e.g. Annual salary increase"
-                style={{ width:'100%', padding:'8px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:13, outline:'none', boxSizing:'border-box' }}
-              />
-            </div>
-            <button type="submit" style={{ padding:'9px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer' }}>
-              Save Rate Change
-            </button>
+            <div><div>{fieldLabel('Note (optional)')}</div><input value={rateNote} onChange={e=>setRateNote(e.target.value)} placeholder="e.g. Annual increase" style={inputStyle} /></div>
+            <button type="submit" style={{ padding:'9px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer' }}>Save Rate Change</button>
           </form>
         )}
-
-        {/* Rate History */}
         <div style={{ borderTop:'1px solid var(--glass-border)' }}>
           <div style={{ padding:'8px 14px', fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em' }}>Rate History</div>
-          {(employee.rateHistory || []).length === 0 ? (
-            <div style={{ padding:'10px 14px', fontSize:12, color:'var(--text-3)' }}>No history yet.</div>
-          ) : (
-            [...(employee.rateHistory || [])]
-              .sort((a, b) => new Date(b.effectiveDate) - new Date(a.effectiveDate))
-              .map((h, i) => (
-                <div key={i} style={{ padding:'10px 14px', borderTop:'1px solid rgba(255,255,255,0.04)', display:'flex', alignItems:'center', gap:12 }}>
-                  <div style={{ flex:1 }}>
-                    <div style={{ fontSize:14, fontWeight:700, color: i === 0 ? 'var(--accent)' : 'var(--text-1)' }}>
-                      ₱{Number(h.rate).toFixed(2)}/hr
-                      {i === 0 && <span style={{ marginLeft:8, fontSize:10, background:'var(--accent-light)', color:'var(--accent)', padding:'2px 7px', borderRadius:99, fontWeight:700 }}>Current</span>}
-                    </div>
-                    {h.note && <div style={{ fontSize:11, color:'var(--text-3)', marginTop:2 }}>{h.note}</div>}
-                  </div>
-                  <div style={{ textAlign:'right', flexShrink:0 }}>
-                    <div style={{ fontSize:11, fontWeight:600, color:'var(--text-2)' }}>Effective</div>
-                    <div style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>{new Date(h.effectiveDate + 'T00:00:00').toLocaleDateString('en-PH', { year:'numeric', month:'short', day:'numeric' })}</div>
-                  </div>
+          {(employee.rateHistory||[]).length===0
+            ? <div style={{ padding:'10px 14px', fontSize:12, color:'var(--text-3)' }}>No history yet.</div>
+            : [...(employee.rateHistory||[])].sort((a,b)=>new Date(b.effectiveDate)-new Date(a.effectiveDate)).map((h,i)=>(
+              <div key={i} style={{ padding:'10px 14px', borderTop:'1px solid rgba(255,255,255,0.04)', display:'flex', alignItems:'center', gap:12 }}>
+                <div style={{ flex:1 }}>
+                  <div style={{ fontSize:14, fontWeight:700, color:i===0?'var(--accent)':'var(--text-1)' }}>₱{Number(h.rate).toFixed(2)}/hr {i===0&&<span style={{ marginLeft:8, fontSize:10, background:'var(--accent-light)', color:'var(--accent)', padding:'2px 7px', borderRadius:99, fontWeight:700 }}>Current</span>}</div>
+                  {h.note&&<div style={{ fontSize:11, color:'var(--text-3)', marginTop:2 }}>{h.note}</div>}
                 </div>
-              ))
-          )}
+                <div style={{ textAlign:'right', flexShrink:0 }}>
+                  <div style={{ fontSize:11, fontWeight:600, color:'var(--text-2)' }}>Effective</div>
+                  <div style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>{new Date(h.effectiveDate+'T00:00:00').toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'})}</div>
+                </div>
+              </div>
+            ))}
         </div>
       </div>
 
       {/* Delete */}
       {!confirmDelete
-        ? <button onClick={() => setConfirmDelete(true)} style={{ padding:'11px', background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.2)', borderRadius:12, color:'var(--red)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><Trash2 size={14}/>Remove Employee</button>
+        ? <button onClick={()=>setConfirmDelete(true)} style={{ padding:'11px', background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.2)', borderRadius:12, color:'var(--red)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><Trash2 size={14}/>Remove Employee</button>
         : <div style={{ background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.25)', borderRadius:12, padding:14 }}>
             <div style={{ fontSize:13, fontWeight:600, color:'var(--red)', marginBottom:4 }}>Are you sure?</div>
             <div style={{ fontSize:11, color:'var(--text-3)', marginBottom:10 }}>This will permanently remove {employee.name}.</div>
             <div style={{ display:'flex', gap:8 }}>
-              <button onClick={() => setConfirmDelete(false)} style={{ flex:1, padding:'8px', background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:12, fontWeight:600, cursor:'pointer' }}>Cancel</button>
-              <button onClick={() => { deleteEmployee(employee.id); onClose(); }} style={{ flex:1, padding:'8px', background:'var(--red)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>Delete</button>
+              <button onClick={()=>setConfirmDelete(false)} style={{ flex:1, padding:'8px', background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:12, fontWeight:600, cursor:'pointer' }}>Cancel</button>
+              <button onClick={()=>{ deleteEmployee(employee.id); onClose(); }} style={{ flex:1, padding:'8px', background:'var(--red)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>Delete</button>
             </div>
           </div>
       }
@@ -582,16 +595,19 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         </div>
         <button onClick={onClose} style={{ background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, width:30, height:30, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'var(--text-2)', flexShrink:0 }}><X size={15}/></button>
       </div>
-      {/* Tabs + DatePicker */}
+      {/* Tabs + DatePicker (date picker only on Activity Log) */}
       <div style={{ display:'flex', alignItems:'center', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
-        {[{id:'log',label:'Activity Log',icon:<Clock size={12}/>},{id:'settings',label:'Settings',icon:<Edit2 size={12}/>}].map(tab => (
+        {[{id:'log',label:'Activity Log',icon:<Clock size={12}/>},{id:'profile',label:'Profile',icon:<Edit2 size={12}/>}].map(tab => (
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{ display:'flex', alignItems:'center', gap:5, padding:'10px 14px', fontSize:12, fontWeight:600, background:'none', border:'none', cursor:'pointer', color:activeTab===tab.id?'var(--accent)':'var(--text-3)', borderBottom:`2px solid ${activeTab===tab.id?'var(--accent)':'transparent'}`, transition:'all 0.15s', whiteSpace:'nowrap' }}>{tab.icon}{tab.label}</button>
         ))}
-        <div style={{ marginLeft:'auto', paddingRight:12 }}>
-          <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd} onChange={handleRangeChange} />
-        </div>
+        {activeTab === 'log' && (
+          <div style={{ marginLeft:'auto', paddingRight:12 }}>
+            <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd} onChange={handleRangeChange} />
+          </div>
+        )}
       </div>
-      {/* Summary strip */}
+      {/* Summary strip – only on Activity Log */}
+      {activeTab === 'log' && (
       <div style={{ padding:'6px 14px', background:'var(--surface)', borderBottom:'1px solid var(--glass-border)', display:'flex', alignItems:'center', gap:16, flexShrink:0, flexWrap:'wrap' }}>
         {(() => {
           const paidDisplay = totalPaidWithOT;
@@ -609,10 +625,11 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           <div style={{ fontSize:12, fontWeight:800, color:'var(--accent)' }}>₱{totalEarnings}</div>
         </div>
       </div>
+      )}
       {/* Content */}
       <div style={{ flex:1, overflowY:'auto', padding:'12px 14px', display:'flex', flexDirection:'column', gap:10, minHeight:0 }}>
-        {activeTab==='log'      && renderLog()}
-        {activeTab==='settings' && renderSettings()}
+        {activeTab==='log'     && renderLog()}
+        {activeTab==='profile' && renderProfile()}
       </div>
     </div>
   );
