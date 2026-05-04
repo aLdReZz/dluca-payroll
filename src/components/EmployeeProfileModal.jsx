@@ -157,27 +157,48 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     let sInStr='', sOutStr='', isOff=true, schedMins=0;
     if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
-    let loginMins=0, paidMins=0, status=isOff?'OFF':'ABSENT';
+    let loginMins=0, paidMins=0, otCalcMins=0, status=isOff?'OFF':'ABSENT';
     if (record) {
       if (record.inTime && record.outTime) {
-        loginMins = calcMins(record.inTime, record.outTime);
-        // Effective paid: strip early clock-in, cap at schedule for reg pay
-        const effectivePaid = getEffectivePaidMins(record, daySched);
-        // Regular pay = up to scheduled duration; OT = anything beyond schedule end
-        paidMins = schedMins > 0 ? Math.min(effectivePaid, schedMins) : effectivePaid;
+        loginMins = calcMins(record.inTime, record.outTime); // raw clock-in → clock-out
+
+        if (!isOff && sInStr) {
+          const schedStart = parseTime(sInStr);
+          const clockIn    = parseTime(record.inTime);
+          const clockOut   = parseTime(record.outTime);
+
+          if (schedStart && clockIn && clockOut) {
+            // Strip early clock-in: only count from scheduled start
+            const earlyMins = Math.max(differenceInMinutes(schedStart, clockIn), 0);
+            let workMins = Math.max(loginMins - earlyMins, 0);
+
+            // Deduct 1h lunch if effective work time >= 5h
+            if (workMins >= 300) workMins -= 60;
+
+            // Scheduled paid = schedule duration minus lunch (if schedule >= 5h)
+            const schedPaid = schedMins >= 300 ? schedMins - 60 : schedMins;
+
+            paidMins    = Math.min(workMins, schedPaid);   // regular pay capped at schedule
+            otCalcMins  = Math.max(workMins - schedPaid, 0); // excess beyond schedule = OT
+          } else {
+            paidMins = record.paidMinutes || 0;
+          }
+        } else {
+          paidMins = record.paidMinutes || 0;
+        }
       }
-      status='PRESENT';
+      status = 'PRESENT';
     }
-    // OT = effective paid beyond scheduled duration (pending approval)
+    // OT key synced with Payroll approvals
     const otKey    = `${employee.name}_${dateStr}`;
-    const effectiveTotal = record && record.inTime && record.outTime ? getEffectivePaidMins(record, daySched) : 0;
-    const otMins   = schedMins > 0 ? Math.max(effectiveTotal - schedMins, 0) : 0;
+    const otMins   = otCalcMins;
     const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
     return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, sInStr, sOutStr,
       scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
       timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—',
       loginMins, paidMins, otMins, otKey, otStatus, record };
   }), [days, employee, staffRecords, getWeekSchedule, otApprovals]);
+
 
   const totals = useMemo(() => {
     let scheduled=0, login=0, paid=0, absences=0;
