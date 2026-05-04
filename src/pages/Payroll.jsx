@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth } from 'date-fns';
+import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
 import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Users, TrendingUp, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso } from '../lib/utils';
+import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, getEffectivePaidMins } from '../lib/attendanceUtils';
+import { openPayslip, openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
 
 
 function minsToHr(m) {
@@ -12,19 +14,13 @@ function minsToHr(m) {
   return min === 0 ? `${h}h` : `${h}h ${min}m`;
 }
 
-function parseT(t) {
-  if (!t) return null;
-  try { const d = parse(t, 'h:mm a', new Date()); return isNaN(d.getTime()) ? null : d; } catch { return null; }
-}
-
-function calcLate(record, schedule, dayName) {
+function calcLate(record, daySched) {
   if (!record?.inTime) return 0;
-  const sched = schedule?.[dayName];
-  if (!sched || sched.isOff || !sched.in) return 0;
-  const si = parseT(sched.in), ai = parseT(record.inTime);
+  if (!daySched || daySched.isOff || !daySched.in) return 0;
+  const si = parseT2(daySched.in), ai = parseT2(record.inTime);
   if (!si || !ai) return 0;
   const diff = differenceInMinutes(ai, si);
-  return diff > 5 ? diff : 0;
+  return diff >= LATE_THRESHOLD_MINUTES ? diff : 0;
 }
 
 function getDailySC(transactions, dateStr) {
@@ -46,7 +42,7 @@ function StatusBadge({ status }) {
 }
 
 export default function Payroll() {
-  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate } = useApp();
+  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule } = useApp();
   // Default to current semi-monthly period
   const _now = new Date();
   const _d = _now.getDate();
@@ -85,62 +81,67 @@ export default function Payroll() {
     return map;
   }, [periodDays, transactions]);
 
+  // O(1) lookup maps
+  const recordMap = useMemo(() => { const m = new Map(); for (const r of staffRecords) m.set(`${r.staff}_${r.inDate}`, r); return m; }, [staffRecords]);
+  const recordsByDate = useMemo(() => { const m = new Map(); for (const r of staffRecords) { if (!m.has(r.inDate)) m.set(r.inDate, []); m.get(r.inDate).push(r); } return m; }, [staffRecords]);
+
   const empPayroll = useMemo(() => employees.map(emp => {
     let regMinsTotal = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0;
     const days = [];
-
     for (const day of periodDays) {
       const ds = format(day, 'yyyy-MM-dd');
       const dn = format(day, 'EEE');
-      const sched = emp.schedule?.[dn];
-      const isOff = !sched || sched.isOff || !sched.in;
-      const rec = staffRecords.find(r => r.staff === emp.name && r.inDate === ds);
-      const paid = rec?.paidMinutes || 0;
-      const reg = Math.min(paid, 480);
-      const ot = Math.max(paid - 480, 0);
+      const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+      const daySched = getWeekSchedule(emp, weekStartStr)?.[dn];
+      const isOff = !daySched || daySched.isOff || !daySched.in;
+      const rec = recordMap.get(`${emp.name}_${ds}`);
+      const effectivePaid = getEffectivePaidMins(rec, daySched);
+      let schedMins = 0;
+      if (!isOff && daySched?.in && daySched?.out) {
+        const si = parseT2(daySched.in), so = parseT2(daySched.out);
+        if (si && so) { let d = differenceInMinutes(so, si); if (d < 0) d += 1440; if (d >= 300) d -= 60; schedMins = d; }
+      }
+      const reg = Math.min(effectivePaid, schedMins > 0 ? schedMins : effectivePaid);
+      const ot  = Math.max(effectivePaid - (schedMins > 0 ? schedMins : effectivePaid), 0);
       const otKey = `${emp.name}_${ds}`;
       const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
-      const late = calcLate(rec, emp.schedule, dn);
+      const late = calcLate(rec, daySched);
       const lateKey = `${emp.name}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
-
-      // SC
       const pool = scByDay[ds] || 0;
       let sc = 0;
-      if (pool > 0 && rec && paid > 0 && !rec.missingClockOut) {
-        const dayRecs = staffRecords.filter(r => r.inDate === ds && (r.paidMinutes || 0) > 0 && !r.missingClockOut);
-        const totalMins = dayRecs.reduce((s, r) => s + (r.paidMinutes || 0), 0);
-        if (totalMins > 0) sc = (paid / totalMins) * pool;
+      if (pool > 0 && rec && effectivePaid > 0 && !rec.missingClockOut) {
+        const dayRecs = (recordsByDate.get(ds) || []).filter(r => (r.paidMinutes || 0) > 0 && !r.missingClockOut);
+        const totalMins = dayRecs.reduce((s, r) => s + getEffectivePaidMins(r, (() => { const ws = format(startOfWeek(day,{weekStartsOn:1}),'yyyy-MM-dd'); return getWeekSchedule(employees.find(e=>e.name===r.staff)||{},ws)?.[dn]; })()), 0);
+        if (totalMins > 0) sc = (effectivePaid / totalMins) * pool;
       }
-
-      regMinsTotal += reg;
-      otMinsTotal += ot;
+      regMinsTotal += reg; otMinsTotal += ot;
       if (otStatus === 'approved') approvedOTMins += ot;
       if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
       scTotal += sc;
-
       const status = !rec ? (isOff ? 'OFF' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
-      days.push({ ds, dn, date: format(day, 'MMM d'), status, isOff, rec, paid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc });
+      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc });
     }
-
     const r = emp.rate || 0;
     const regPay = (regMinsTotal / 60) * r;
-    const otPay = (approvedOTMins / 60) * r * 1.25;
+    const otPay  = (approvedOTMins / 60) * r * 1.25;
     const lateDed = (appliedLateMins / 60) * r;
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, netSalary: regPay + otPay - lateDed };
-  }), [employees, staffRecords, periodDays, otApprovals, lateForgivenKeys, scByDay]);
+    const periodAdj = (emp.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
+    const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s,a) => s+a.amount, 0);
+    const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
+    const adjNet    = adjIncome - adjDed;
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj, netSalary: regPay + otPay - lateDed + adjNet };
+  }), [employees, staffRecords, recordMap, recordsByDate, periodDays, otApprovals, lateForgivenKeys, scByDay, customStart, customEnd]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
-    regPay: acc.regPay + ep.regPay,
-    otPay: acc.otPay + ep.otPay,
-    lateDed: acc.lateDed + ep.lateDed,
-    netSalary: acc.netSalary + ep.netSalary,
-    scTotal: acc.scTotal + ep.scTotal,
-    pendingOT: acc.pendingOT + ep.pendingOTMins,
-  }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, pendingOT: 0 }), [empPayroll]);
+    regPay: acc.regPay + ep.regPay, otPay: acc.otPay + ep.otPay,
+    lateDed: acc.lateDed + ep.lateDed, netSalary: acc.netSalary + ep.netSalary,
+    scTotal: acc.scTotal + ep.scTotal, adjIncome: acc.adjIncome + ep.adjIncome,
+    adjDed: acc.adjDed + ep.adjDed, pendingOT: acc.pendingOT + ep.pendingOTMins,
+  }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0 }), [empPayroll]);
 
 
 
@@ -151,13 +152,16 @@ export default function Payroll() {
           <div className="page-title">Payroll</div>
           <div className="page-subtitle">{periodLabel}</div>
         </div>
-        <DateRangePicker
-          value="custom"
-          customOnly={true}
-          customStart={customStart}
-          customEnd={customEnd}
-          onChange={(key, cs, ce) => { if (cs) setCustomStart(cs); if (ce) setCustomEnd(ce); }}
-        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => openAllPayslips(empPayroll, periodLabel)} title="Print all payslips">
+            🖨️ <span className="desktop-only">Print All</span>
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => downloadPayrollCSV(empPayroll, periodLabel)} title="Download CSV">
+            📊 <span className="desktop-only">Export CSV</span>
+          </button>
+          <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
+            onChange={(key, cs, ce) => { if (cs) setCustomStart(cs); if (ce) setCustomEnd(ce); }} />
+        </div>
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -293,13 +297,20 @@ export default function Payroll() {
                   ))}
 
                   {/* Employee totals */}
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 10, borderTop: '1px solid var(--glass-border)', marginTop: 4 }}>
-                    {[['Reg Pay', peso(ep.regPay), 'var(--text-1)'], ['OT Pay', peso(ep.otPay), 'var(--green)'], ['Late Ded', `−${peso(ep.lateDed)}`, 'var(--red)'], ['SC Share', peso(ep.scTotal), 'var(--green)'], ['Net Salary', peso(ep.netSalary), 'var(--accent)']].map(([l, v, c]) => (
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 10, borderTop: '1px solid var(--glass-border)', marginTop: 4, alignItems: 'center' }}>
+                    {[['Reg Pay', peso(ep.regPay), 'var(--text-1)'], ['OT Pay', peso(ep.otPay), 'var(--green)'], ['Late Ded', `−${peso(ep.lateDed)}`, 'var(--red)'],
+                      ...(ep.adjIncome > 0 ? [['+Income', peso(ep.adjIncome), 'var(--green)']] : []),
+                      ...(ep.adjDed > 0 ? [['−Deduct', `−${peso(ep.adjDed)}`, 'var(--red)']] : []),
+                      ['SC Share', peso(ep.scTotal), 'var(--green)'], ['Net Salary', peso(ep.netSalary), 'var(--accent)']].map(([l, v, c]) => (
                       <div key={l} style={{ textAlign: 'center' }}>
                         <div style={{ fontSize: 9, color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{l}</div>
                         <div style={{ fontSize: 14, fontWeight: 800, color: c }}>{v}</div>
                       </div>
                     ))}
+                    <button onClick={e => { e.stopPropagation(); openPayslip(ep, periodLabel); }}
+                      style={{ marginLeft: 'auto', padding: '7px 16px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                      🧾 Payslip
+                    </button>
                   </div>
                 </div>
               )}

@@ -96,19 +96,26 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
 }
 
 
+// Module-level constant — never re-instantiated on render
+const TIME_SLOTS = (() => {
+  const slots = [];
+  for (let h = 9; h <= 22; h++) {
+    const period = h < 12 ? 'AM' : 'PM';
+    const display = h <= 12 ? h : h - 12;
+    slots.push(`${display}:00 ${period}`);
+  }
+  return slots;
+})();
+
 export default function Attendance() {
   const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule } = useApp();
 
-  // ── Time slot helpers ──
-  const TIME_SLOTS = (() => {
-    const slots = [];
-    for (let h = 9; h <= 22; h++) {
-      const period = h < 12 ? 'AM' : 'PM';
-      const display = h <= 12 ? h : h - 12;
-      slots.push(`${display}:00 ${period}`);
-    }
-    return slots;
-  })();
+  // O(1) lookup: "name_yyyy-MM-dd" → record
+  const recordMap = React.useMemo(() => {
+    const m = new Map();
+    for (const r of staffRecords) m.set(`${r.staff}_${r.inDate}`, r);
+    return m;
+  }, [staffRecords]);
 
   const addHours = (timeStr, hours) => {
     if (!timeStr) return '';
@@ -395,7 +402,7 @@ export default function Attendance() {
                   const dayName = format(selectedDay, 'EEE');
                   const weekSched = getWeekSchedule(emp, format(weekStart, 'yyyy-MM-dd'));
                   const daySched = weekSched?.[dayName] || null;
-                  const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
+                  const record = recordMap.get(`${emp.name}_${dateStr}`);
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const color = getStatusTextColor(record, daySched);
                   return (
@@ -461,7 +468,7 @@ export default function Attendance() {
                   const dateStr = format(day, 'yyyy-MM-dd');
                   const dayName = format(day, 'EEE');
                   const daySched = selectedEmp.schedule?.[dayName] || null;
-                  const record = staffRecords.find(r => r.staff === selectedEmp.name && r.inDate === dateStr);
+                  const record = recordMap.get(`${selectedEmp.name}_${dateStr}`);
                   if (record) mPaid += (record.paidMinutes || 0);
 
                   let sInStr = '10:00 AM';
@@ -508,7 +515,7 @@ export default function Attendance() {
                     const dayName = format(day, 'EEE');
                     const weekSched = getWeekSchedule(selectedEmp, format(weekStart, 'yyyy-MM-dd'));
                     const daySched = weekSched?.[dayName] || null;
-                    const record = staffRecords.find(r => r.staff === selectedEmp.name && r.inDate === dateStr);
+                    const record = recordMap.get(`${selectedEmp.name}_${dateStr}`);
                     const isOff = daySched?.isOff || !daySched?.in;
                     const color = getStatusTextColor(record, daySched);
                     const borderColor = isOff ? 'var(--border)' : record ? color : 'rgba(255,255,255,0.08)';
@@ -602,7 +609,7 @@ export default function Attendance() {
                         const dayName = format(day, 'EEE');
                         const weekSched = getWeekSchedule(emp, format(weekStart, 'yyyy-MM-dd'));
                         const daySched = weekSched ? weekSched[dayName] : null;
-                        const record = staffRecords.find(r => r.staff === emp.name && r.inDate === dateStr);
+                        const record = recordMap.get(`${emp.name}_${dateStr}`);
                         if (record) weeklyPaidMins += (record.paidMinutes || 0);
 
                         let sInStr = '10:00 AM';

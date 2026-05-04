@@ -5,6 +5,25 @@ import { useAuth } from './AuthContext';
 
 const AppContext = createContext(null);
 
+// ─── Module-level constants (created once, never re-instantiated) ─────────────
+const defaultSchedule = {
+  Mon: { isOff: true, in: '', out: '' }, Tue: { isOff: true, in: '', out: '' },
+  Wed: { isOff: true, in: '', out: '' }, Thu: { isOff: true, in: '', out: '' },
+  Fri: { isOff: true, in: '', out: '' }, Sat: { isOff: true, in: '', out: '' },
+  Sun: { isOff: true, in: '', out: '' },
+};
+const makeRateHistory = (rate) => [{ rate, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
+const DEFAULT_EMPLOYEES = [
+  { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12) },
+  { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
+  { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00) },
+  { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
+  { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
+  { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00) },
+  { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
+  { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
+];
+
 export function AppProvider({ children }) {
   const [transactions, setTransactions]         = useState([]);
   const [lineItems, setLineItems]               = useState([]);
@@ -15,33 +34,6 @@ export function AppProvider({ children }) {
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
   const [loading, setLoading]                   = useState(true);
 
-  const defaultSchedule = {
-    Mon: { isOff: true, in: '', out: '' },
-    Tue: { isOff: true, in: '', out: '' },
-    Wed: { isOff: true, in: '', out: '' },
-    Thu: { isOff: true, in: '', out: '' },
-    Fri: { isOff: true, in: '', out: '' },
-    Sat: { isOff: true, in: '', out: '' },
-    Sun: { isOff: true, in: '', out: '' },
-  };
-
-  const makeRateHistory = (rate) => [{
-    rate,
-    effectiveDate: '2026-01-01',
-    note: 'Starting rate',
-    createdAt: new Date().toISOString(),
-  }];
-
-  const DEFAULT_EMPLOYEES = [
-    { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12) },
-    { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-    { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00) },
-    { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-    { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-    { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00) },
-    { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-    { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-  ];
 
   const [employees, setEmployees] = useState(DEFAULT_EMPLOYEES);
 

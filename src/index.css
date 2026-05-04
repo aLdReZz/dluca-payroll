@@ -655,7 +655,7 @@ tbody tr:hover { background: var(--surface); }
   .mobile-tx-item-name { color: var(--text-1); }
   .desktop-only { display: none !important; }
 }
-@media (min-width: 769px) { .mobile-only { display: none !important; } }
+@media (min-width: 901px) { .mobile-only { display: none !important; } }
 
 @media (max-width: 400px) {
   html { font-size: 13px; }

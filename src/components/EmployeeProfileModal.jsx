@@ -107,7 +107,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, saveWeekSchedule, getWeekSchedule } = useApp();
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -122,22 +122,27 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [editInTime, setEditInTime]     = useState('');
   const [editOutTime, setEditOutTime]   = useState('');
 
-  // Date range
-  const [rangeKey, setRangeKey]       = useState('this_week');
-  const [customStart, setCustomStart] = useState(null);
-  const [customEnd, setCustomEnd]     = useState(null);
+  // Date range — default to current semi-monthly period, calendar only
+  const _now2 = new Date();
+  const _d2 = _now2.getDate(), _y2 = _now2.getFullYear(), _m2 = _now2.getMonth();
+  const [customStart, setCustomStart] = useState(
+    _d2 <= 15 ? `${_y2}-${String(_m2+1).padStart(2,'0')}-01` : `${_y2}-${String(_m2+1).padStart(2,'0')}-16`
+  );
+  const [customEnd, setCustomEnd] = useState(
+    _d2 <= 15
+      ? `${_y2}-${String(_m2+1).padStart(2,'0')}-15`
+      : `${_y2}-${String(_m2+1).padStart(2,'0')}-${new Date(_y2,_m2+1,0).getDate()}`
+  );
+  function handleRangeChange(k, cs, ce) { setCustomStart(cs||customStart); setCustomEnd(ce||customEnd); setEditingCell(null); }
 
   // Rate form state
   const [showRateForm, setShowRateForm] = useState(false);
   const [newRate, setNewRate]           = useState('');
   const [rateEffDate, setRateEffDate]   = useState('');
   const [rateNote, setRateNote]         = useState('');
-  function handleRangeChange(k, cs, ce) { setRangeKey(k); setCustomStart(cs||null); setCustomEnd(ce||null); setEditingCell(null); }
 
-  const { start: rangeStart, end: rangeEnd } = useMemo(
-    () => getDateRange(rangeKey, customStart, customEnd),
-    [rangeKey, customStart, customEnd]
-  );
+  const rangeStart = useMemo(() => { try { return new Date(customStart + 'T00:00:00'); } catch { return new Date(); } }, [customStart]);
+  const rangeEnd   = useMemo(() => { try { return new Date(customEnd   + 'T00:00:00'); } catch { return new Date(); } }, [customEnd]);
   const days = useMemo(() => eachDayOfInterval({ start: rangeStart, end: rangeEnd }), [rangeStart, rangeEnd]);
 
   const logs = useMemo(() => days.map(day => {
@@ -145,7 +150,6 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const dayName    = format(day, 'EEE');
     const weekStartDate = startOfWeek(day, { weekStartsOn: 1 });
     const weekStartStr  = format(weekStartDate, 'yyyy-MM-dd');
-    // Use the same week-specific schedule lookup as the Attendance page
     const weekSched  = getWeekSchedule(employee, weekStartStr);
     const daySched   = weekSched?.[dayName];
     const record     = staffRecords.find(r => r.staff === employee.name && r.inDate === dateStr);
@@ -157,8 +161,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       if (record.inTime && record.outTime) { loginMins=calcMins(record.inTime, record.outTime); paidMins=record.paidMinutes||0; }
       status='PRESENT';
     }
-    return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, sInStr, sOutStr, scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins, timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—', loginMins, paidMins, record };
-  }), [days, employee, staffRecords, getWeekSchedule]);
+    // OT = effective paid beyond scheduled
+    const otKey    = `${employee.name}_${dateStr}`;
+    const otMins   = schedMins > 0 ? Math.max(paidMins - schedMins, 0) : 0;
+    const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
+    return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, sInStr, sOutStr,
+      scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
+      timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—',
+      loginMins, paidMins, otMins, otKey, otStatus, record };
+  }), [days, employee, staffRecords, getWeekSchedule, otApprovals]);
 
   const totals = useMemo(() => {
     let scheduled=0, login=0, paid=0, absences=0;
@@ -323,10 +334,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           </div>
         ) : (
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 640 }}>
+            <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 720 }}>
               <thead>
                 <tr style={{ background:'var(--surface-2)' }}>
-                  {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','Rate'].map((h,i) => (
+                  {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','OT','Rate'].map((h,i) => (
                     <th key={h} style={{ padding:'8px 12px', fontSize:9, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', textAlign:i<=2?'left':'center', whiteSpace:'nowrap' }}>{h}</th>
                   ))}
                 </tr>
@@ -361,6 +372,33 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                           ? (editInTime&&editOutTime ? minsToHours(calcMins(editInTime,editOutTime)) : '—')
                           : (log.paidMins>0 ? minsToHours(log.paidMins) : '—')}
                       </td>
+
+                      {/* OT column */}
+                      <td style={{ padding:'6px 12px', textAlign:'center', minWidth:130 }}>
+                        {log.otMins > 0 ? (
+                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4 }}>
+                            <span style={{ fontSize:10, fontWeight:700,
+                              color: log.otStatus==='approved'?'var(--green)':log.otStatus==='rejected'?'var(--red)':'var(--yellow)' }}>
+                              +{minsToHours(log.otMins)} · {log.otStatus||'pending'}
+                            </span>
+                            <div style={{ display:'flex', gap:4 }}>
+                              {log.otStatus !== 'approved' && (
+                                <button onClick={() => approveOT(log.otKey)}
+                                  style={{ padding:'3px 8px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:6, color:'var(--green)', fontSize:10, fontWeight:700, cursor:'pointer' }}>
+                                  ✓ Approve
+                                </button>
+                              )}
+                              {log.otStatus !== 'rejected' && (
+                                <button onClick={() => rejectOT(log.otKey)}
+                                  style={{ padding:'3px 8px', background:'rgba(248,113,113,0.1)', border:'1px solid rgba(248,113,113,0.3)', borderRadius:6, color:'var(--red)', fontSize:10, fontWeight:700, cursor:'pointer' }}>
+                                  ✗ Reject
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : <span style={{ color:'var(--text-3)' }}>—</span>}
+                      </td>
+
                       <td style={{ padding:'10px 12px', fontSize:11, color:'var(--text-2)', textAlign:'center' }}>₱{(employee.rate||0).toFixed(2)}</td>
                     </tr>
                   );
@@ -498,7 +536,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{ display:'flex', alignItems:'center', gap:5, padding:'10px 14px', fontSize:12, fontWeight:600, background:'none', border:'none', cursor:'pointer', color:activeTab===tab.id?'var(--accent)':'var(--text-3)', borderBottom:`2px solid ${activeTab===tab.id?'var(--accent)':'transparent'}`, transition:'all 0.15s', whiteSpace:'nowrap' }}>{tab.icon}{tab.label}</button>
         ))}
         <div style={{ marginLeft:'auto', paddingRight:12 }}>
-          <DateRangePicker value={rangeKey} customStart={customStart} customEnd={customEnd} onChange={handleRangeChange} />
+          <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd} onChange={handleRangeChange} />
         </div>
       </div>
       {/* Summary strip */}
