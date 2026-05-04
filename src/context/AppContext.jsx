@@ -247,6 +247,7 @@ export function AppProvider({ children }) {
 
   function approveOT(key)    { setOtApprovals(prev => ({ ...prev, [key]: 'approved' })); }
   function rejectOT(key)     { setOtApprovals(prev => ({ ...prev, [key]: 'rejected' })); }
+  function unsetOT(key)      { setOtApprovals(prev => { const n={...prev}; delete n[key]; return n; }); }
   function forgiveLate(key)  { setLateForgivenKeys(prev => [...new Set([...prev, key])]); }
   function unforgiveLate(key){ setLateForgivenKeys(prev => prev.filter(k => k !== key)); }
 
@@ -258,7 +259,7 @@ export function AppProvider({ children }) {
       upsertEmployee, deleteEmployee, updateEmployeeSchedule, updateEmployeeRate,
       saveWeekSchedule, getWeekSchedule,
       addExpense, deleteExpense, addIncomeEntry,
-      approveOT, rejectOT, forgiveLate, unforgiveLate,
+      approveOT, rejectOT, unsetOT, forgiveLate, unforgiveLate,
     }}>
       {children}
     </AppContext.Provider>

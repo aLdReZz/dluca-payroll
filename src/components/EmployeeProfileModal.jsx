@@ -108,7 +108,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT } = useApp();
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -443,6 +443,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                                   <button onClick={() => { rejectOT(log.otKey); setExpandedOT(null); }}
                                     style={{ padding:'2px 7px', background:'rgba(248,113,113,0.1)', border:'1px solid rgba(248,113,113,0.3)', borderRadius:6, color:'var(--red)', fontSize:9, fontWeight:700, cursor:'pointer' }}>
                                     ✗ Reject
+                                  </button>
+                                )}
+                                {log.otStatus === 'rejected' && (
+                                  <button onClick={() => { unsetOT(log.otKey); setExpandedOT(null); }}
+                                    style={{ padding:'2px 7px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:6, color:'#60a5fa', fontSize:9, fontWeight:700, cursor:'pointer' }}>
+                                    ↺ Reset
                                   </button>
                                 )}
                               </div>
