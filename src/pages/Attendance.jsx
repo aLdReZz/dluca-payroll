@@ -631,6 +631,14 @@ export default function Attendance() {
                           }
                         }
 
+                        // ── Status helpers ──
+                        const isAbsent = !record && !isOff && !!(daySched?.in);
+                        const isLate = !!record && !record.missingClockOut && !isOff && (() => {
+                          const ai = parseTime(record.inTime);
+                          const si = parseTime(sInStr);
+                          return ai && si && differenceInMinutes(ai, si) > 5;
+                        })();
+
                         return (
                           <td key={day.toString()} style={{ padding: '4px 3px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top' }}>
                             <div 
@@ -639,6 +647,16 @@ export default function Attendance() {
                                 transition: 'all 0.15s',
                                 borderRadius: 'var(--radius-sm)',
                                 overflow: 'hidden',
+                                background: isAbsent
+                                  ? 'rgba(248,113,113,0.07)'
+                                  : isLate
+                                  ? 'rgba(251,191,36,0.06)'
+                                  : 'transparent',
+                                border: isAbsent
+                                  ? '1px solid rgba(248,113,113,0.18)'
+                                  : isLate
+                                  ? '1px solid rgba(251,191,36,0.18)'
+                                  : '1px solid transparent',
                               }}
                               className="attendance-cell"
                             >
@@ -662,6 +680,10 @@ export default function Attendance() {
                                 {!record ? (
                                   daySched && daySched.isOff ? (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
+                                  ) : isAbsent ? (
+                                    <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--red)',
+                                      background: 'rgba(248,113,113,0.15)', padding: '2px 8px',
+                                      borderRadius: 10, letterSpacing: '0.05em' }}>ABSENT</span>
                                   ) : (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)' }}>No Data</span>
                                   )
@@ -673,15 +695,20 @@ export default function Attendance() {
                                     <div style={{ fontSize: 10, color: 'var(--red)', opacity: 0.8 }}>{record.inTime}</div>
                                   </>
                                 ) : (
-                                  <div style={{
-                                    fontSize: 10,
-                                    fontWeight: 700,
-                                    color: getStatusTextColor(record, daySched),
-                                    textAlign: 'center',
-                                    whiteSpace: 'nowrap',
-                                  }}>
-                                    {record.inTime} – <span style={{ fontWeight: 500 }}>{record.outTime}</span>
-                                  </div>
+                                  <>
+                                    <div style={{
+                                      fontSize: 10, fontWeight: 700,
+                                      color: isLate ? '#f59e0b' : 'var(--green)',
+                                      textAlign: 'center', whiteSpace: 'nowrap',
+                                    }}>
+                                      {record.inTime} – <span style={{ fontWeight: 500 }}>{record.outTime}</span>
+                                    </div>
+                                    {isLate && (
+                                      <span style={{ fontSize: 8, fontWeight: 800, color: '#f59e0b',
+                                        background: 'rgba(245,158,11,0.15)', padding: '1px 7px',
+                                        borderRadius: 8, letterSpacing: '0.06em', marginTop: 1 }}>LATE</span>
+                                    )}
+                                  </>
                                 )}
                               </div>
 
