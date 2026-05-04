@@ -138,6 +138,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [profSaved, setProfSaved]       = useState(false);
   const [hireDateOpen, setHireDateOpen] = useState(false);
   const [statusOpen, setStatusOpen]     = useState(false);
+  const [hoveredStatus, setHoveredStatus] = useState(null);
   const hireDateRef = useRef(null);
   const statusRef   = useRef(null);
   const inputStyle  = { width:'100%', padding:'6px 9px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-1)', fontSize:12, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
@@ -532,12 +533,30 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
             </button>
             {statusOpen && (
               <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, right:0, zIndex:300, background:'#111116', border:'1px solid var(--accent)', borderRadius:7, overflow:'hidden', boxShadow:'0 8px 24px rgba(0,0,0,0.7)' }}>
-                {['full-time','part-time','probationary','contractual'].map(opt => (
-                  <div key={opt} onClick={() => { setProfStatus(opt); setStatusOpen(false); }}
-                    style={{ padding:'7px 10px', fontSize:12, fontWeight: profStatus===opt?700:400, color: profStatus===opt?'var(--accent)':'var(--text-1)', background: profStatus===opt?'rgba(99,102,241,0.1)':'transparent', cursor:'pointer' }}>
-                    {{'full-time':'Full-Time','part-time':'Part-Time','probationary':'Probationary','contractual':'Contractual'}[opt]}
-                  </div>
-                ))}
+                {['full-time','part-time','probationary','contractual'].map(opt => {
+                  const isSelected = profStatus === opt;
+                  const isHovered  = hoveredStatus === opt;
+                  return (
+                    <div key={opt}
+                      onClick={() => { setProfStatus(opt); setStatusOpen(false); }}
+                      onMouseEnter={() => setHoveredStatus(opt)}
+                      onMouseLeave={() => setHoveredStatus(null)}
+                      style={{
+                        padding:'8px 12px', fontSize:12,
+                        fontWeight: isSelected ? 700 : 400,
+                        color: isSelected ? 'var(--accent)' : isHovered ? 'var(--text-1)' : 'var(--text-2)',
+                        background: isSelected ? 'rgba(91,156,255,0.12)' : isHovered ? 'rgba(255,255,255,0.06)' : 'transparent',
+                        cursor:'pointer', transition:'background 0.12s, color 0.12s',
+                        display:'flex', alignItems:'center', gap:8
+                      }}>
+                      <span style={{ width:6, height:6, borderRadius:'50%', flexShrink:0,
+                        background: isSelected ? 'var(--accent)' : 'transparent',
+                        border: isSelected ? 'none' : '1px solid var(--glass-border)',
+                        transition:'background 0.12s, border 0.12s' }} />
+                      {{'full-time':'Full-Time','part-time':'Part-Time','probationary':'Probationary','contractual':'Contractual'}[opt]}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -551,7 +570,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               </span>
             </button>
             {hireDateOpen && (
-              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)' }}>
+              <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260 }}>
                 <MiniCalendar
                   rangeStart={profHireDate ? new Date(profHireDate+'T00:00:00') : null}
                   rangeEnd={profHireDate ? new Date(profHireDate+'T00:00:00') : null}

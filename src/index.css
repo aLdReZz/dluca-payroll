@@ -409,12 +409,13 @@ input[type="time"]::-webkit-calendar-picker-indicator:hover {
   cursor: pointer; transition: all var(--transition);
 }
 .mini-cal-nav:hover { background: var(--surface-2); color: var(--text-1); }
-.mini-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.mini-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; min-width: 224px; }
 .mini-cal-dow { font-size: 10px; font-weight: 600; color: var(--text-3); padding: 4px 0; text-transform: uppercase; }
 .mini-cal-day {
-  font-size: 12px; padding: 6px 0; border-radius: var(--radius-sm);
+  font-size: 12px; padding: 7px 4px; border-radius: var(--radius-sm);
   background: none; border: none; color: var(--text-1);
   cursor: pointer; transition: all 0.12s ease; font-weight: 500;
+  min-width: 30px;
 }
 .mini-cal-day:hover { background: var(--surface-2); }
 .mini-cal-day.outside { color: var(--text-3); }
