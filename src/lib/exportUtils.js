@@ -15,7 +15,7 @@ function minsToHr(m) { return hr(m); }
 function formatPHP(n) { return '₱' + fmt(n); }
 
 // ─── Shared CSS ──────────────────────────────────────────────────────────────
-const PAYSLIP_CSS = `
+export const PAYSLIP_CSS = `
 * { box-sizing: border-box; margin: 0; padding: 0;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important; }
@@ -78,7 +78,7 @@ body { font-family: Arial, Helvetica, sans-serif; background: #fff; color: #222;
 `;
 
 // ─── Payslip body (no attendance log) ────────────────────────────────────────
-function buildPayslipBody(ep, periodLabel) {
+export function buildPayslipBody(ep, periodLabel) {
   const { emp, days, regMinsTotal, approvedOTMins, appliedLateMins, lateMinsTotal,
           scTotal, regPay, otPay, lateDed, periodAdj } = ep;
 

@@ -5,7 +5,8 @@ import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso } from '../lib/utils';
 import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, getEffectivePaidMins } from '../lib/attendanceUtils';
-import { openPayslip, openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
+import { openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
+import PayslipModal from '../components/PayslipModal';
 
 
 function minsToHr(m) {
@@ -58,6 +59,7 @@ export default function Payroll() {
   const customStart = sharedDateStart || _defaultFrom;
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
+  const [payslipModal, setPayslipModal] = useState(null);
 
   const periodDays = useMemo(() => {
     if (!customStart || !customEnd) return [];
@@ -185,8 +187,8 @@ export default function Payroll() {
         {/* Payroll Table */}
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           {/* Desktop header */}
-          <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '2fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)' }}>
-            {['Employee', 'Rate', 'Reg Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
+          <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '2fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)' }}>
+            {['Employee', 'Reg Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
               <div key={h} style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{h}</div>
             ))}
           </div>
@@ -197,7 +199,7 @@ export default function Payroll() {
               <div
                 onClick={() => setExpandedEmp(expandedEmp === ep.emp.id ? null : ep.emp.id)}
                 className="desktop-only"
-                style={{ cursor: 'pointer', padding: '12px 16px', display: 'grid', gridTemplateColumns: '2fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', alignItems: 'center', transition: 'background 0.15s' }}
+                style={{ cursor: 'pointer', padding: '12px 16px', display: 'grid', gridTemplateColumns: '2fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', alignItems: 'center', transition: 'background 0.15s' }}
                 onMouseEnter={e => e.currentTarget.style.background = 'var(--surface)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
               >
@@ -209,13 +211,10 @@ export default function Payroll() {
                     <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{ep.emp.role} · ₱{ep.emp.rate}/hr</div>
                   </div>
                 </div>
-                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>₱{ep.emp.rate}/hr</span>
                 <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{minsToHr(ep.regMinsTotal)}</span>
                 <span style={{ fontSize: 12 }}>
-                  {ep.otMinsTotal > 0
-                    ? <span style={{ color: ep.approvedOTMins > 0 ? 'var(--green)' : ep.pendingOTMins > 0 ? 'var(--yellow)' : 'var(--red)' }}>
-                        {minsToHr(ep.otMinsTotal)} {ep.pendingOTMins > 0 && '⏳'}
-                      </span>
+                  {ep.approvedOTMins > 0
+                    ? <span style={{ color: 'var(--green)' }}>{minsToHr(ep.approvedOTMins)}</span>
                     : <span style={{ color: 'var(--text-3)' }}>—</span>}
                 </span>
                 <span style={{ fontSize: 12, color: ep.lateMinsTotal > 0 ? 'var(--red)' : 'var(--text-3)' }}>{ep.lateMinsTotal > 0 ? `${ep.lateMinsTotal}m` : '—'}</span>
@@ -266,13 +265,9 @@ export default function Payroll() {
                       <span><StatusBadge status={d.status} /></span>
                       <span style={{ color: 'var(--text-2)' }}>{d.paid > 0 ? minsToHr(d.paid) : '—'}</span>
                       <span>
-                        {d.ot > 0 ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(251,191,36,0.08)', borderRadius: 4, color: 'var(--yellow)', fontWeight: 600, fontSize: 10, flexWrap: 'wrap' }}>
+                        {d.ot > 0 && d.otStatus === 'approved' ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(52,211,153,0.08)', borderRadius: 4, color: 'var(--green)', fontWeight: 600, fontSize: 10 }}>
                             <Clock size={10} />{minsToHr(d.ot)}
-                            {d.otStatus !== 'approved' && d.otStatus !== 'rejected' && (
-                              <><button onClick={() => approveOT(d.otKey)} style={{ padding: '1px 4px', background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)', borderRadius: 3, color: 'var(--green)', fontSize: 9, fontWeight: 700, cursor: 'pointer' }}><Check size={9} /></button>
-                              <button onClick={() => rejectOT(d.otKey)} style={{ padding: '1px 4px', background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)', borderRadius: 3, color: 'var(--red)', fontSize: 9, fontWeight: 700, cursor: 'pointer' }}><X size={9} /></button></>
-                            )}
                           </span>
                         ) : <span style={{ color: 'var(--text-3)' }}>—</span>}
                       </span>
@@ -301,7 +296,7 @@ export default function Payroll() {
                         <div style={{ fontSize: 14, fontWeight: 800, color: c }}>{v}</div>
                       </div>
                     ))}
-                    <button onClick={e => { e.stopPropagation(); openPayslip(ep, periodLabel); }}
+                    <button onClick={e => { e.stopPropagation(); setPayslipModal({ ep, periodLabel }); }}
                       style={{ marginLeft: 'auto', padding: '7px 16px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                       🧾 Payslip
                     </button>
@@ -334,6 +329,14 @@ export default function Payroll() {
           </div>
         )}
       </div>
+
+      {payslipModal && (
+        <PayslipModal
+          ep={payslipModal.ep}
+          periodLabel={payslipModal.periodLabel}
+          onClose={() => setPayslipModal(null)}
+        />
+      )}
     </div>
   );
 }
