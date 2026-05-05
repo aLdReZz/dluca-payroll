@@ -42,7 +42,7 @@ function StatusBadge({ status }) {
 }
 
 export default function Payroll() {
-  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule } = useApp();
+  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
   // Default to current semi-monthly period
   const _now = new Date();
   const _d = _now.getDate();
@@ -55,8 +55,8 @@ export default function Payroll() {
     ? format(new Date(_y, _m, 15), 'yyyy-MM-dd')
     : format(new Date(_y, _m, getDaysInMonth(new Date(_y, _m))), 'yyyy-MM-dd');
 
-  const [customStart, setCustomStart] = useState(_defaultFrom);
-  const [customEnd, setCustomEnd]     = useState(_defaultTo);
+  const customStart = sharedDateStart || _defaultFrom;
+  const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
 
   const periodDays = useMemo(() => {
@@ -160,7 +160,7 @@ export default function Payroll() {
             📊 <span className="desktop-only">Export CSV</span>
           </button>
           <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
-            onChange={(key, cs, ce) => { if (cs) setCustomStart(cs); if (ce) setCustomEnd(ce); }} />
+            onChange={(key, cs, ce) => { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); }} />
         </div>
       </div>
 
@@ -185,7 +185,7 @@ export default function Payroll() {
         {/* Payroll Table */}
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           {/* Desktop header */}
-          <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)' }}>
+          <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '2fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)' }}>
             {['Employee', 'Rate', 'Reg Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
               <div key={h} style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{h}</div>
             ))}
@@ -197,7 +197,7 @@ export default function Payroll() {
               <div
                 onClick={() => setExpandedEmp(expandedEmp === ep.emp.id ? null : ep.emp.id)}
                 className="desktop-only"
-                style={{ cursor: 'pointer', padding: '12px 16px', display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', alignItems: 'center', transition: 'background 0.15s' }}
+                style={{ cursor: 'pointer', padding: '12px 16px', display: 'grid', gridTemplateColumns: '2fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', alignItems: 'center', transition: 'background 0.15s' }}
                 onMouseEnter={e => e.currentTarget.style.background = 'var(--surface)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
               >
@@ -251,8 +251,8 @@ export default function Payroll() {
               {expandedEmp === ep.emp.id && (
                 <div style={{ background: 'var(--bg-2)', borderTop: '1px solid var(--glass-border)', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {/* Day column headers — align with desktop header grid */}
-                  <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', padding: '6px 10px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--glass-border)' }}>
-                    <span>Date</span><span>Status</span><span>Paid</span><span>OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
+                  <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '6px 10px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--glass-border)' }}>
+                    <span>Date</span><span>Day</span><span>Status</span><span>Paid</span><span>OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
                   </div>
                   {ep.days.map(d => {
                     const regPay = (d.reg / 60) * (ep.emp.rate || 0);
@@ -260,8 +260,9 @@ export default function Payroll() {
                     const lateDed = !d.forgiven ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
                     const total = regPay + otPay;
                     return (
-                    <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center' }}>
-                      <span style={{ fontWeight: 700, color: 'var(--text-1)' }}>{d.date} <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span></span>
+                    <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center' }}>
+                      <span style={{ fontWeight: 700, color: 'var(--text-1)' }}>{d.date}</span>
+                      <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span>
                       <span><StatusBadge status={d.status} /></span>
                       <span style={{ color: 'var(--text-2)' }}>{d.paid > 0 ? minsToHr(d.paid) : '—'}</span>
                       <span>
@@ -277,13 +278,7 @@ export default function Payroll() {
                       </span>
                       <span>
                         {d.late > 0 ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: d.forgiven ? 'rgba(255,255,255,0.03)' : 'rgba(248,113,113,0.06)', borderRadius: 4, color: d.forgiven ? 'var(--text-3)' : 'var(--red)', fontWeight: 600, fontSize: 10, flexWrap: 'wrap', textDecoration: d.forgiven ? 'line-through' : 'none' }}>
-                            {d.late}m
-                            {!d.forgiven
-                              ? <button onClick={() => forgiveLate(d.lateKey)} style={{ padding: '1px 4px', background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)', borderRadius: 3, color: 'var(--green)', fontSize: 9, fontWeight: 700, cursor: 'pointer' }}>Forgive</button>
-                              : <button onClick={() => unforgiveLate(d.lateKey)} style={{ padding: '1px 4px', background: 'var(--surface-3)', border: '1px solid var(--glass-border)', borderRadius: 3, color: 'var(--text-3)', fontSize: 9, cursor: 'pointer' }}>Undo</button>
-                            }
-                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(248,113,113,0.06)', borderRadius: 4, color: 'var(--red)', fontWeight: 600, fontSize: 10 }}>{d.late}m</span>
                         ) : <span style={{ color: 'var(--text-3)' }}>—</span>}
                       </span>
                       <span style={{ fontWeight: 600, color: 'var(--text-1)' }}>{d.paid > 0 ? peso(regPay) : '—'}</span>

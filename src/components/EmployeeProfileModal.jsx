@@ -91,7 +91,7 @@ function SchedDropdown({ value, onChange, placeholder = '—' }) {
 
 // ─── Status Badge ──────────────────────────────────────────────────────────────
 function StatusBadge({ status }) {
-  const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
+  const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], LATE:['rgba(245,158,11,0.15)','#f59e0b'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
   const [bg, color] = map[status] || map.OFF;
   return <span style={{ background:bg, color, padding:'3px 8px', borderRadius:6, fontSize:10, fontWeight:700 }}>{status||'—'}</span>;
 }
@@ -108,7 +108,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT } = useApp();
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -185,15 +185,11 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   // Date range — default to current semi-monthly period, calendar only
   const _now2 = new Date();
   const _d2 = _now2.getDate(), _y2 = _now2.getFullYear(), _m2 = _now2.getMonth();
-  const [customStart, setCustomStart] = useState(
-    _d2 <= 15 ? `${_y2}-${String(_m2+1).padStart(2,'0')}-01` : `${_y2}-${String(_m2+1).padStart(2,'0')}-16`
-  );
-  const [customEnd, setCustomEnd] = useState(
-    _d2 <= 15
-      ? `${_y2}-${String(_m2+1).padStart(2,'0')}-15`
-      : `${_y2}-${String(_m2+1).padStart(2,'0')}-${new Date(_y2,_m2+1,0).getDate()}`
-  );
-  function handleRangeChange(k, cs, ce) { setCustomStart(cs||customStart); setCustomEnd(ce||customEnd); setEditingCell(null); }
+  const _defaultFrom = _d2 <= 15 ? `${_y2}-${String(_m2+1).padStart(2,'0')}-01` : `${_y2}-${String(_m2+1).padStart(2,'0')}-16`;
+  const _defaultTo   = _d2 <= 15 ? `${_y2}-${String(_m2+1).padStart(2,'0')}-15` : `${_y2}-${String(_m2+1).padStart(2,'0')}-${new Date(_y2,_m2+1,0).getDate()}`;
+  const customStart = sharedDateStart || _defaultFrom;
+  const customEnd   = sharedDateEnd   || _defaultTo;
+  function handleRangeChange(k, cs, ce) { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); setEditingCell(null); }
 
   // Rate form state
   const [showRateForm, setShowRateForm] = useState(false);
@@ -264,15 +260,16 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       }
       status = 'PRESENT';
     }
-    // OT key synced with Payroll approvals
-    const otKey    = `${employee.name}_${dateStr}`;
-    const otMins   = otCalcMins;
-    const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
     // Late flag: clocked in more than 5 min after scheduled start
     const isLate = !isOff && !!(record) && !record.missingClockOut && (() => {
       const ai = parseTime(record?.inTime); const si = parseTime(sInStr);
       return ai && si && differenceInMinutes(ai, si) > 5;
     })();
+    if (isLate) status = 'LATE';
+    // OT key synced with Payroll approvals
+    const otKey    = `${employee.name}_${dateStr}`;
+    const otMins   = otCalcMins;
+    const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
     return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, isLate, sInStr, sOutStr,
       scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
       timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—',
@@ -364,10 +361,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const renderEditAttn = (log) => (
     <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
       <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-        <input value={editInTime} onChange={e=>setEditInTime(e.target.value)} placeholder="10:45 AM"
+        <input value={editInTime} onChange={e=>setEditInTime(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveAttendance()}} placeholder="10:45 AM"
           style={{ width:isMobile?'100%':80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:isMobile?1:0, minWidth:0 }} />
         <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
-        <input value={editOutTime} onChange={e=>setEditOutTime(e.target.value)} placeholder="8:05 PM"
+        <input value={editOutTime} onChange={e=>setEditOutTime(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveAttendance()}} placeholder="8:05 PM"
           style={{ width:isMobile?'100%':80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:isMobile?1:0, minWidth:0 }} />
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:6 }}>
@@ -418,7 +415,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       {!isEditSched ? (
                         <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
                           <div style={{ fontSize:10, color:'var(--text-3)', fontWeight:700, textTransform:'uppercase' }}>Scheduled</div>
-                          <div style={{ fontSize:12, color:'var(--text-1)' }}>{log.scheduled}</div>
+                          <div style={{ fontSize:12, color:'var(--accent)' }}>{log.scheduled}</div>
                         </div>
                       ) : (
                         <>
@@ -468,15 +465,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                     <tr key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
                       <td style={{ padding:'7px 8px', fontSize:11, fontWeight:600, color:'var(--text-1)', whiteSpace:'nowrap' }}>{log.date}</td>
                       <td style={{ padding:'4px 6px' }}>
-                        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:2 }}>
-                          <StatusBadge status={log.status} />
-                          {log.isLate && <span style={{ fontSize:8, fontWeight:800, color:'#f59e0b', background:'rgba(245,158,11,0.15)', padding:'1px 5px', borderRadius:6, letterSpacing:'0.06em' }}>LATE</span>}
-                        </div>
+                        <StatusBadge status={log.status} />
                       </td>
 
                       {/* Scheduled cell */}
                       <td style={{ padding:'6px 8px', cursor:'pointer', whiteSpace:'nowrap' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
-                        {isEditSched ? renderEditSched(log) : <span style={{ fontSize:10, color:'var(--text-2)' }}>{log.scheduled}</span>}
+                        {isEditSched ? renderEditSched(log) : <span style={{ fontSize:10, color:'var(--accent)' }}>{log.scheduled}</span>}
                       </td>
 
                       <td style={{ padding:'7px 6px', fontSize:10, fontWeight:600, color:'var(--text-1)', textAlign:'center', whiteSpace:'nowrap' }}>

@@ -33,6 +33,8 @@ export function AppProvider({ children }) {
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
   const [loading, setLoading]                   = useState(true);
+  const [sharedDateStart, setSharedDateStart]   = useState('');
+  const [sharedDateEnd, setSharedDateEnd]       = useState('');
 
 
   const [employees, setEmployees] = useState(DEFAULT_EMPLOYEES);
@@ -254,7 +256,7 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider value={{
       transactions, lineItems, staffRecords, employees, expenses, incomeEntries,
-      otApprovals, lateForgivenKeys, loading,
+      otApprovals, lateForgivenKeys, loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
       importTransactions, importStaff, updateStaffRecord,
       upsertEmployee, deleteEmployee, updateEmployeeSchedule, updateEmployeeRate,
       saveWeekSchedule, getWeekSchedule,

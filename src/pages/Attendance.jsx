@@ -108,7 +108,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule } = useApp();
+  const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
 
   // O(1) lookup: "name_yyyy-MM-dd" → record
   const recordMap = React.useMemo(() => {
@@ -131,16 +131,14 @@ export default function Attendance() {
 
   // Date range selection
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
   const [selectedDay, setSelectedDay] = useState(new Date());
   
   // Slide animation state
   const [slideDir, setSlideDir] = useState(null); // 'left' | 'right'
   const [slideKey, setSlideKey] = useState(0);
 
-  const weekStart = customStart ? new Date(customStart) : startOfWeek(currentDate, { weekStartsOn: 1 });
-  const weekEnd = customEnd ? new Date(customEnd) : endOfWeek(currentDate, { weekStartsOn: 1 });
+  const weekStart = sharedDateStart ? new Date(sharedDateStart) : startOfWeek(currentDate, { weekStartsOn: 1 });
+  const weekEnd = sharedDateEnd ? new Date(sharedDateEnd) : endOfWeek(currentDate, { weekStartsOn: 1 });
   const daysInWeek = eachDayOfInterval({ start: weekStart, end: weekEnd });
 
   // Modal state
@@ -324,27 +322,27 @@ export default function Attendance() {
           <button className="btn-icon" onClick={() => {
             setSlideDir('left');
             setSlideKey(k => k + 1);
-            setCustomStart(''); setCustomEnd('');
+            setSharedDateStart(''); setSharedDateEnd('');
             setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; });
           }}><ChevronLeft size={18}/></button>
 
           <DateRangePicker
             value="custom"
             customOnly={true}
-            customStart={customStart || format(weekStart, 'yyyy-MM-dd')}
-            customEnd={customEnd || format(weekEnd, 'yyyy-MM-dd')}
+            customStart={sharedDateStart || format(weekStart, 'yyyy-MM-dd')}
+            customEnd={sharedDateEnd || format(weekEnd, 'yyyy-MM-dd')}
             onChange={(key, start, end) => {
               setSlideDir(null);
               setSlideKey(k => k + 1);
-              setCustomStart(start);
-              setCustomEnd(end);
+              if (start) setSharedDateStart(start);
+              if (end) setSharedDateEnd(end);
             }}
           />
 
           <button className="btn-icon" onClick={() => {
             setSlideDir('right');
             setSlideKey(k => k + 1);
-            setCustomStart(''); setCustomEnd('');
+            setSharedDateStart(''); setSharedDateEnd('');
             setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
           }}><ChevronRight size={18}/></button>
         </div>
@@ -593,7 +591,7 @@ export default function Attendance() {
                   let weeklySchedMins = 0;
                   return (
                     <tr key={emp.id}>
-                      <td style={{ position: 'sticky', left: 0, background: '#111116', zIndex: 2, borderRight: '1px solid var(--border)', padding: '12px 14px' }}>
+                      <td style={{ position: 'sticky', left: 0, background: '#111116', zIndex: 2, borderRight: '1px solid var(--border)', padding: '12px 14px', width: 160, minWidth: 160 }}>
                         <div 
                           style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
                           onClick={() => setProfileEmp(emp)}
@@ -603,7 +601,7 @@ export default function Attendance() {
                           </div>
                           <div>
                             <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{emp.name}</div>
-                            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500 }}>{emp.role || 'Staff'}</div>
+                            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.role || 'Staff'}</div>
                           </div>
                         </div>
                       </td>
@@ -800,21 +798,23 @@ export default function Attendance() {
             <form onSubmit={handleSaveEdit}>
               <div className="input-group" style={{ marginBottom: 16 }}>
                 <label className="input-label">Clock In Time</label>
-                <input 
-                  type="time" 
+                <input
+                  type="time"
                   name="inTime"
-                  className="input" 
+                  className="input"
                   defaultValue={editingCell.record?.inTime ? to24Hour(editingCell.record.inTime) : ''}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSaveEdit({ preventDefault: () => {}, target: e.target.form }); } }}
                 />
               </div>
 
               <div className="input-group" style={{ marginBottom: 24 }}>
                 <label className="input-label">Clock Out Time</label>
-                <input 
-                  type="time" 
+                <input
+                  type="time"
                   name="outTime"
-                  className="input" 
+                  className="input"
                   defaultValue={editingCell.record?.outTime ? to24Hour(editingCell.record.outTime) : ''}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSaveEdit({ preventDefault: () => {}, target: e.target.form }); } }}
                 />
               </div>
 
