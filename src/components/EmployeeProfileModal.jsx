@@ -109,7 +109,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -254,6 +254,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           if (schedStart && clockIn && clockOut) {
             // Strip early clock-in: only count from scheduled start
             const earlyMins = Math.max(differenceInMinutes(schedStart, clockIn), 0);
+            const lateMins  = Math.max(differenceInMinutes(clockIn, schedStart), 0);
             let workMins = Math.max(loginMins - earlyMins, 0);
 
             // Deduct 1h lunch if effective work time >= 5h
@@ -262,7 +263,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
             // Scheduled paid = schedule duration minus lunch (if schedule >= 5h)
             const schedPaid = schedMins >= 300 ? schedMins - 60 : schedMins;
 
-            paidMins    = Math.min(workMins, schedPaid);   // regular pay capped at schedule
+            // Cap at scheduled paid minus late minutes
+            const maxPaid = Math.max(schedPaid - lateMins, 0);
+            paidMins    = Math.min(workMins, maxPaid);
             otCalcMins  = Math.max(workMins - schedPaid, 0); // excess beyond schedule = OT
           } else {
             paidMins = record.paidMinutes || 0;
@@ -313,22 +316,36 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const r = employee.rate || 0;
     const regPay = (totals.paid / 60) * r;
     const otPay  = (approvedOtMins / 60) * r * 1.25;
-    const daysForPS = logs.map(l => ({ status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: l.isLate ? 1 : 0, appLate: 0, sc: 0, forgiven: false }));
+    const daysForPS = logs.map(l => {
+      const lateMins = l.isLate && l.record?.inTime && l.sInStr
+        ? Math.max(differenceInMinutes(parseTime(l.record.inTime), parseTime(l.sInStr)), 0)
+        : 0;
+      const lateKey = `${employee.name}_${l.dateStr}`;
+      const forgiven = lateForgivenKeys.includes(lateKey);
+      return { status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven };
+    });
+    const lateMinsTotal = daysForPS.reduce((s, d) => s + d.late, 0);
+    const appliedLateMins = daysForPS.reduce((s, d) => s + d.appLate, 0);
+    const lateDed = (appliedLateMins / 60) * r;
+    const periodAdj = (employee.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
+    const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s, a) => s + a.amount, 0);
+    const adjDed = periodAdj.filter(a => a.type === 'deduction').reduce((s, a) => s + a.amount, 0);
+    const adjNet = adjIncome - adjDed;
     return {
       emp: employee,
       days: daysForPS,
       regMinsTotal: totals.paid,
       approvedOTMins: approvedOtMins,
-      lateMinsTotal: 0,
-      appliedLateMins: 0,
+      lateMinsTotal,
+      appliedLateMins,
       scTotal: 0,
       regPay,
       otPay,
-      lateDed: 0,
-      periodAdj: (employee.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd),
-      netSalary: regPay + otPay,
+      lateDed,
+      periodAdj,
+      netSalary: regPay + otPay + adjNet,
     };
-  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd]);
+  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys]);
 
   function openEdit(log, field) {
     setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });

@@ -104,11 +104,11 @@ export default function Payroll() {
         const si = parseT2(daySched.in), so = parseT2(daySched.out);
         if (si && so) { let d = differenceInMinutes(so, si); if (d < 0) d += 1440; if (d >= 300) d -= 60; schedMins = d; }
       }
-      const reg = Math.min(effectivePaid, schedMins > 0 ? schedMins : effectivePaid);
+      const late = calcLate(rec, daySched);
+      const reg = Math.min(effectivePaid, schedMins > 0 ? Math.max(schedMins - late, 0) : effectivePaid);
       const ot  = Math.max(effectivePaid - (schedMins > 0 ? schedMins : effectivePaid), 0);
       const otKey = `${emp.name}_${ds}`;
       const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
-      const late = calcLate(rec, daySched);
       const lateKey = `${emp.name}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
       const pool = scByDay[ds] || 0;
@@ -135,7 +135,7 @@ export default function Payroll() {
     const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s,a) => s+a.amount, 0);
     const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
     const adjNet    = adjIncome - adjDed;
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj, netSalary: regPay + otPay - lateDed + adjNet };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj, netSalary: regPay + otPay + adjNet };
   }), [employees, staffRecords, recordMap, recordsByDate, periodDays, otApprovals, lateForgivenKeys, scByDay, customStart, customEnd]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
