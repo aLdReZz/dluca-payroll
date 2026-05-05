@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer } from 'lucide-react';
 import { buildPayslipBody, PAYSLIP_CSS } from '../lib/exportUtils';
@@ -23,16 +23,24 @@ body { padding: 14px 10px !important; font-size: 10px !important; }
 .box-hdr { font-size: 9px !important; padding: 4px 10px !important; }
 `;
 
+const DESKTOP_SCALE = 0.78;
+
 export default function PayslipModal({ ep, periodLabel, onClose }) {
   const iframeRef = useRef(null);
+  const [iframeH, setIframeH] = useState(0);
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+
+  const onCloseStable = useCallback(onClose, [onClose]);
 
   useEffect(() => {
     function handleEsc(e) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseStable();
     }
     function handleMessage(e) {
-      if (e.data === 'payslip-esc') onClose();
+      if (e.data === 'payslip-esc') onCloseStable();
+      if (typeof e.data === 'string' && e.data.startsWith('payslip-h:')) {
+        setIframeH(parseInt(e.data.slice(10), 10) || 0);
+      }
     }
     document.addEventListener('keydown', handleEsc);
     window.addEventListener('message', handleMessage);
@@ -40,13 +48,13 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
       document.removeEventListener('keydown', handleEsc);
       window.removeEventListener('message', handleMessage);
     };
-  }, [onClose]);
+  }, [onCloseStable]);
 
   if (!ep) return null;
 
   const scaleCSS = isMobile
     ? MOBILE_CSS
-    : 'body { transform: scale(0.68); transform-origin: top center; padding: 24px 40px; }';
+    : `body { transform: scale(${DESKTOP_SCALE}); transform-origin: top center; padding: 24px 40px; }`;
 
   const html = `<!DOCTYPE html><html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -55,7 +63,12 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
 ${scaleCSS}
 </style></head>
 <body>${buildPayslipBody(ep, periodLabel)}
-<script>document.addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('payslip-esc','*')});</script>
+<script>
+document.addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('payslip-esc','*')});
+function rh(){parent.postMessage('payslip-h:'+document.body.scrollHeight,'*')}
+window.addEventListener('load',rh);
+window.addEventListener('resize',rh);
+</script>
 </body></html>`;
 
   function handlePrint(e) {
@@ -74,21 +87,26 @@ ${scaleCSS}
         <button onClick={handlePrint} className="btn btn-ghost btn-sm" style={{ gap: 6 }}>
           <Printer size={14} /> Print
         </button>
-        <button onClick={e => { e.stopPropagation(); onClose(); }} className="btn btn-ghost btn-sm" style={{ padding: '4px 8px' }}>
+        <button onClick={e => { e.stopPropagation(); onCloseStable(); }} className="btn btn-ghost btn-sm" style={{ padding: '4px 8px' }}>
           <X size={16} />
         </button>
       </div>
     </div>
   );
 
+  const iframeStyle = isMobile
+    ? { flex: 1, width: '100%', border: 'none', background: '#fff' }
+    : iframeH > 0
+      ? { width: '100%', height: Math.ceil(iframeH * DESKTOP_SCALE), border: 'none', background: '#fff', borderRadius: '0 0 16px 16px', overflow: 'hidden' }
+      : { width: '100%', height: 600, border: 'none', background: '#fff', borderRadius: '0 0 16px 16px', overflow: 'hidden' };
+
   const iframeEl = (
     <iframe ref={iframeRef} srcDoc={html}
       sandbox="allow-same-origin allow-scripts allow-modals"
-      style={{ flex: 1, width: '100%', border: 'none', background: '#fff', borderRadius: isMobile ? 0 : '0 0 16px 16px' }}
+      style={iframeStyle}
       title={`Payslip – ${ep.emp.name}`} />
   );
 
-  // Mobile: fullscreen
   if (isMobile) {
     return createPortal(
       <div style={{ position: 'fixed', inset: 0, zIndex: 2000, background: 'var(--bg-2)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -99,12 +117,11 @@ ${scaleCSS}
     );
   }
 
-  // Desktop: centered modal
   return createPortal(
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={onCloseStable}>
       <div className="modal-content"
            onClick={e => e.stopPropagation()}
-           style={{ maxWidth: 620, maxHeight: '82vh', height: '82vh', padding: 0, display: 'flex', flexDirection: 'column', borderRadius: 16 }}>
+           style={{ maxWidth: 710, maxHeight: '85vh', height: iframeH > 0 ? 'auto' : undefined, padding: 0, display: 'flex', flexDirection: 'column', borderRadius: 16 }}>
         {toolbar}
         {iframeEl}
       </div>
