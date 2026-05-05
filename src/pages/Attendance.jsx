@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
-import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
-import { FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
+import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
+import { LATE_THRESHOLD_MINUTES } from '../lib/attendanceUtils';
 
 // ─── Upload status toast ──────────────────────────────────────
 function Toast({ message, type }) {
@@ -99,16 +100,17 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
 // Module-level constant — never re-instantiated on render
 const TIME_SLOTS = (() => {
   const slots = [];
-  for (let h = 9; h <= 22; h++) {
+  for (let h = 9; h <= 23; h++) {
     const period = h < 12 ? 'AM' : 'PM';
     const display = h <= 12 ? h : h - 12;
     slots.push(`${display}:00 ${period}`);
   }
+  slots.push('12:00 AM'); // midnight (next day)
   return slots;
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
 
   // O(1) lookup: "name_yyyy-MM-dd" → record
   const recordMap = React.useMemo(() => {
@@ -127,7 +129,9 @@ export default function Attendance() {
   
   const [toast, setToast] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef(null);
+  const legacyFileRef = useRef(null);
 
   // Date range selection
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -171,6 +175,24 @@ export default function Attendance() {
     });
   };
 
+  const handleLegacyUpload = (file) => {
+    if (!file) return;
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        const r = importLegacyAttendance(results.data);
+        let msg = `Imported ${r.addedRecords} attendance records, ${r.addedScheds} schedule weeks`;
+        if (r.matchedNames.length) msg += ` (${r.matchedNames.join(', ')})`;
+        if (r.unmatchedNames.length) msg += `. Skipped unknown: ${r.unmatchedNames.join(', ')}`;
+        showToast(msg, 'success');
+      },
+      error: (error) => {
+        showToast(`Error parsing CSV: ${error.message}`, 'error');
+      }
+    });
+  };
+
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
@@ -199,7 +221,7 @@ export default function Attendance() {
     if (record.inTime && daySched && !daySched.isOff) {
       const actualIn = parseTime(record.inTime);
       const schedIn = parseTime(daySched.in);
-      if (actualIn && schedIn && differenceInMinutes(actualIn, schedIn) > 5) {
+      if (actualIn && schedIn && differenceInMinutes(actualIn, schedIn) > LATE_THRESHOLD_MINUTES) {
         return 'var(--accent)'; // Late
       }
     }
@@ -227,11 +249,11 @@ export default function Attendance() {
     const formData = new FormData(e.target);
     const inTime24 = formData.get('inTime') || '';
     const outTime24 = formData.get('outTime') || '';
-    
+
     const inTimeStr = to12Hour(inTime24);
     const outTimeStr = to12Hour(outTime24);
     const missingClockOut = !outTimeStr;
-    
+
     let paidMinutes = 0;
     if (inTimeStr && outTimeStr) {
       const inD = parseTime(inTimeStr);
@@ -239,8 +261,6 @@ export default function Attendance() {
       if (inD && outD) {
         let diff = differenceInMinutes(outD, inD);
         if (diff < 0) diff += 24 * 60;
-        // Auto-deduct 60 min lunch break for shifts >= 5 hours
-        if (diff >= 300) diff -= 60;
         paidMinutes = diff;
       }
     }
@@ -251,7 +271,7 @@ export default function Attendance() {
       missingClockOut,
       paidMinutes
     };
-    
+
     const dateStr = format(editingCell.date, 'yyyy-MM-dd');
     updateStaffRecord(editingCell.employee.name, dateStr, updates);
     setEditingCell(null);
@@ -298,6 +318,14 @@ export default function Attendance() {
     setEditingScheduleEmp(null);
   };
 
+  // ESC closes the schedule modal
+  useEffect(() => {
+    if (!editingScheduleEmp) return;
+    const handler = (e) => { if (e.key === 'Escape') setEditingScheduleEmp(null); };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [editingScheduleEmp]);
+
   return (
     <div className="fade-in">
       {toast && <Toast message={toast.msg} type={toast.type} />}
@@ -311,13 +339,31 @@ export default function Attendance() {
         {/* Actions & Date range picker — always visible in header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={e => handleFileUpload(e.target.files[0])} />
-          <button 
+          <button
             className="btn btn-ghost btn-sm"
             onClick={() => fileInputRef.current?.click()}
           >
             <FileSpreadsheet size={14} />
             <span className="desktop-only">Upload CSV</span>
           </button>
+          <input type="file" accept=".csv" style={{ display: 'none' }} ref={legacyFileRef} onChange={e => { handleLegacyUpload(e.target.files[0]); e.target.value = ''; }} />
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => legacyFileRef.current?.click()}
+          >
+            <FileSpreadsheet size={14} />
+            <span className="desktop-only">Import Legacy</span>
+          </button>
+          {!confirmClear ? (
+            <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(true)} style={{ color: 'var(--red)' }}>
+              <Trash2 size={14} />
+            </button>
+          ) : (
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(false)}>No</button>
+              <button className="btn btn-sm" onClick={() => { clearStaffData(); setConfirmClear(false); showToast('All attendance data cleared. Re-import now.', 'success'); }} style={{ background: 'var(--red)', color: '#fff', border: 'none' }}>Clear All?</button>
+            </div>
+          )}
           
           <button className="btn-icon" onClick={() => {
             setSlideDir('left');
@@ -331,6 +377,7 @@ export default function Attendance() {
             customOnly={true}
             customStart={sharedDateStart || format(weekStart, 'yyyy-MM-dd')}
             customEnd={sharedDateEnd || format(weekEnd, 'yyyy-MM-dd')}
+            contextDate={selectedDay}
             onChange={(key, start, end) => {
               setSlideDir(null);
               setSlideKey(k => k + 1);
@@ -406,7 +453,7 @@ export default function Attendance() {
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const color = getStatusTextColor(record, daySched);
                   return (
-                    <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
+                    <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden', opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined }}>
                       <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1.5px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{emp.name[0]}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{emp.name}</div>
@@ -524,6 +571,7 @@ export default function Attendance() {
                       <div key={day.toString()} className="card" style={{
                         padding: '8px 10px', display: 'flex', alignItems: 'stretch', gap: 10,
                         borderLeft: `3px solid ${borderColor}`, width: '100%', boxSizing: 'border-box', overflow: 'hidden',
+                        opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined,
                       }}>
                         {/* Day number */}
                         <div style={{ textAlign: 'center', minWidth: 28, flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
@@ -612,7 +660,6 @@ export default function Attendance() {
                         const weekSched = getWeekSchedule(emp, format(cellWeekStart, 'yyyy-MM-dd'));
                         const daySched = weekSched ? weekSched[dayName] : null;
                         const record = recordMap.get(`${emp.name}_${dateStr}`);
-                        if (record) weeklyPaidMins += (record.paidMinutes || 0);
 
                         let sInStr = '10:00 AM';
                         let sOutStr = '07:00 PM';
@@ -622,7 +669,45 @@ export default function Attendance() {
                           if (daySched.out) sOutStr = daySched.out;
                           isOff = daySched.isOff;
                         }
-                        
+
+                        // ── Status helpers ──
+                        const isAbsent = !record && !isOff && !!(daySched?.in);
+                        let lateMins = 0;
+                        const isLate = !!record && !record.missingClockOut && !isOff && (() => {
+                          const ai = parseTime(record.inTime);
+                          const si = parseTime(sInStr);
+                          if (ai && si) {
+                            const d = differenceInMinutes(ai, si);
+                            if (d > LATE_THRESHOLD_MINUTES) { lateMins = d; return true; }
+                          }
+                          return false;
+                        })();
+
+                        // Paid hours — computed dynamically from actual in/out
+                        // If employee stayed the full shift: paid = schedule − late minutes
+                        // Otherwise: paid = actual time worked
+                        if (record && !record.missingClockOut) {
+                          const ai = parseTime(record.inTime);
+                          const ao = parseTime(record.outTime);
+                          if (ai && ao) {
+                            let actual = differenceInMinutes(ao, ai);
+                            if (actual < 0) actual += 1440;
+                            let paid = actual;
+                            if (!isOff) {
+                              const si = parseTime(sInStr);
+                              const so = parseTime(sOutStr);
+                              if (si && so) {
+                                let schedDur = differenceInMinutes(so, si);
+                                if (schedDur < 0) schedDur += 1440;
+                                let fromSi = differenceInMinutes(ao, si);
+                                if (fromSi < 0) fromSi += 1440;
+                                if (fromSi >= schedDur) paid = Math.max(0, schedDur - lateMins);
+                              }
+                            }
+                            weeklyPaidMins += paid;
+                          }
+                        }
+
                         if (!isOff) {
                           const sIn = parseTime(sInStr);
                           const sOut = parseTime(sOutStr);
@@ -632,14 +717,6 @@ export default function Attendance() {
                             weeklySchedMins += diff;
                           }
                         }
-
-                        // ── Status helpers ──
-                        const isAbsent = !record && !isOff && !!(daySched?.in);
-                        const isLate = !!record && !record.missingClockOut && !isOff && (() => {
-                          const ai = parseTime(record.inTime);
-                          const si = parseTime(sInStr);
-                          return ai && si && differenceInMinutes(ai, si) > 5;
-                        })();
 
                         return (
                           <td key={day.toString()} style={{ padding: '4px 3px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top' }}>
@@ -653,12 +730,17 @@ export default function Attendance() {
                                   ? 'rgba(248,113,113,0.07)'
                                   : isLate
                                   ? 'rgba(251,191,36,0.06)'
+                                  : isOff
+                                  ? 'rgba(255,255,255,0.02)'
                                   : 'transparent',
                                 border: isAbsent
                                   ? '1px solid rgba(248,113,113,0.18)'
                                   : isLate
                                   ? '1px solid rgba(251,191,36,0.18)'
+                                  : isOff
+                                  ? '1px solid rgba(255,255,255,0.04)'
                                   : '1px solid transparent',
+                                opacity: isOff ? 0.55 : 1,
                               }}
                               className="attendance-cell"
                             >
@@ -853,12 +935,13 @@ export default function Attendance() {
             <form onSubmit={handleSaveSchedule}>
               {/* Column headers */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '44px 1fr 1fr',
-                gap: '0 10px', fontSize: 10, fontWeight: 700,
+                display: 'grid', gridTemplateColumns: '62px 44px 1fr 1fr',
+                gap: '0 8px', fontSize: 10, fontWeight: 700,
                 color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em',
                 paddingBottom: 8, borderBottom: '1px solid var(--border)', marginBottom: 8,
                 textAlign: 'center',
               }}>
+                <div style={{ textAlign: 'left' }}>Date</div>
                 <div style={{ textAlign: 'left' }}>Day</div>
                 <div>In Time</div>
                 <div>Out Time</div>
@@ -866,18 +949,24 @@ export default function Attendance() {
 
               {/* Day rows */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 24 }}>
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => {
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => {
                   const row = scheduleRows[day] || { in: '', out: '' };
                   const hasIn = !!row.in;
+                  const dayDate = addDays(weekStart, i);
                   return (
                     <div key={day} style={{
-                      display: 'grid', gridTemplateColumns: '44px 1fr 1fr',
-                      gap: '0 10px', alignItems: 'center',
+                      display: 'grid', gridTemplateColumns: '62px 44px 1fr 1fr',
+                      gap: '0 8px', alignItems: 'center',
                       padding: '6px 10px', borderRadius: 'var(--radius)',
                       background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
-                      border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,  
+                      border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,
                       transition: 'all 0.2s',
                     }}>
+                      <div style={{
+                        fontSize: 11, fontWeight: 600,
+                        color: hasIn ? 'var(--text-2)' : 'var(--text-3)',
+                        textAlign: 'left',
+                      }}>{format(dayDate, 'MMM dd')}</div>
                       <div style={{
                         fontSize: 13, fontWeight: 700,
                         color: hasIn ? 'var(--text-1)' : 'var(--text-3)',

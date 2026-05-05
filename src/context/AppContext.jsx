@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, startTransition } from 'react';
-import { parseTransactionsCSV, parseStaffCSV } from '../lib/utils';
-import { getFromFirestore, saveToFirestore } from '../lib/firestoreService';
+import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV } from '../lib/utils';
+import { getFromFirestore, saveToFirestore, appendToFirestore } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 
 const AppContext = createContext(null);
@@ -125,46 +125,70 @@ export function AppProvider({ children }) {
     if (!newTx.length) throw new Error('No valid transactions found in this CSV. Check the file format.');
     if (!user) throw new Error('You must be signed in to upload transactions.');
 
-    // ── 1. Always read current truth from Firestore first ──
-    const [cloudTx, cloudLi] = await Promise.all([
-      getFromFirestore('transactions'),
-      getFromFirestore('lineItems'),
-    ]);
-    const baseTx = cloudTx || [];
-    const baseLi = cloudLi || [];
-
-    // ── 2. Dedupe against Firestore ──
-    const existingTxIds = new Set(baseTx.map(t => t.id));
+    // Deduplicate against in-memory state (instant — no Firestore read)
+    const existingTxIds = new Set(transactions.map(t => t.id));
     const freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
     const freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
 
-    if (!freshTx.length) {
-      startTransition(() => { setTransactions(baseTx); setLineItems(baseLi); });
-      return 0;
-    }
+    if (!freshTx.length) return 0;
 
-    // ── 3. Full rewrite — one atomic batch per collection, no append complexity ──
-    // saveToFirestore writes ALL chunks + meta in a single Firestore batch commit.
-    // This is the only safe approach: append logic has race conditions between
-    // the chunk writes and the meta update that cause data loss on next read.
-    const allTxForFirestore = [
-      ...baseTx,
-      ...freshTx.map(({ items, ...rest }) => rest),
-    ];
-    const allLi = [...baseLi, ...freshItems];
+    // Append only new items to Firestore (no full rewrite)
+    // These operate on different collections so they run in parallel
+    await Promise.all([
+      appendToFirestore('transactions', transactions.length, freshTx.map(({ items, ...rest }) => rest)),
+      appendToFirestore('lineItems', lineItems.length, freshItems),
+    ]);
 
-    await saveToFirestore('transactions', allTxForFirestore);
-    await saveToFirestore('lineItems', allLi);
-
-    console.log(`[Import] Wrote ${allTxForFirestore.length} transactions, ${allLi.length} lineItems to Firestore`);
-
-    // ── 4. Update local state — include items[] on fresh transactions for immediate display ──
+    // Update local state
     startTransition(() => {
-      setTransactions([...baseTx, ...freshTx]);
-      setLineItems(allLi);
+      setTransactions(prev => [...prev, ...freshTx]);
+      setLineItems(prev => [...prev, ...freshItems]);
     });
 
     return freshTx.length;
+  }
+
+  // ─── Import Legacy Attendance CSV (old app format) ──────────
+  function importLegacyAttendance(parsedRows) {
+    const { staffRecords: records, scheduleEntries } = parseLegacyAttendanceCSV(parsedRows);
+
+    // Build schedule entries keyed by empId + weekStart
+    const schedEntries = [];
+    const matchedNames = new Set();
+    const unmatchedNames = new Set();
+    for (const se of scheduleEntries) {
+      const emp = employees.find(e => e.name.toLowerCase() === se.empName.toLowerCase());
+      if (emp) {
+        const key = `__sched__${emp.id}__${se.weekStart}`;
+        schedEntries.push({ _schedKey: key, empId: emp.id, weekStart: se.weekStart, schedule: se.schedule, _isSchedule: true });
+        matchedNames.add(emp.name);
+      } else {
+        unmatchedNames.add(se.empName);
+      }
+    }
+
+    // Single batched update — attendance records + schedule entries together
+    let addedRecords = 0;
+    setStaffRecords(prev => {
+      const existingKeys = new Set(prev.map(r => r._schedKey || `${r.staff}_${r.inDate}`));
+      const freshRecords = records.filter(r => !existingKeys.has(`${r.staff}_${r.inDate}`));
+      const freshScheds  = schedEntries.filter(s => !existingKeys.has(s._schedKey));
+      addedRecords = freshRecords.length;
+      return [...prev, ...freshRecords, ...freshScheds];
+    });
+
+    return {
+      addedRecords,
+      addedScheds: schedEntries.length,
+      matchedNames: Array.from(matchedNames),
+      unmatchedNames: Array.from(unmatchedNames),
+    };
+  }
+
+  function clearStaffData() {
+    setStaffRecords([]);
+    setEmployees(prev => prev.map(e => ({ ...e, schedule: defaultSchedule })));
+    saveToFirestore('staffRecords', []);
   }
 
   // ─── Import Staff CSV ─────────────────────────────────────────
@@ -272,7 +296,7 @@ export function AppProvider({ children }) {
     <AppContext.Provider value={{
       transactions, lineItems, staffRecords, employees, expenses, incomeEntries,
       otApprovals, lateForgivenKeys, loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
-      importTransactions, importStaff, updateStaffRecord,
+      clearStaffData, importTransactions, importLegacyAttendance, importStaff, updateStaffRecord,
       upsertEmployee, deleteEmployee, updateEmployeeSchedule, updateEmployeeRate,
       saveWeekSchedule, getWeekSchedule,
       addExpense, deleteExpense, addIncomeEntry,

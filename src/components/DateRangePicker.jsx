@@ -5,8 +5,12 @@ import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, addM
 import { DATE_RANGES, getDateRange } from '../lib/utils';
 
 // ─── Mini Calendar ────────────────────────────────────────────
-export function MiniCalendar({ rangeStart, rangeEnd, onDateClick }) {
-  const [viewMonth, setViewMonth] = useState(rangeEnd || rangeStart || new Date());
+export function MiniCalendar({ rangeStart, rangeEnd, onDateClick, defaultMonth }) {
+  const [viewMonth, setViewMonth] = useState(defaultMonth || rangeEnd || rangeStart || new Date());
+
+  useEffect(() => {
+    if (defaultMonth) setViewMonth(defaultMonth);
+  }, [defaultMonth]);
 
   const weeks = useMemo(() => {
     const monthStart = startOfMonth(viewMonth);
@@ -71,7 +75,7 @@ export function MiniCalendar({ rangeStart, rangeEnd, onDateClick }) {
 }
 
 // ─── Date Range Picker ────────────────────────────────────────
-export default function DateRangePicker({ value, customStart, customEnd, onChange, customOnly }) {
+export default function DateRangePicker({ value, customStart, customEnd, onChange, customOnly, contextDate }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos]   = useState({ top: 0, right: 0 });
   const [picking, setPicking] = useState(null); // null | 'start' | 'end'
@@ -106,12 +110,6 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
     setPicking(null);
   }
 
-  function startCustomPick() {
-    setPicking('start');
-    setTempStart(null);
-    setTempEnd(null);
-  }
-
   function handleDateClick(day) {
     if (picking === 'start') {
       setTempStart(day);
@@ -135,7 +133,9 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
     if (!open && ref.current) {
       const r = ref.current.getBoundingClientRect();
       setPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
-      if (customOnly) setPicking('start');
+      setPicking('start');
+      setTempStart(null);
+      setTempEnd(null);
     }
     setOpen(o => !o);
   }
@@ -163,13 +163,6 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
                   {r.key === 'all_dates' && <div className="date-range-divider" />}
                 </React.Fragment>
               ))}
-              <div className="date-range-divider" />
-              <button
-                className={`date-range-option ${picking ? 'active' : ''}`}
-                onClick={startCustomPick}
-              >
-                Custom Range…
-              </button>
             </div>
           )}
 
@@ -185,6 +178,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
                 rangeStart={tempStart}
                 rangeEnd={tempEnd}
                 onDateClick={handleDateClick}
+                defaultMonth={contextDate || (customStart ? new Date(customStart + 'T00:00:00') : null)}
               />
             </div>
           )}

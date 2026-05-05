@@ -1,4 +1,4 @@
-import { parse } from 'date-fns';
+import { parse, format } from 'date-fns';
 
 // ─── Format currency ─────────────────────────────────────────
 export function peso(n) {
@@ -123,6 +123,138 @@ function normalizeDate(raw) {
   }
 
   return s; // give up, return as-is
+}
+
+// ─── Parse Legacy Attendance CSV (old app format) ─────────────
+// Columns: Staff, Date, Scheduled In, Scheduled Out, Actual In, Actual Out
+// Returns both staff attendance records AND schedule entries grouped by week
+
+// Normalize any time string ("10:49 AM", "08:29", "18:06") to 12h format: "9:00 AM"
+function to12h(t) {
+  if (!t) return '';
+  t = t.trim();
+  // Already 12h?
+  const m12 = t.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (m12) {
+    return `${parseInt(m12[1])}:${m12[2]} ${m12[3].toUpperCase()}`;
+  }
+  // 24h → 12h
+  const m24 = t.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m24) return t;
+  let h = parseInt(m24[1]);
+  const period = h >= 12 ? 'PM' : 'AM';
+  if (h === 0) h = 12;
+  else if (h > 12) h -= 12;
+  return `${h}:${m24[2]} ${period}`;
+}
+
+// Convert to 24h for minute calculations only
+function to24h(t) {
+  if (!t) return '';
+  t = t.trim();
+  if (/^\d{2}:\d{2}$/.test(t) && !/am|pm/i.test(t)) return t;
+  const m = t.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return t;
+  let h = parseInt(m[1]);
+  if (m[3].toUpperCase() === 'PM' && h !== 12) h += 12;
+  if (m[3].toUpperCase() === 'AM' && h === 12) h = 0;
+  return `${String(h).padStart(2, '0')}:${m[2]}`;
+}
+
+function parseMinutes(t) {
+  if (!t) return 0;
+  const p = t.split(':');
+  return parseInt(p[0]) * 60 + parseInt(p[1]);
+}
+
+export function parseLegacyAttendanceCSV(rows) {
+  const staffRecords = [];
+  const schedMap = new Map(); // "empName_weekStart" → { empName, weekStart, schedule }
+
+  for (const row of rows) {
+    const name = (row['Staff'] || '').trim();
+    const date = (row['Date'] || '').trim();
+    const schedIn  = to12h(row['Scheduled In']);
+    const schedOut = to12h(row['Scheduled Out']);
+    const actualIn  = (row['Actual In'] || '').trim();
+    const actualOut = (row['Actual Out'] || '').trim();
+    if (!name || !date) continue;
+
+    // ── Schedule ──
+    if (schedIn || schedOut) {
+      const d = new Date(date + 'T00:00:00');
+      const dayIdx = (d.getDay() + 6) % 7; // Mon=0
+      const dow = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dayIdx];
+      const weekStart = new Date(d);
+      weekStart.setDate(d.getDate() - dayIdx);
+      const ws = format(weekStart, 'yyyy-MM-dd');
+      const key = `${name}_${ws}`;
+      if (!schedMap.has(key)) {
+        schedMap.set(key, {
+          empName: name,
+          weekStart: ws,
+          schedule: {
+            Mon: { isOff: true, in: '', out: '' },
+            Tue: { isOff: true, in: '', out: '' },
+            Wed: { isOff: true, in: '', out: '' },
+            Thu: { isOff: true, in: '', out: '' },
+            Fri: { isOff: true, in: '', out: '' },
+            Sat: { isOff: true, in: '', out: '' },
+            Sun: { isOff: true, in: '', out: '' },
+          },
+        });
+      }
+      schedMap.get(key).schedule[dow] = { isOff: false, in: schedIn, out: schedOut };
+    }
+
+    // ── Attendance record ──
+    if (actualIn || actualOut) {
+      const in12  = to12h(actualIn);
+      const out12 = to12h(actualOut);
+      const in24  = to24h(actualIn);
+      const out24 = to24h(actualOut);
+      let paidMins = 0;
+      if (in24 && out24) {
+        let diff = parseMinutes(out24) - parseMinutes(in24);
+        if (diff < 0) diff += 1440;
+        paidMins = Math.max(0, diff);
+
+        // If employee completed the full scheduled shift, cap at scheduled hours
+        const schedInStr  = (row['Scheduled In']  || '').trim();
+        const schedOutStr = (row['Scheduled Out'] || '').trim();
+        if (schedInStr && schedOutStr) {
+          const si = parseMinutes(to24h(schedInStr));
+          const so = parseMinutes(to24h(schedOutStr));
+          let schedDur = so - si;
+          if (schedDur < 0) schedDur += 1440;
+
+          const onTime   = parseMinutes(in24) <= si;
+          // "Minutes from scheduled-in" handles midnight wrap-around
+          let actualFromSi = parseMinutes(out24) - si;
+          if (actualFromSi < 0) actualFromSi += 1440;
+          const completed = onTime && actualFromSi >= schedDur;
+
+          if (completed) paidMins = schedDur;
+        }
+      }
+      staffRecords.push({
+        staff: name,
+        inDate: date,
+        inTime: in12,
+        outDate: date,
+        outTime: out12,
+        breakInDate: '',
+        breakInTime: '',
+        breakOutDate: '',
+        breakOutTime: '',
+        paidMinutes: paidMins,
+        breakMinutes: 0,
+        missingClockOut: !!actualIn && !actualOut,
+      });
+    }
+  }
+
+  return { staffRecords, scheduleEntries: Array.from(schedMap.values()) };
 }
 
 export function parseStaffCSV(rows) {

@@ -4,7 +4,7 @@
 import { parse, differenceInMinutes } from 'date-fns';
 
 /** Minutes of lateness before a deduction is applied (grace period). */
-export const LATE_THRESHOLD_MINUTES = 5;
+export const LATE_THRESHOLD_MINUTES = 0;
 
 /**
  * Parses a 12-hour time string ("10:30 AM") into a Date object.

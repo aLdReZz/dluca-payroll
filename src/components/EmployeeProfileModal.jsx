@@ -6,7 +6,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOf
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange } from '../lib/utils';
-import { getEffectivePaidMins } from '../lib/attendanceUtils';
+import { getEffectivePaidMins, LATE_THRESHOLD_MINUTES } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function parseTime(t) {
@@ -276,7 +276,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     // Late flag: clocked in more than 5 min after scheduled start
     const isLate = !isOff && !!(record) && !record.missingClockOut && (() => {
       const ai = parseTime(record?.inTime); const si = parseTime(sInStr);
-      return ai && si && differenceInMinutes(ai, si) > 5;
+      return ai && si && differenceInMinutes(ai, si) > LATE_THRESHOLD_MINUTES;
     })();
     if (isLate) status = 'LATE';
     // OT key synced with Payroll approvals

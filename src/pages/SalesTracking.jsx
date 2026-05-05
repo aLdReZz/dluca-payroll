@@ -254,6 +254,7 @@ export default function SalesTracking() {
           value={rangeKey}
           customStart={customStart}
           customEnd={customEnd}
+          contextDate={start}
           onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); }}
         />
       </div>

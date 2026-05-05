@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import {
   TrendingUp, TrendingDown, ShoppingBag, Utensils,
-  DollarSign, Percent, BarChart2, Clock, CalendarDays,
+  Percent, BarChart2, Clock, CalendarDays,
   CreditCard, ArrowUpRight
 } from 'lucide-react';
 import { parse, format, getHours, getDay, differenceInDays, differenceInMonths } from 'date-fns';
@@ -62,6 +62,14 @@ function CustomTooltip({ active, payload, label, prefix = '' }) {
 }
 
 function PesoTooltip(props) { return <CustomTooltip {...props} prefix="₱" />; }
+
+function PesoSign({ size = 16 }) {
+  return (
+    <span style={{ fontSize: size, fontWeight: 400, lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+      ₱
+    </span>
+  );
+}
 
 // ─── Metric card ──────────────────────────────────────────────
 function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir, formula }) {
@@ -336,6 +344,7 @@ export default function Dashboard() {
           value={rangeKey}
           customStart={customStart}
           customEnd={customEnd}
+          contextDate={start}
           onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); }}
         />
       </div>
@@ -348,7 +357,7 @@ export default function Dashboard() {
             formula="Gross Sales − Service Charge" />
           <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}    icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"
             formula="Net Sales + Service Charge" />
-          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)}   icon={DollarSign}   color={C.accent} colorLight="rgba(91,156,255,0.10)"
+          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)}   icon={PesoSign}     color={C.accent} colorLight="rgba(91,156,255,0.10)"
             formula="Net Sales − Cost of Goods" />
           <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}          icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"
             formula="└ subtracted from Net Sales" />
@@ -378,16 +387,17 @@ export default function Dashboard() {
                   <div className="chart-subtitle">Net Sales &amp; Gross Profit over time</div>
                 </div>
                 <div className="chart-granularity">
-                  {[{ key: null, label: 'Auto' }, { key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
+                  {[{ key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
                     <button key={opt.label}
                       onClick={() => setGranOverride(opt.key)}
-                      className={`granularity-btn ${activeGran === opt.key || (opt.key === null && !granOverride) ? 'active' : ''}`}
+                      className={`granularity-btn ${activeGran === opt.key ? 'active' : ''}`}
                     >{opt.label}</button>
                   ))}
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={260}>
-                <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 40, left: 0 }}>
+                <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 40, left: 0 }}
+                  animationDuration={1000} animationEasing="ease-in-out">
                   <defs>
                     <linearGradient id="salesLine" x1="0" y1="0" x2="1" y2="0">
                       <stop offset="0%" stopColor={C.accent} />

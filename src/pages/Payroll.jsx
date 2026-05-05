@@ -21,7 +21,7 @@ function calcLate(record, daySched) {
   const si = parseT2(daySched.in), ai = parseT2(record.inTime);
   if (!si || !ai) return 0;
   const diff = differenceInMinutes(ai, si);
-  return diff >= LATE_THRESHOLD_MINUTES ? diff : 0;
+  return diff > LATE_THRESHOLD_MINUTES ? diff : 0;
 }
 
 function getDailySC(transactions, dateStr) {
