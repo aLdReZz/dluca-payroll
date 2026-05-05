@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
-import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, addMonths, subMonths, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
+import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes } from 'date-fns';
 import { FileSpreadsheet, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
@@ -153,9 +153,6 @@ export default function Attendance() {
   // View mode toggle
   const [viewMode, setViewMode] = useState('day'); // 'day' | 'employee'
   const [selectedEmp, setSelectedEmp] = useState(null);
-  // Period toggle — week or full month
-  const [viewPeriod, setViewPeriod] = useState('week'); // 'week' | 'month'
-
   const showToast = (msg, type) => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
@@ -324,39 +321,11 @@ export default function Attendance() {
             <span className="desktop-only">Upload CSV</span>
           </button>
           
-          {/* Week / Month toggle */}
-          <div style={{ display:'flex', background:'var(--surface)', borderRadius:8, padding:2, gap:1 }}>
-            {[['week','Week'],['month','Month']].map(([p, label]) => (
-              <button key={p} onClick={() => {
-                setViewPeriod(p);
-                setSlideKey(k => k + 1);
-                if (p === 'month') {
-                  setCustomStart(format(startOfMonth(currentDate), 'yyyy-MM-dd'));
-                  setCustomEnd(format(endOfMonth(currentDate), 'yyyy-MM-dd'));
-                } else {
-                  setCustomStart(''); setCustomEnd('');
-                }
-              }} style={{
-                padding:'4px 10px', borderRadius:6, border:'none',
-                background: viewPeriod === p ? 'var(--accent)' : 'transparent',
-                color: viewPeriod === p ? '#fff' : 'var(--text-3)',
-                fontSize:11, fontWeight:700, cursor:'pointer', transition:'all 0.15s',
-              }}>{label}</button>
-            ))}
-          </div>
-
           <button className="btn-icon" onClick={() => {
             setSlideDir('left');
             setSlideKey(k => k + 1);
-            if (viewPeriod === 'month') {
-              const prev = subMonths(currentDate, 1);
-              setCurrentDate(prev);
-              setCustomStart(format(startOfMonth(prev), 'yyyy-MM-dd'));
-              setCustomEnd(format(endOfMonth(prev), 'yyyy-MM-dd'));
-            } else {
-              setCustomStart(''); setCustomEnd('');
-              setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; });
-            }
+            setCustomStart(''); setCustomEnd('');
+            setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()-7); return n; });
           }}><ChevronLeft size={18}/></button>
 
           <DateRangePicker
@@ -375,15 +344,8 @@ export default function Attendance() {
           <button className="btn-icon" onClick={() => {
             setSlideDir('right');
             setSlideKey(k => k + 1);
-            if (viewPeriod === 'month') {
-              const next = addMonths(currentDate, 1);
-              setCurrentDate(next);
-              setCustomStart(format(startOfMonth(next), 'yyyy-MM-dd'));
-              setCustomEnd(format(endOfMonth(next), 'yyyy-MM-dd'));
-            } else {
-              setCustomStart(''); setCustomEnd('');
-              setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
-            }
+            setCustomStart(''); setCustomEnd('');
+            setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
           }}><ChevronRight size={18}/></button>
         </div>
       </div>

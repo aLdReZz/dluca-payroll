@@ -165,15 +165,6 @@ export default function Payroll() {
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* Pending OT alert */}
-        {totals.pendingOT > 0 && (
-          <div style={{ display: 'flex', gap: 8 }}>
-            <div style={{ padding: '7px 14px', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.2)', borderRadius: 20, fontSize: 12, color: 'var(--yellow)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <AlertCircle size={12} />{minsToHr(totals.pendingOT)} OT pending approval
-            </div>
-          </div>
-        )}
-
         {/* Summary cards */}
         <div className="metric-grid">
           {[
@@ -202,42 +193,55 @@ export default function Payroll() {
 
           {empPayroll.map(ep => (
             <div key={ep.emp.id} style={{ borderBottom: '1px solid var(--glass-border)' }}>
-              {/* Summary row */}
+              {/* Summary row — aligned to desktop header grid */}
               <div
                 onClick={() => setExpandedEmp(expandedEmp === ep.emp.id ? null : ep.emp.id)}
+                className="desktop-only"
+                style={{ cursor: 'pointer', padding: '12px 16px', display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', alignItems: 'center', transition: 'background 0.15s' }}
+                onMouseEnter={e => e.currentTarget.style.background = 'var(--surface)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ color: 'var(--text-3)', flexShrink: 0 }}>{expandedEmp === ep.emp.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{ep.emp.name[0]}</div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{ep.emp.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{ep.emp.role} · ₱{ep.emp.rate}/hr</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>₱{ep.emp.rate}/hr</span>
+                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{minsToHr(ep.regMinsTotal)}</span>
+                <span style={{ fontSize: 12 }}>
+                  {ep.otMinsTotal > 0
+                    ? <span style={{ color: ep.approvedOTMins > 0 ? 'var(--green)' : ep.pendingOTMins > 0 ? 'var(--yellow)' : 'var(--red)' }}>
+                        {minsToHr(ep.otMinsTotal)} {ep.pendingOTMins > 0 && '⏳'}
+                      </span>
+                    : <span style={{ color: 'var(--text-3)' }}>—</span>}
+                </span>
+                <span style={{ fontSize: 12, color: ep.lateMinsTotal > 0 ? 'var(--red)' : 'var(--text-3)' }}>{ep.lateMinsTotal > 0 ? `${ep.lateMinsTotal}m` : '—'}</span>
+                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{peso(ep.regPay)}</span>
+                <span style={{ fontSize: 12, color: 'var(--green)' }}>{ep.otPay > 0 ? peso(ep.otPay) : '—'}</span>
+                <span style={{ fontSize: 12, color: 'var(--red)' }}>{ep.lateDed > 0 ? `−${peso(ep.lateDed)}` : '—'}</span>
+                <span style={{ fontSize: 12, color: 'var(--green)' }}>{ep.scTotal > 0 ? peso(ep.scTotal) : '—'}</span>
+                <span style={{ fontWeight: 800, color: 'var(--accent)', fontSize: 14 }}>{peso(ep.netSalary)}</span>
+              </div>
+              {/* Mobile summary row */}
+              <div
+                onClick={() => setExpandedEmp(expandedEmp === ep.emp.id ? null : ep.emp.id)}
+                className="mobile-only"
                 style={{ cursor: 'pointer', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10, transition: 'background 0.15s' }}
                 onMouseEnter={e => e.currentTarget.style.background = 'var(--surface)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
               >
-                {/* Expand icon */}
                 <div style={{ flexShrink: 0, color: 'var(--text-3)' }}>
                   {expandedEmp === ep.emp.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </div>
-                {/* Avatar */}
                 <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{ep.emp.name[0]}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{ep.emp.name}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{ep.emp.role} · ₱{ep.emp.rate}/hr</div>
                 </div>
-                {/* Stats — desktop inline */}
-                <div className="desktop-only" style={{ display: 'flex', gap: 24, alignItems: 'center', fontSize: 12 }}>
-                  <span style={{ color: 'var(--text-2)', minWidth: 50 }}>{minsToHr(ep.regMinsTotal)}</span>
-                  <span style={{ minWidth: 70 }}>
-                    {ep.otMinsTotal > 0
-                      ? <span style={{ color: ep.approvedOTMins > 0 ? 'var(--green)' : ep.pendingOTMins > 0 ? 'var(--yellow)' : 'var(--red)' }}>
-                          {minsToHr(ep.otMinsTotal)} {ep.pendingOTMins > 0 && '⏳'}
-                        </span>
-                      : <span style={{ color: 'var(--text-3)' }}>—</span>}
-                  </span>
-                  <span style={{ minWidth: 60, color: ep.lateMinsTotal > 0 ? 'var(--red)' : 'var(--text-3)' }}>{ep.lateMinsTotal > 0 ? `${ep.lateMinsTotal}m` : '—'}</span>
-                  <span style={{ minWidth: 80, color: 'var(--text-2)' }}>{peso(ep.regPay)}</span>
-                  <span style={{ minWidth: 80, color: 'var(--green)' }}>{ep.otPay > 0 ? peso(ep.otPay) : '—'}</span>
-                  <span style={{ minWidth: 70, color: 'var(--red)' }}>{ep.lateDed > 0 ? `−${peso(ep.lateDed)}` : '—'}</span>
-                  <span style={{ minWidth: 90, color: 'var(--green)' }}>{ep.scTotal > 0 ? peso(ep.scTotal) : '—'}</span>
-                  <span style={{ minWidth: 100, fontWeight: 800, color: 'var(--accent)', fontSize: 14 }}>{peso(ep.netSalary)}</span>
-                </div>
-                {/* Mobile net pay */}
-                <div className="mobile-only" style={{ textAlign: 'right' }}>
+                <div style={{ textAlign: 'right' }}>
                   <div style={{ fontWeight: 800, color: 'var(--accent)', fontSize: 14 }}>{peso(ep.netSalary)}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-3)' }}>+ {peso(ep.scTotal)} SC</div>
                 </div>
@@ -246,55 +250,50 @@ export default function Payroll() {
               {/* Expanded day-by-day */}
               {expandedEmp === ep.emp.id && (
                 <div style={{ background: 'var(--bg-2)', borderTop: '1px solid var(--glass-border)', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {ep.days.map(d => (
-                    <div key={d.ds} style={{ background: 'var(--surface)', border: '1px solid var(--glass-border)', borderRadius: 10, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-1)', minWidth: 60 }}>{d.date}</span>
-                        <span style={{ fontSize: 11, color: 'var(--text-3)', minWidth: 28 }}>{d.dn}</span>
-                        <StatusBadge status={d.status} />
-                        {d.paid > 0 && <span style={{ fontSize: 12, color: 'var(--text-2)' }}>Worked {minsToHr(d.paid)}</span>}
-                        <div style={{ flex: 1 }} />
-                        <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--accent)' }}>{peso(((d.reg / 60) * (ep.emp.rate || 0)) + ((d.otStatus === 'approved' ? d.ot : 0) / 60 * (ep.emp.rate || 0) * 1.25))}</span>
-                      </div>
-
-                      {/* OT row */}
-                      {d.ot > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'var(--surface-2)', borderRadius: 8, flexWrap: 'wrap' }}>
-                          <Clock size={12} color="var(--yellow)" />
-                          <span style={{ fontSize: 12, color: 'var(--yellow)', fontWeight: 600 }}>OT: {minsToHr(d.ot)}</span>
-                          <span style={{ fontSize: 11, color: 'var(--text-3)' }}>({d.otStatus || 'pending'})</span>
-                          <div style={{ flex: 1 }} />
-                          {d.otStatus !== 'approved' && (
-                            <button onClick={() => approveOT(d.otKey)} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)', borderRadius: 6, color: 'var(--green)', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}><Check size={11} />Approve</button>
-                          )}
-                          {d.otStatus !== 'rejected' && (
-                            <button onClick={() => rejectOT(d.otKey)} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)', borderRadius: 6, color: 'var(--red)', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}><X size={11} />Reject</button>
-                          )}
-                          {d.otStatus === 'approved' && <span style={{ fontSize: 11, color: 'var(--green)', fontWeight: 700 }}>+{peso((d.ot / 60) * (ep.emp.rate || 0) * 1.25)}</span>}
-                        </div>
-                      )}
-
-                      {/* Late row */}
-                      {d.late > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'var(--surface-2)', borderRadius: 8, flexWrap: 'wrap' }}>
-                          <AlertCircle size={12} color={d.forgiven ? 'var(--text-3)' : 'var(--red)'} />
-                          <span style={{ fontSize: 12, color: d.forgiven ? 'var(--text-3)' : 'var(--red)', fontWeight: 600, textDecoration: d.forgiven ? 'line-through' : 'none' }}>Late {d.late}m</span>
-                          {!d.forgiven && <span style={{ fontSize: 11, color: 'var(--red)' }}>−{peso((d.late / 60) * (ep.emp.rate || 0))}</span>}
-                          {d.forgiven && <span style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600 }}>Forgiven</span>}
-                          <div style={{ flex: 1 }} />
-                          {!d.forgiven
-                            ? <button onClick={() => forgiveLate(d.lateKey)} style={{ padding: '4px 10px', background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)', borderRadius: 6, color: 'var(--green)', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Forgive</button>
-                            : <button onClick={() => unforgiveLate(d.lateKey)} style={{ padding: '4px 10px', background: 'var(--surface-3)', border: '1px solid var(--glass-border)', borderRadius: 6, color: 'var(--text-3)', fontSize: 11, cursor: 'pointer' }}>Undo</button>
-                          }
-                        </div>
-                      )}
-
-                      {/* SC share */}
-                      {d.sc > 0 && (
-                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>SC share: <span style={{ color: 'var(--green)', fontWeight: 600 }}>{peso(d.sc)}</span></div>
-                      )}
+                  {/* Day column headers — align with desktop header grid */}
+                  <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', padding: '6px 10px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--glass-border)' }}>
+                    <span>Date</span><span>Status</span><span>Paid</span><span>OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
+                  </div>
+                  {ep.days.map(d => {
+                    const regPay = (d.reg / 60) * (ep.emp.rate || 0);
+                    const otPay = d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
+                    const lateDed = !d.forgiven ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
+                    const total = regPay + otPay;
+                    return (
+                    <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '200px 70px 80px 90px 80px 90px 90px 80px 100px 110px', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center' }}>
+                      <span style={{ fontWeight: 700, color: 'var(--text-1)' }}>{d.date} <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span></span>
+                      <span><StatusBadge status={d.status} /></span>
+                      <span style={{ color: 'var(--text-2)' }}>{d.paid > 0 ? minsToHr(d.paid) : '—'}</span>
+                      <span>
+                        {d.ot > 0 ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(251,191,36,0.08)', borderRadius: 4, color: 'var(--yellow)', fontWeight: 600, fontSize: 10, flexWrap: 'wrap' }}>
+                            <Clock size={10} />{minsToHr(d.ot)}
+                            {d.otStatus !== 'approved' && d.otStatus !== 'rejected' && (
+                              <><button onClick={() => approveOT(d.otKey)} style={{ padding: '1px 4px', background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)', borderRadius: 3, color: 'var(--green)', fontSize: 9, fontWeight: 700, cursor: 'pointer' }}><Check size={9} /></button>
+                              <button onClick={() => rejectOT(d.otKey)} style={{ padding: '1px 4px', background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)', borderRadius: 3, color: 'var(--red)', fontSize: 9, fontWeight: 700, cursor: 'pointer' }}><X size={9} /></button></>
+                            )}
+                          </span>
+                        ) : <span style={{ color: 'var(--text-3)' }}>—</span>}
+                      </span>
+                      <span>
+                        {d.late > 0 ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: d.forgiven ? 'rgba(255,255,255,0.03)' : 'rgba(248,113,113,0.06)', borderRadius: 4, color: d.forgiven ? 'var(--text-3)' : 'var(--red)', fontWeight: 600, fontSize: 10, flexWrap: 'wrap', textDecoration: d.forgiven ? 'line-through' : 'none' }}>
+                            {d.late}m
+                            {!d.forgiven
+                              ? <button onClick={() => forgiveLate(d.lateKey)} style={{ padding: '1px 4px', background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)', borderRadius: 3, color: 'var(--green)', fontSize: 9, fontWeight: 700, cursor: 'pointer' }}>Forgive</button>
+                              : <button onClick={() => unforgiveLate(d.lateKey)} style={{ padding: '1px 4px', background: 'var(--surface-3)', border: '1px solid var(--glass-border)', borderRadius: 3, color: 'var(--text-3)', fontSize: 9, cursor: 'pointer' }}>Undo</button>
+                            }
+                          </span>
+                        ) : <span style={{ color: 'var(--text-3)' }}>—</span>}
+                      </span>
+                      <span style={{ fontWeight: 600, color: 'var(--text-1)' }}>{d.paid > 0 ? peso(regPay) : '—'}</span>
+                      <span style={{ fontWeight: 600, color: otPay > 0 ? 'var(--green)' : 'var(--text-3)' }}>{otPay > 0 ? peso(otPay) : '—'}</span>
+                      <span style={{ fontWeight: 600, color: lateDed > 0 ? 'var(--red)' : 'var(--text-3)' }}>{lateDed > 0 ? `−${peso(lateDed)}` : '—'}</span>
+                      <span style={{ fontWeight: 600, color: d.sc > 0 ? 'var(--green)' : 'var(--text-3)' }}>{d.sc > 0 ? peso(d.sc) : '—'}</span>
+                      <span style={{ fontWeight: 700, color: 'var(--accent)', textAlign: 'right' }}>{peso(total)}</span>
                     </div>
-                  ))}
+                    );
+                  })}
 
                   {/* Employee totals */}
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 10, borderTop: '1px solid var(--glass-border)', marginTop: 4, alignItems: 'center' }}>
