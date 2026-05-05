@@ -286,18 +286,18 @@ export default function Payroll() {
                   })}
 
                   {/* Employee totals */}
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 10, borderTop: '1px solid var(--glass-border)', marginTop: 4, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-evenly', flexWrap: 'wrap', gap: '8px 16px', padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 10, borderTop: '1px solid var(--glass-border)', marginTop: 4, alignItems: 'center' }}>
                     {[['Reg Pay', peso(ep.regPay), 'var(--text-1)'], ['OT Pay', peso(ep.otPay), 'var(--green)'], ['Late Ded', `−${peso(ep.lateDed)}`, 'var(--red)'],
                       ...(ep.adjIncome > 0 ? [['+Income', peso(ep.adjIncome), 'var(--green)']] : []),
                       ...(ep.adjDed > 0 ? [['−Deduct', `−${peso(ep.adjDed)}`, 'var(--red)']] : []),
                       ['SC Share', peso(ep.scTotal), 'var(--green)'], ['Net Salary', peso(ep.netSalary), 'var(--accent)']].map(([l, v, c]) => (
-                      <div key={l} style={{ textAlign: 'center' }}>
+                      <div key={l} style={{ textAlign: 'center', flex: '0 0 auto' }}>
                         <div style={{ fontSize: 9, color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{l}</div>
                         <div style={{ fontSize: 14, fontWeight: 800, color: c }}>{v}</div>
                       </div>
                     ))}
                     <button onClick={e => { e.stopPropagation(); setPayslipModal({ ep, periodLabel }); }}
-                      style={{ marginLeft: 'auto', padding: '7px 16px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                      style={{ padding: '7px 16px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                       🧾 Payslip
                     </button>
                   </div>

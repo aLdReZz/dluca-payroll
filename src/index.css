@@ -286,6 +286,9 @@ button:active { transform: scale(0.97); }
 }
 .input-group { display: flex; flex-direction: column; gap: 6px; }
 .input[type="time"] { color-scheme: dark; }
+.no-spinner::-webkit-inner-spin-button,
+.no-spinner::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.no-spinner { -moz-appearance: textfield; }
 
 input[type="time"]::-webkit-calendar-picker-indicator {
   cursor: pointer;

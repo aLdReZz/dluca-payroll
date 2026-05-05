@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Edit2, Trash2, Clock, ChevronDown, Check, User, Calendar } from 'lucide-react';
+import PayslipModal from './PayslipModal';
 import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
@@ -108,7 +109,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
+  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -123,6 +124,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [editInTime, setEditInTime]     = useState('');
   const [editOutTime, setEditOutTime]   = useState('');
   const [expandedOT, setExpandedOT]     = useState(null);
+  const [showAdjForm, setShowAdjForm] = useState(false);
+  const [adjType,    setAdjType]      = useState('income');
+  const [adjLabel,   setAdjLabel]     = useState('');
+  const [adjAmount,  setAdjAmount]    = useState('');
+  const [adjDate,    setAdjDate]      = useState('');
+  const [adjExpanded, setAdjExpanded] = useState(false);
+  const [adjDateOpen, setAdjDateOpen] = useState(false);
+  const [profilePayslip, setProfilePayslip] = useState(false);
+  const adjDateRef = useRef(null);
 
   // Profile editing state
   const [profName, setProfName]         = useState(employee.name || '');
@@ -151,6 +161,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     function handler(e) {
       if (hireDateRef.current && !hireDateRef.current.contains(e.target)) setHireDateOpen(false);
       if (statusRef.current   && !statusRef.current.contains(e.target))   setStatusOpen(false);
+      if (adjDateRef.current  && !adjDateRef.current.contains(e.target))  setAdjDateOpen(false);
     }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -203,7 +214,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       if (e.key !== 'Escape') return;
       if (statusOpen)     { setStatusOpen(false);    return; }
       if (hireDateOpen)   { setHireDateOpen(false);  return; }
+      if (adjDateOpen)    { setAdjDateOpen(false);   return; }
       if (expandedOT)     { setExpandedOT(null);     return; }
+      if (showAdjForm)    { setShowAdjForm(false);   return; }
       if (editingCell)    { setEditingCell(null);    return; }
       if (showRateForm)   { setShowRateForm(false);  return; }
       if (confirmDelete)  { setConfirmDelete(false); return; }
@@ -211,7 +224,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
-  }, [statusOpen, hireDateOpen, expandedOT, editingCell, showRateForm, confirmDelete, onClose]);
+  }, [statusOpen, hireDateOpen, adjDateOpen, expandedOT, showAdjForm, editingCell, showRateForm, confirmDelete, onClose]);
 
   const rangeStart = useMemo(() => { try { return new Date(customStart + 'T00:00:00'); } catch { return new Date(); } }, [customStart]);
   const rangeEnd   = useMemo(() => { try { return new Date(customEnd   + 'T00:00:00'); } catch { return new Date(); } }, [customEnd]);
@@ -294,6 +307,28 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const totalEarnings = (totalPaidWithOT / 60 * (employee.rate || 0))
     .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
+
+  // Build payslip-compatible data for the period
+  const payslipEp = useMemo(() => {
+    const r = employee.rate || 0;
+    const regPay = (totals.paid / 60) * r;
+    const otPay  = (approvedOtMins / 60) * r * 1.25;
+    const daysForPS = logs.map(l => ({ status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: l.isLate ? 1 : 0, appLate: 0, sc: 0, forgiven: false }));
+    return {
+      emp: employee,
+      days: daysForPS,
+      regMinsTotal: totals.paid,
+      approvedOTMins: approvedOtMins,
+      lateMinsTotal: 0,
+      appliedLateMins: 0,
+      scTotal: 0,
+      regPay,
+      otPay,
+      lateDed: 0,
+      periodAdj: (employee.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd),
+      netSalary: regPay + otPay,
+    };
+  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd]);
 
   function openEdit(log, field) {
     setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });
@@ -533,6 +568,124 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           </div>
         )}
       </div>
+
+      {/* Collapsible Adjustments */}
+      {(() => {
+        const periodAdj = (employee.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
+        const periodAdjIncome = periodAdj.filter(a => a.type === 'income').reduce((s, a) => s + a.amount, 0);
+        const periodAdjDed = periodAdj.filter(a => a.type === 'deduction').reduce((s, a) => s + a.amount, 0);
+        const defaultDate = (() => {
+          const today = format(new Date(), 'yyyy-MM-dd');
+          if (today >= customStart && today <= customEnd) return today;
+          return customStart;
+        })();
+
+        return (
+          <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
+            {/* Header — click to toggle */}
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 14px' }}>
+              <div onClick={() => setAdjExpanded(e => !e)}
+                style={{ display:'flex', alignItems:'center', gap:10, cursor:'pointer', userSelect:'none', flex:1, minWidth:0 }}>
+                <span style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', flexShrink:0 }}>Adjustments</span>
+                <span style={{ display:'flex', gap:8, fontSize:10 }}>
+                  {periodAdjIncome > 0 && <span style={{ color:'var(--green)', fontWeight:700 }}>+₱{periodAdjIncome.toFixed(2)}</span>}
+                  {periodAdjDed > 0 && <span style={{ color:'var(--red)', fontWeight:700 }}>−₱{periodAdjDed.toFixed(2)}</span>}
+                  {periodAdjIncome === 0 && periodAdjDed === 0 && <span style={{ color:'var(--text-3)' }}>—</span>}
+                </span>
+                <ChevronDown size={14} color="var(--text-3)" style={{ transform: adjExpanded ? 'rotate(180deg)' : 'none', transition:'0.2s', flexShrink:0 }} />
+              </div>
+              <button onClick={e => { e.stopPropagation(); setShowAdjForm(f => !f); setAdjType('income'); setAdjLabel(''); setAdjAmount(''); setAdjDate(defaultDate); }}
+                style={{ padding:'4px 10px', background: showAdjForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:7, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', flexShrink:0 }}>
+                {showAdjForm ? 'Cancel' : '+ Add'}
+              </button>
+            </div>
+
+            {adjExpanded && (
+              <div style={{ padding:'0 14px 12px 14px', display:'flex', flexDirection:'column', gap:10 }}>
+                {showAdjForm && (
+                  <div style={{ padding:'10px', background:'var(--bg-2)', borderRadius:8, border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:8 }}>
+                    <div style={{ display:'flex', gap:0, background:'var(--surface-2)', borderRadius:7, padding:2, width:'fit-content' }}>
+                      <button onClick={() => setAdjType('income')}
+                        style={{ padding:'5px 14px', border:'none', borderRadius:6, fontSize:11, fontWeight:600, cursor:'pointer',
+                          background: adjType==='income' ? 'var(--green)' : 'transparent',
+                          color: adjType==='income' ? '#000' : 'var(--text-3)' }}>+ Income</button>
+                      <button onClick={() => setAdjType('deduction')}
+                        style={{ padding:'5px 14px', border:'none', borderRadius:6, fontSize:11, fontWeight:600, cursor:'pointer',
+                          background: adjType==='deduction' ? 'var(--red)' : 'transparent',
+                          color: adjType==='deduction' ? '#fff' : 'var(--text-3)' }}>− Deduction</button>
+                    </div>
+                    <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap:8 }}>
+                      <div>
+                        <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Label</div>
+                        <input style={inputStyle} value={adjLabel} onChange={e => setAdjLabel(e.target.value)} placeholder="e.g. Performance Bonus" />
+                      </div>
+                      <div>
+                        <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Amount (₱)</div>
+                        <input className="no-spinner" style={{ ...inputStyle, MozAppearance:'textfield' }} type="number" step="0.01" min="0" value={adjAmount} onChange={e => setAdjAmount(e.target.value)} placeholder="0.00" />
+                      </div>
+                      <div ref={adjDateRef} style={{ gridColumn: isMobile ? 'span 1' : 'span 2', position:'relative' }}>
+                        <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Date</div>
+                        <button type="button" onClick={() => setAdjDateOpen(o => !o)}
+                          style={{ ...inputStyle, display:'flex', alignItems:'center', gap:6, cursor:'pointer', width:'100%', background:'var(--surface-2)' }}>
+                          <Calendar size={11} color="var(--accent)" />
+                          <span style={{ color: adjDate ? 'var(--text-1)' : 'var(--text-3)' }}>
+                            {adjDate ? format(new Date(adjDate+'T00:00:00'), 'MMM d, yyyy') : 'Select date'}
+                          </span>
+                        </button>
+                        {adjDateOpen && (
+                          <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260 }}>
+                            <MiniCalendar
+                              rangeStart={adjDate ? new Date(adjDate+'T00:00:00') : null}
+                              rangeEnd={adjDate ? new Date(adjDate+'T00:00:00') : null}
+                              onDateClick={(d) => { setAdjDate(format(d,'yyyy-MM-dd')); setAdjDateOpen(false); }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ display:'flex', gap:6, justifyContent:'flex-end' }}>
+                      <button onClick={() => { setShowAdjForm(false); }}
+                        style={{ padding:'6px 12px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+                      <button onClick={() => {
+                        if (!adjLabel.trim() || !adjAmount || !adjDate) return;
+                        addAdjustment(employee.id, { type: adjType, label: adjLabel.trim(), amount: parseFloat(adjAmount), date: adjDate });
+                        setShowAdjForm(false);
+                      }}
+                        style={{ padding:'6px 14px', background: adjType==='income' ? 'var(--green)' : 'var(--red)', border:'none', borderRadius:7, color: adjType==='income' ? '#000' : '#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>
+                        Add {adjType==='income' ? 'Income' : 'Deduction'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {periodAdj.length === 0 ? (
+                  <div style={{ padding:'6px 0', fontSize:11, color:'var(--text-3)', textAlign:'center' }}>No adjustments in this period.</div>
+                ) : (
+                  <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
+                    {[...periodAdj].sort((a, b) => new Date(b.date) - new Date(a.date)).map(adj => (
+                      <div key={adj.id} style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 10px', background:'var(--bg-2)', borderRadius:8, border:'1px solid var(--glass-border)' }}>
+                        <span style={{ padding:'2px 7px', borderRadius:99, fontSize:10, fontWeight:700,
+                          background: adj.type==='income' ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.1)',
+                          color: adj.type==='income' ? 'var(--green)' : 'var(--red)' }}>
+                          {adj.type==='income' ? '+' : '−'}₱{adj.amount.toFixed(2)}
+                        </span>
+                        <span style={{ flex:1, fontSize:12, fontWeight:600, color:'var(--text-1)', minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{adj.label}</span>
+                        <span style={{ fontSize:10, color:'var(--text-3)', flexShrink:0 }}>{format(new Date(adj.date+'T00:00:00'), 'MMM d, yyyy')}</span>
+                        <button onClick={() => removeAdjustment(employee.id, adj.id)}
+                          style={{ padding:'2px 4px', background:'none', border:'none', cursor:'pointer', color:'var(--text-3)', flexShrink:0, borderRadius:4 }}
+                          onMouseEnter={e => { e.currentTarget.style.background = 'rgba(248,113,113,0.1)'; e.currentTarget.style.color = 'var(--red)'; }}
+                          onMouseLeave={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--text-3)'; }}>
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 
@@ -705,7 +858,11 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{ display:'flex', alignItems:'center', gap:5, padding:'10px 14px', fontSize:12, fontWeight:600, background:'none', border:'none', cursor:'pointer', color:activeTab===tab.id?'var(--accent)':'var(--text-3)', borderBottom:`2px solid ${activeTab===tab.id?'var(--accent)':'transparent'}`, transition:'all 0.15s', whiteSpace:'nowrap' }}>{tab.icon}{tab.label}</button>
         ))}
         {activeTab === 'log' && (
-          <div style={{ marginLeft:'auto', paddingRight:12 }}>
+          <div style={{ marginLeft:'auto', paddingRight:12, display:'flex', alignItems:'center', gap:8 }}>
+            <button onClick={() => setProfilePayslip(true)}
+              className="btn btn-ghost btn-sm" style={{ gap:4, fontSize:11 }}>
+              🧾 Payslip
+            </button>
             <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd} onChange={handleRangeChange} />
           </div>
         )}
@@ -738,16 +895,25 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     </div>
   );
 
-  if (isMobile) {
-    return <div style={{ position:'fixed', inset:0, zIndex:2000, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>;
-  }
-
   return (
-    <div style={{ position:'fixed', inset:0, zIndex:2000, background:'rgba(0,0,0,0.6)', backdropFilter:'blur(4px)', display:'flex', alignItems:'center', justifyContent:'center', padding:'20px 16px' }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()}
-        style={{ width:'100%', maxWidth:modalMaxW, maxHeight:'88vh', background:'var(--bg-2)', border:'1px solid var(--glass-border)', borderRadius:20, display:'flex', flexDirection:'column', overflow:'hidden', boxShadow:'var(--shadow-lg)' }}>
-        {inner}
-      </div>
-    </div>
+    <>
+      {profilePayslip && (
+        <PayslipModal
+          ep={payslipEp}
+          periodLabel={`${format(new Date(customStart+'T00:00:00'), 'MMM d')} – ${format(new Date(customEnd+'T00:00:00'), 'MMM d, yyyy')}`}
+          onClose={() => setProfilePayslip(false)}
+        />
+      )}
+      {isMobile
+        ? <div style={{ position:'fixed', inset:0, zIndex:2000, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>
+        : (
+          <div style={{ position:'fixed', inset:0, zIndex:2000, background:'rgba(0,0,0,0.6)', backdropFilter:'blur(4px)', display:'flex', alignItems:'center', justifyContent:'center', padding:'20px 16px' }} onClick={onClose}>
+            <div onClick={e => e.stopPropagation()}
+              style={{ width:'100%', maxWidth:modalMaxW, maxHeight:'88vh', background:'var(--bg-2)', border:'1px solid var(--glass-border)', borderRadius:20, display:'flex', flexDirection:'column', overflow:'hidden', boxShadow:'var(--shadow-lg)' }}>
+              {inner}
+            </div>
+          </div>
+        )}
+    </>
   );
 }

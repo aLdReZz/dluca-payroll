@@ -247,6 +247,21 @@ export function AppProvider({ children }) {
     setIncomeEntries(prev => [{ ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() }, ...prev]);
   }
 
+  function addAdjustment(empId, adjustment) {
+    setEmployees(prev => prev.map(e => {
+      if (e.id !== empId) return e;
+      const adj = { ...adjustment, id: Date.now().toString(), createdAt: new Date().toISOString() };
+      return { ...e, adjustments: [...(e.adjustments || []), adj] };
+    }));
+  }
+
+  function removeAdjustment(empId, adjId) {
+    setEmployees(prev => prev.map(e => {
+      if (e.id !== empId) return e;
+      return { ...e, adjustments: (e.adjustments || []).filter(a => a.id !== adjId) };
+    }));
+  }
+
   function approveOT(key)    { setOtApprovals(prev => ({ ...prev, [key]: 'approved' })); }
   function rejectOT(key)     { setOtApprovals(prev => ({ ...prev, [key]: 'rejected' })); }
   function unsetOT(key)      { setOtApprovals(prev => { const n={...prev}; delete n[key]; return n; }); }
@@ -261,6 +276,7 @@ export function AppProvider({ children }) {
       upsertEmployee, deleteEmployee, updateEmployeeSchedule, updateEmployeeRate,
       saveWeekSchedule, getWeekSchedule,
       addExpense, deleteExpense, addIncomeEntry,
+      addAdjustment, removeAdjustment,
       approveOT, rejectOT, unsetOT, forgiveLate, unforgiveLate,
     }}>
       {children}
