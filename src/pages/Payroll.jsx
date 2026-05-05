@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Us
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso } from '../lib/utils';
-import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, getEffectivePaidMins } from '../lib/attendanceUtils';
+import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
 import PayslipModal from '../components/PayslipModal';
 
@@ -98,15 +98,11 @@ export default function Payroll() {
       const daySched = getWeekSchedule(emp, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
       const rec = recordMap.get(`${emp.name}_${ds}`);
-      const effectivePaid = getEffectivePaidMins(rec, daySched);
-      let schedMins = 0;
-      if (!isOff && daySched?.in && daySched?.out) {
-        const si = parseT2(daySched.in), so = parseT2(daySched.out);
-        if (si && so) { let d = differenceInMinutes(so, si); if (d < 0) d += 1440; if (d >= 300) d -= 60; schedMins = d; }
-      }
+      const { paidMins: effectivePaid, otMins, schedMins: rawSched } = calcDailyPaid(rec, daySched);
+      const reg = effectivePaid;
+      const ot  = otMins;
+      const schedMins = rawSched >= 300 ? rawSched - 60 : rawSched;
       const late = calcLate(rec, daySched);
-      const reg = Math.min(effectivePaid, schedMins > 0 ? Math.max(schedMins - late, 0) : effectivePaid);
-      const ot  = Math.max(effectivePaid - (schedMins > 0 ? schedMins : effectivePaid), 0);
       const otKey = `${emp.name}_${ds}`;
       const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
       const lateKey = `${emp.name}_${ds}`;
@@ -115,7 +111,7 @@ export default function Payroll() {
       let sc = 0;
       if (pool > 0 && rec && effectivePaid > 0 && !rec.missingClockOut) {
         const dayRecs = (recordsByDate.get(ds) || []).filter(r => (r.paidMinutes || 0) > 0 && !r.missingClockOut);
-        const totalMins = dayRecs.reduce((s, r) => s + getEffectivePaidMins(r, (() => { const ws = format(startOfWeek(day,{weekStartsOn:1}),'yyyy-MM-dd'); return getWeekSchedule(employees.find(e=>e.name===r.staff)||{},ws)?.[dn]; })()), 0);
+        const totalMins = dayRecs.reduce((s, r) => s + calcDailyPaid(r, (() => { const ws = format(startOfWeek(day,{weekStartsOn:1}),'yyyy-MM-dd'); return getWeekSchedule(employees.find(e=>e.name===r.staff)||{},ws)?.[dn]; })()).paidMins, 0);
         if (totalMins > 0) sc = (effectivePaid / totalMins) * pool;
       }
       regMinsTotal += reg; otMinsTotal += ot;
@@ -188,7 +184,7 @@ export default function Payroll() {
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           {/* Desktop header */}
           <div className="desktop-only" style={{ display: 'grid', gridTemplateColumns: '2fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)' }}>
-            {['Employee', 'Reg Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
+            {['Employee', 'Paid Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
               <div key={h} style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{h}</div>
             ))}
           </div>
@@ -211,7 +207,7 @@ export default function Payroll() {
                     <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{ep.emp.role} · ₱{ep.emp.rate}/hr</div>
                   </div>
                 </div>
-                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{minsToHr(ep.regMinsTotal)}</span>
+                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{minsToHr(ep.regMinsTotal + ep.approvedOTMins)}</span>
                 <span style={{ fontSize: 12 }}>
                   {ep.approvedOTMins > 0
                     ? <span style={{ color: 'var(--green)' }}>{minsToHr(ep.approvedOTMins)}</span>
@@ -263,7 +259,7 @@ export default function Payroll() {
                       <span style={{ fontWeight: 700, color: 'var(--text-1)' }}>{d.date}</span>
                       <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span>
                       <span><StatusBadge status={d.status} /></span>
-                      <span style={{ color: 'var(--text-2)' }}>{d.paid > 0 ? minsToHr(d.paid) : '—'}</span>
+                      <span style={{ color: 'var(--text-2)' }}>{d.reg > 0 ? minsToHr(d.reg) : '—'}</span>
                       <span>
                         {d.ot > 0 && d.otStatus === 'approved' ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(52,211,153,0.08)', borderRadius: 4, color: 'var(--green)', fontWeight: 600, fontSize: 10 }}>

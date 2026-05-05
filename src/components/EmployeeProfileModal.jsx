@@ -6,7 +6,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOf
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange } from '../lib/utils';
-import { getEffectivePaidMins, LATE_THRESHOLD_MINUTES } from '../lib/attendanceUtils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function parseTime(t) {
@@ -245,34 +245,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     if (record) {
       if (record.inTime && record.outTime) {
         loginMins = calcMins(record.inTime, record.outTime); // raw clock-in → clock-out
-
-        if (!isOff && sInStr) {
-          const schedStart = parseTime(sInStr);
-          const clockIn    = parseTime(record.inTime);
-          const clockOut   = parseTime(record.outTime);
-
-          if (schedStart && clockIn && clockOut) {
-            // Strip early clock-in: only count from scheduled start
-            const earlyMins = Math.max(differenceInMinutes(schedStart, clockIn), 0);
-            const lateMins  = Math.max(differenceInMinutes(clockIn, schedStart), 0);
-            let workMins = Math.max(loginMins - earlyMins, 0);
-
-            // Deduct 1h lunch if effective work time >= 5h
-            if (workMins >= 300) workMins -= 60;
-
-            // Scheduled paid = schedule duration minus lunch (if schedule >= 5h)
-            const schedPaid = schedMins >= 300 ? schedMins - 60 : schedMins;
-
-            // Cap at scheduled paid minus late minutes
-            const maxPaid = Math.max(schedPaid - lateMins, 0);
-            paidMins    = Math.min(workMins, maxPaid);
-            otCalcMins  = Math.max(workMins - schedPaid, 0); // excess beyond schedule = OT
-          } else {
-            paidMins = record.paidMinutes || 0;
-          }
-        } else {
-          paidMins = record.paidMinutes || 0;
-        }
+        const result = calcDailyPaid(record, daySched);
+        paidMins   = result.paidMins;
+        otCalcMins = result.otMins;
       }
       status = 'PRESENT';
     }

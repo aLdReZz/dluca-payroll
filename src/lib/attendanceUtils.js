@@ -19,19 +19,64 @@ export function parseTime(t) {
 }
 
 /**
- * Returns the effective paid minutes for a given attendance record + day schedule.
- * Strips time worked BEFORE the scheduled start (early clock-in is unpaid).
- * Returns 0 for missing clock-outs or no record.
+ * Calculates daily paid minutes and OT minutes from raw attendance record + schedule.
+ * This is the single source of truth used by both Attendance (Employee Profile)
+ * and Payroll pages.  All deductions (early clock-in stripping, late penalty,
+ * lunch break) are applied consistently.
+ *
+ * Returns { paidMins, otMins, schedMins } where:
+ *   - paidMins: regular paid minutes after all deductions
+ *   - otMins:   overtime minutes (work beyond scheduled hours)
+ *   - schedMins: raw schedule duration in minutes (no lunch deduction applied yet)
  */
-export function getEffectivePaidMins(rec, daySched) {
-  if (!rec || rec.missingClockOut) return 0;
-  const raw = rec.paidMinutes || 0;
-  if (!raw) return 0;
-  if (!daySched || daySched.isOff || !daySched.in) return raw;
-  const si = parseTime(daySched.in);
-  const ai = parseTime(rec.inTime);
-  if (!si || !ai) return raw;
-  // Minutes clocked in before the scheduled start — not compensated
-  const earlyMins = Math.max(differenceInMinutes(si, ai), 0);
-  return Math.max(raw - earlyMins, 0);
+export function calcDailyPaid(record, daySched) {
+  const noHours = { paidMins: 0, otMins: 0, schedMins: 0 };
+
+  if (!record || record.missingClockOut || !record.inTime || !record.outTime) {
+    return noHours;
+  }
+
+  const clockIn  = parseTime(record.inTime);
+  const clockOut = parseTime(record.outTime);
+  if (!clockIn || !clockOut) return noHours;
+
+  let loginMins = differenceInMinutes(clockOut, clockIn);
+  if (loginMins < 0) loginMins += 1440;
+
+  // No schedule or off day — paid = login minus lunch if >= 5h, no OT
+  if (!daySched || daySched.isOff || !daySched.in || !daySched.out) {
+    if (loginMins >= 300) loginMins -= 60;
+    return { paidMins: loginMins, otMins: 0, schedMins: 0 };
+  }
+
+  const schedStart = parseTime(daySched.in);
+  const schedEnd   = parseTime(daySched.out);
+  if (!schedStart || !schedEnd) {
+    if (loginMins >= 300) loginMins -= 60;
+    return { paidMins: loginMins, otMins: 0, schedMins: 0 };
+  }
+
+  // Raw schedule duration (before lunch deduction)
+  let schedMins = differenceInMinutes(schedEnd, schedStart);
+  if (schedMins < 0) schedMins += 1440;
+
+  // Early / late relative to scheduled start
+  const earlyMins = Math.max(differenceInMinutes(schedStart, clockIn), 0);
+  const lateMins  = Math.max(differenceInMinutes(clockIn, schedStart), 0);
+
+  // Strip early clock-in, then deduct 1h lunch if work time >= 5h
+  let workMins = Math.max(loginMins - earlyMins, 0);
+  if (workMins >= 300) workMins -= 60;
+
+  // Scheduled paid = schedule minus lunch (if schedule >= 5h)
+  const schedPaid = schedMins >= 300 ? schedMins - 60 : schedMins;
+
+  // Cap regular pay at scheduled paid minus late minutes
+  const maxPaid = Math.max(schedPaid - lateMins, 0);
+  const paidMins = Math.min(workMins, maxPaid);
+
+  // OT = work beyond scheduled hours
+  const otMins = Math.max(workMins - schedPaid, 0);
+
+  return { paidMins, otMins, schedMins };
 }
