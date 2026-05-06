@@ -5,7 +5,7 @@ import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircl
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
-import { LATE_THRESHOLD_MINUTES } from '../lib/attendanceUtils';
+import { LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
 
 // ─── Upload status toast ──────────────────────────────────────
 function Toast({ message, type }) {
@@ -118,6 +118,8 @@ export default function Attendance() {
     for (const r of staffRecords) m.set(`${r.staff}_${r.inDate}`, r);
     return m;
   }, [staffRecords]);
+
+  const todayPHStr = React.useMemo(() => getTodayPH(), []);
 
   const addHours = (timeStr, hours) => {
     if (!timeStr) return '';
@@ -451,6 +453,7 @@ export default function Attendance() {
                   const daySched = weekSched?.[dayName] || null;
                   const record = recordMap.get(`${emp.name}_${dateStr}`);
                   const isOff = daySched?.isOff || (!daySched?.in);
+                  const isFuture = dateStr > todayPHStr;
                   const color = getStatusTextColor(record, daySched);
                   return (
                     <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden', opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined }}>
@@ -462,6 +465,8 @@ export default function Attendance() {
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
                         {isOff ? (
                           <span style={{ padding: '3px 10px', background: 'rgba(255,255,255,0.05)', borderRadius: 20, fontSize: 11, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
+                        ) : isFuture ? (
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)' }}>—</span>
                         ) : (
                           <>
                             <div style={{ fontSize: 12, fontWeight: 700, color: record ? color : 'var(--text-3)', lineHeight: 1.5 }}>
@@ -565,8 +570,9 @@ export default function Attendance() {
                     const daySched = weekSched?.[dayName] || null;
                     const record = recordMap.get(`${selectedEmp.name}_${dateStr}`);
                     const isOff = daySched?.isOff || !daySched?.in;
+                    const isFuture = dateStr > todayPHStr;
                     const color = getStatusTextColor(record, daySched);
-                    const borderColor = isOff ? 'var(--border)' : record ? color : 'rgba(255,255,255,0.08)';
+                    const borderColor = isOff || isFuture ? 'var(--border)' : record ? color : 'rgba(255,255,255,0.08)';
                     return (
                       <div key={day.toString()} className="card" style={{
                         padding: '8px 10px', display: 'flex', alignItems: 'stretch', gap: 10,
@@ -591,7 +597,9 @@ export default function Attendance() {
                               ? <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--red)' }}>⚠ Missing clock-out ({record.inTime})</div>
                               : record
                                 ? <div style={{ fontSize: 12, fontWeight: 700, color }}>{record.inTime} – {record.outTime}</div>
-                                : <span style={{ fontSize: 11, color: 'var(--text-3)' }}>No Data</span>
+                                : isFuture
+                                  ? <span style={{ fontSize: 11, color: 'var(--text-3)' }}>—</span>
+                                  : <span style={{ fontSize: 11, color: 'var(--text-3)' }}>No Data</span>
                             }
                           </div>
 
@@ -671,7 +679,8 @@ export default function Attendance() {
                         }
 
                         // ── Status helpers ──
-                        const isAbsent = !record && !isOff && !!(daySched?.in);
+                        const isFuture = dateStr > todayPHStr;
+                        const isAbsent = !isFuture && !record && !isOff && !!(daySched?.in);
                         let lateMins = 0;
                         const isLate = !!record && !record.missingClockOut && !isOff && (() => {
                           const ai = parseTime(record.inTime);
@@ -763,6 +772,8 @@ export default function Attendance() {
                               >
                                 {!record ? (
                                   daySched && daySched.isOff ? (
+                                    <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
+                                  ) : isFuture ? (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
                                   ) : isAbsent ? (
                                     <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--red)',

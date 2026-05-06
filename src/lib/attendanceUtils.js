@@ -1,7 +1,13 @@
 // ─── Attendance Utilities ─────────────────────────────────────────────────────
 // Single source of truth for time parsing and paid-minute calculations.
 
-import { parse, differenceInMinutes } from 'date-fns';
+import { parse, differenceInMinutes, format } from 'date-fns';
+
+/** Returns today's date string (yyyy-MM-dd) in Philippines timezone (UTC+8). */
+export function getTodayPH() {
+  const phNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+  return format(phNow, 'yyyy-MM-dd');
+}
 
 /** Minutes of lateness before a deduction is applied (grace period). */
 export const LATE_THRESHOLD_MINUTES = 0;

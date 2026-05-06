@@ -6,7 +6,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOf
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange } from '../lib/utils';
-import { calcDailyPaid, LATE_THRESHOLD_MINUTES } from '../lib/attendanceUtils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function parseTime(t) {
@@ -117,6 +117,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   // editingCell: { dateStr, dayName, field: 'schedule'|'attendance' }
   const [editingCell, setEditingCell]     = useState(null);
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+  const todayPHStr = getTodayPH();
 
   // Editing state
   const [editSchedIn, setEditSchedIn]   = useState('');
@@ -241,7 +242,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     let sInStr='', sOutStr='', isOff=true, schedMins=0;
     if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
-    let loginMins=0, paidMins=0, otCalcMins=0, status=isOff?'OFF':'ABSENT';
+    let loginMins=0, paidMins=0, otCalcMins=0, status=isOff?'OFF':dateStr>todayPHStr?'—':'ABSENT';
     if (record) {
       if (record.inTime && record.outTime) {
         loginMins = calcMins(record.inTime, record.outTime); // raw clock-in → clock-out

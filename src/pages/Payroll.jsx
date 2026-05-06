@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Us
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso } from '../lib/utils';
-import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid } from '../lib/attendanceUtils';
+import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
 import PayslipModal from '../components/PayslipModal';
 
@@ -60,6 +60,7 @@ export default function Payroll() {
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
   const [payslipModal, setPayslipModal] = useState(null);
+  const todayPHStr = getTodayPH();
 
   const periodDays = useMemo(() => {
     if (!customStart || !customEnd) return [];
@@ -120,7 +121,7 @@ export default function Payroll() {
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
       scTotal += sc;
-      const status = !rec ? (isOff ? 'OFF' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
+      const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '—' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
       days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc });
     }
     const r = emp.rate || 0;
