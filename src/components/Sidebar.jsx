@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useUserRole } from '../context/UserRoleContext';
+import { useApp } from '../context/AppContext';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, BarChart2, Package, DollarSign,
   Users, CreditCard, ChevronDown, ChevronRight,
-  LogOut, BookOpen, ShoppingCart
+  LogOut, BookOpen, Settings, CalendarCheck, FileText, UserCircle,
 } from 'lucide-react';
 
-const NAV = [
+const OWNER_NAV = [
   {
     section: 'Main Menu',
     items: [
@@ -37,6 +39,23 @@ const NAV = [
     items: [
       { label: 'Attendance', icon: Users,      to: '/attendance' },
       { label: 'Payroll',    icon: CreditCard, to: '/payroll' },
+    ]
+  },
+  {
+    section: 'Settings',
+    items: [
+      { label: 'User Management', icon: Settings, to: '/settings/users' },
+    ]
+  }
+];
+
+const STAFF_NAV = [
+  {
+    section: 'My Account',
+    items: [
+      { label: 'My Attendance', icon: CalendarCheck, to: '/my-attendance' },
+      { label: 'My Payslips',   icon: FileText,      to: '/my-payslips' },
+      { label: 'My Profile',    icon: UserCircle,    to: '/my-profile' },
     ]
   }
 ];
@@ -91,8 +110,19 @@ function NavItem({ item, collapsed }) {
 
 export default function Sidebar({ collapsed, onToggle }) {
   const { user, signOut } = useAuth();
+  const { isStaff, isOwner, employeeId } = useUserRole();
+  const { employees } = useApp();
+
   const displayName = user?.displayName || 'Admin';
   const initials = displayName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+
+  const nav = isStaff ? STAFF_NAV : OWNER_NAV;
+
+  const staffEmployee = isStaff ? employees.find(e => e.id === employeeId) : null;
+  const roleLabel = isStaff
+    ? (staffEmployee?.role || 'Staff')
+    : 'Restaurant Owner';
+
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
       {/* Logo */}
@@ -106,7 +136,7 @@ export default function Sidebar({ collapsed, onToggle }) {
 
       {/* Nav */}
       <nav className="sidebar-nav">
-        {NAV.map(group => (
+        {nav.map(group => (
           <div key={group.section}>
             <div className="nav-section-label">{group.section}</div>
             {group.items.map(item => (
@@ -126,7 +156,7 @@ export default function Sidebar({ collapsed, onToggle }) {
           {!collapsed && (
             <div style={{ flex: 1, overflow: 'hidden' }}>
               <div className="user-name">{displayName}</div>
-              <div className="user-role">Restaurant Owner</div>
+              <div className="user-role">{roleLabel}</div>
             </div>
           )}
         </div>

@@ -1,14 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
-import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen } from 'lucide-react';
+import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle } from 'lucide-react';
 import Sidebar from './components/Sidebar';
+import NotAuthorizedScreen from './components/NotAuthorizedScreen';
 import Dashboard from './pages/Dashboard';
 import SalesTracking from './pages/SalesTracking';
 import Attendance from './pages/Attendance';
 import Payroll from './pages/Payroll';
 import Login from './pages/Login';
+import MyAttendance from './pages/MyAttendance';
+import MyPayslips from './pages/MyPayslips';
+import MyProfile from './pages/MyProfile';
+import UserManagement from './pages/UserManagement';
 import { useAuth } from './context/AuthContext';
 import { useApp } from './context/AppContext';
+import { useUserRole } from './context/UserRoleContext';
 
 // ─── Error Boundary — prevents blank page on render crash ────
 class ErrorBoundary extends React.Component {
@@ -143,7 +149,7 @@ const Placeholder = ({ name }) => (
   </div>
 );
 
-const BOTTOM_NAV = [
+const OWNER_BOTTOM_NAV = [
   { label: 'Dashboard',  icon: LayoutDashboard, to: '/' },
   { label: 'Sales',      icon: BarChart2,        to: '/sales' },
   { label: 'Attendance', icon: Users,            to: '/attendance' },
@@ -151,38 +157,66 @@ const BOTTOM_NAV = [
   { label: 'Accounting', icon: BookOpen,         to: '/accounting/transactions' },
 ];
 
+const STAFF_BOTTOM_NAV = [
+  { label: 'Attendance', icon: CalendarCheck, to: '/my-attendance' },
+  { label: 'Payslips',   icon: FileText,      to: '/my-payslips' },
+  { label: 'Profile',    icon: UserCircle,    to: '/my-profile' },
+];
+
+function OwnerRoutes() {
+  return (
+    <Routes>
+      <Route path="/"                          element={<Dashboard />} />
+      <Route path="/sales"                     element={<SalesTracking />} />
+      <Route path="/inventory/stock"           element={<Placeholder name="Stock & Supplies" />} />
+      <Route path="/inventory/pricelist"       element={<Placeholder name="Pricelist" />} />
+      <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
+      <Route path="/costing"                   element={<Placeholder name="Costing Analysis" />} />
+      <Route path="/accounting/transactions"   element={<Placeholder name="Transactions" />} />
+      <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
+      <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
+      <Route path="/attendance"                element={<Attendance />} />
+      <Route path="/payroll"                   element={<Payroll />} />
+      <Route path="/settings/users"            element={<UserManagement />} />
+      <Route path="*"                          element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+function StaffRoutes() {
+  return (
+    <Routes>
+      <Route path="/my-attendance" element={<MyAttendance />} />
+      <Route path="/my-payslips"   element={<MyPayslips />} />
+      <Route path="/my-profile"    element={<MyProfile />} />
+      <Route path="*"              element={<Navigate to="/my-attendance" replace />} />
+    </Routes>
+  );
+}
+
 function ProtectedApp() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const { loading } = useApp();
+  const { role, roleLoading, isStaff } = useUserRole();
   const [collapsed, setCollapsed] = useState(false);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (loading) return <SplashScreen />;
+  if (loading || roleLoading) return <SplashScreen />;
+  if (!role) return <NotAuthorizedScreen />;
+
+  const bottomNav = isStaff ? STAFF_BOTTOM_NAV : OWNER_BOTTOM_NAV;
 
   return (
     <div className="app-layout">
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
 
       <main className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
-        <Routes>
-          <Route path="/"                          element={<Dashboard />} />
-          <Route path="/sales"                     element={<SalesTracking />} />
-          <Route path="/inventory/stock"           element={<Placeholder name="Stock & Supplies" />} />
-          <Route path="/inventory/pricelist"       element={<Placeholder name="Pricelist" />} />
-          <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
-          <Route path="/costing"                   element={<Placeholder name="Costing Analysis" />} />
-          <Route path="/accounting/transactions"   element={<Placeholder name="Transactions" />} />
-          <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
-          <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
-          <Route path="/attendance"                element={<Attendance />} />
-          <Route path="/payroll"                   element={<Payroll />} />
-          <Route path="*"                          element={<Navigate to="/" replace />} />
-        </Routes>
+        {isStaff ? <StaffRoutes /> : <OwnerRoutes />}
       </main>
 
       <nav className="bottom-nav">
         <div className="bottom-nav-items">
-          {BOTTOM_NAV.map(item => (
+          {bottomNav.map(item => (
             <NavLink key={item.to} to={item.to}
               className={({ isActive }) => `bottom-nav-item ${isActive ? 'active' : ''}`}
             >

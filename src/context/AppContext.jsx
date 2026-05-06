@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useRef, startTra
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
+import { useUserRole } from './UserRoleContext';
+import { logAction } from '../lib/auditService';
 
 const AppContext = createContext(null);
 
@@ -14,14 +16,14 @@ const defaultSchedule = {
 };
 const makeRateHistory = (rate) => [{ rate, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
 const DEFAULT_EMPLOYEES = [
-  { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12) },
-  { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-  { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00) },
-  { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-  { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-  { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00) },
-  { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
-  { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00) },
+  { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12), email: '' },
+  { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
+  { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '' },
+  { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
+  { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
+  { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '' },
+  { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
+  { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
 ];
 
 export function AppProvider({ children }) {
@@ -40,6 +42,7 @@ export function AppProvider({ children }) {
   const [employees, setEmployees] = useState(DEFAULT_EMPLOYEES);
 
   const { user } = useAuth();
+  const { isStaff, isOwner, employeeId } = useUserRole();
   const [hasSynced, setHasSynced] = useState(false);
   const syncingRef  = useRef(false);
   const loadingRef  = useRef(true); // blocks write effects during initial Firestore load
@@ -74,6 +77,7 @@ export function AppProvider({ children }) {
           // Migrate: ensure rateHistory exists on every employee
           const migratedEmp = empData.map(emp => ({
             ...emp,
+            email: emp.email || '',
             schedule: emp.schedule || defaultSchedule,
             rateHistory: emp.rateHistory || [{ rate: emp.rate || 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }],
           }));
@@ -145,6 +149,7 @@ export function AppProvider({ children }) {
       setLineItems(prev => [...prev, ...freshItems]);
     });
 
+    logAction(user.uid, user.email, user.displayName, 'csv_upload_transactions', '', { count: freshTx.length });
     return freshTx.length;
   }
 
@@ -169,16 +174,53 @@ export function AppProvider({ children }) {
 
     // Single batched update — attendance records + schedule entries together
     let addedRecords = 0;
+    let updatedRecords = 0;
     setStaffRecords(prev => {
-      const existingKeys = new Set(prev.map(r => r._schedKey || `${r.staff}_${r.inDate}`));
-      const freshRecords = records.filter(r => !existingKeys.has(`${r.staff}_${r.inDate}`));
-      const freshScheds  = schedEntries.filter(s => !existingKeys.has(s._schedKey));
+      const existingMap = new Map(prev.map(r => [r._schedKey || `${r.staff}_${r.inDate}`, r]));
+      const merged = [];
+      const freshRecords = [];
+      for (const r of records) {
+        const key = `${r.staff}_${r.inDate}`;
+        const existing = existingMap.get(key);
+        if (!existing) {
+          freshRecords.push(r);
+        } else {
+          const next = { ...existing };
+          let changed = false;
+
+          if (existing.missingClockOut && r.outTime && !r.missingClockOut) {
+            next.outTime = r.outTime;
+            next.outDate = r.outDate;
+            next.missingClockOut = false;
+            changed = true;
+          }
+
+          if (r.paidMinutes > 0 && r.paidMinutes !== existing.paidMinutes) {
+            next.paidMinutes = r.paidMinutes;
+            changed = true;
+          }
+
+          if (!existing.inTime && r.inTime) {
+            next.inTime = r.inTime;
+            changed = true;
+          }
+
+          if (changed) {
+            merged.push({ key, record: next });
+            updatedRecords++;
+          }
+        }
+      }
+      const freshScheds = schedEntries.filter(s => !existingMap.has(s._schedKey));
       addedRecords = freshRecords.length;
-      return [...prev, ...freshRecords, ...freshScheds];
+      const mergedMap = new Map(merged.map(m => [m.key, m.record]));
+      return [...prev.map(p => mergedMap.get(`${p.staff}_${p.inDate}`) || p), ...freshRecords, ...freshScheds];
     });
 
+    if (user) logAction(user.uid, user.email, user.displayName, 'csv_upload_legacy', '', { addedRecords, updatedRecords, addedScheds: schedEntries.length });
     return {
       addedRecords,
+      updatedRecords,
       addedScheds: schedEntries.length,
       matchedNames: Array.from(matchedNames),
       unmatchedNames: Array.from(unmatchedNames),
@@ -195,25 +237,88 @@ export function AppProvider({ children }) {
   function importStaff(parsedRows) {
     const records = parseStaffCSV(parsedRows);
     let addedCount = 0;
+    let updatedCount = 0;
     setStaffRecords(prev => {
-      const existingKeys = new Set(prev.map(r => `${r.staff}_${r.inDate}`));
-      const fresh = records.filter(r => !existingKeys.has(`${r.staff}_${r.inDate}`));
+      const existingMap = new Map(prev.map(r => [`${r.staff}_${r.inDate}`, r]));
+      const fresh = [];
+      const merged = [];
+      for (const r of records) {
+        const key = `${r.staff}_${r.inDate}`;
+        const existing = existingMap.get(key);
+        if (!existing) {
+          fresh.push(r);
+        } else {
+          const next = { ...existing };
+          let changed = false;
+
+          // Fill in missing clock-out from EOD upload
+          if (existing.missingClockOut && r.outTime && !r.missingClockOut) {
+            next.outTime = r.outTime;
+            next.outDate = r.outDate;
+            next.missingClockOut = false;
+            changed = true;
+          }
+
+          // Update paid/break minutes if incoming has more (EOD is authoritative)
+          if (r.paidMinutes > 0 && r.paidMinutes !== existing.paidMinutes) {
+            next.paidMinutes = r.paidMinutes;
+            next.breakMinutes = r.breakMinutes;
+            changed = true;
+          }
+
+          // Fill in missing break data
+          if (!existing.breakInTime && r.breakInTime) {
+            next.breakInDate = r.breakInDate;
+            next.breakInTime = r.breakInTime;
+            next.breakOutDate = r.breakOutDate;
+            next.breakOutTime = r.breakOutTime;
+            changed = true;
+          }
+
+          // Fill in missing inTime
+          if (!existing.inTime && r.inTime) {
+            next.inTime = r.inTime;
+            next.inDate = r.inDate;
+            changed = true;
+          }
+
+          if (changed) {
+            merged.push({ key, record: next });
+            updatedCount++;
+          }
+        }
+      }
       addedCount = fresh.length;
-      return [...prev, ...fresh];
+      const mergedMap = new Map(merged.map(m => [m.key, m.record]));
+      return [...prev.map(p => mergedMap.get(`${p.staff}_${p.inDate}`) || p), ...fresh];
     });
-    return addedCount;
+    if (user) logAction(user.uid, user.email, user.displayName, 'csv_upload_staff', '', { added: addedCount, updated: updatedCount });
+    return { added: addedCount, updated: updatedCount };
   }
 
   function updateStaffRecord(staff, inDate, updates) {
+    let oldRecord = null;
     setStaffRecords(prev => {
       const idx = prev.findIndex(r => r.staff === staff && r.inDate === inDate);
       if (idx >= 0) {
+        oldRecord = { ...prev[idx] };
         const next = [...prev];
         next[idx] = { ...next[idx], ...updates };
         return next;
       }
       return [...prev, { staff, inDate, ...updates }];
     });
+    if (user) {
+      const changes = [];
+      for (const [field, newVal] of Object.entries(updates)) {
+        if (field === 'staff' || field === 'inDate') continue;
+        const oldVal = oldRecord?.[field] || '(empty)';
+        if (oldVal !== newVal) changes.push({ field, from: oldVal, to: newVal });
+      }
+      if (changes.length > 0) {
+        logAction(user.uid, user.email, user.displayName, 'staff_record_update', staff, { inDate, changes });
+      }
+    }
   }
 
   function upsertEmployee(emp) {
@@ -222,6 +327,7 @@ export function AppProvider({ children }) {
       if (idx >= 0) { const next = [...prev]; next[idx] = emp; return next; }
       return [...prev, { ...emp, id: emp.id || Date.now().toString() }];
     });
+    if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', emp.name, { id: emp.id });
   }
 
   function updateEmployeeSchedule(id, schedule) {
@@ -246,7 +352,9 @@ export function AppProvider({ children }) {
   }
 
   function deleteEmployee(id) {
+    const emp = employees.find(e => e.id === id);
     setEmployees(prev => prev.filter(e => e.id !== id));
+    if (user && emp) logAction(user.uid, user.email, user.displayName, 'employee_delete', emp.name, { id, role: emp.role });
   }
 
   function updateEmployeeRate(id, newRate, effectiveDate, note) {
@@ -261,47 +369,137 @@ export function AppProvider({ children }) {
 
   function addExpense(entry) {
     setExpenses(prev => [{ ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() }, ...prev]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'expense_add', '', { category: entry.category, amount: entry.amount });
   }
 
   function deleteExpense(id) {
+    const exp = expenses.find(e => e.id === id);
     setExpenses(prev => prev.filter(e => e.id !== id));
+    if (user && exp) logAction(user.uid, user.email, user.displayName, 'expense_delete', '', { category: exp.category, amount: exp.amount });
   }
 
   function addIncomeEntry(entry) {
     setIncomeEntries(prev => [{ ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() }, ...prev]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
   }
 
   function addAdjustment(empId, adjustment) {
+    const emp = employees.find(e => e.id === empId);
     setEmployees(prev => prev.map(e => {
       if (e.id !== empId) return e;
       const adj = { ...adjustment, id: Date.now().toString(), createdAt: new Date().toISOString() };
       return { ...e, adjustments: [...(e.adjustments || []), adj] };
     }));
+    if (user && emp) logAction(user.uid, user.email, user.displayName, 'adjustment_add', emp.name, { type: adjustment.type, amount: adjustment.amount, date: adjustment.date });
   }
 
   function removeAdjustment(empId, adjId) {
+    const emp = employees.find(e => e.id === empId);
+    const adj = emp?.adjustments?.find(a => a.id === adjId);
     setEmployees(prev => prev.map(e => {
       if (e.id !== empId) return e;
       return { ...e, adjustments: (e.adjustments || []).filter(a => a.id !== adjId) };
     }));
+    if (user && emp && adj) logAction(user.uid, user.email, user.displayName, 'adjustment_remove', emp.name, { type: adj.type, amount: adj.amount, date: adj.date });
   }
 
-  function approveOT(key)    { setOtApprovals(prev => ({ ...prev, [key]: 'approved' })); }
-  function rejectOT(key)     { setOtApprovals(prev => ({ ...prev, [key]: 'rejected' })); }
-  function unsetOT(key)      { setOtApprovals(prev => { const n={...prev}; delete n[key]; return n; }); }
-  function forgiveLate(key)  { setLateForgivenKeys(prev => [...new Set([...prev, key])]); }
-  function unforgiveLate(key){ setLateForgivenKeys(prev => prev.filter(k => k !== key)); }
+  function approveOT(key)    {
+    setOtApprovals(prev => ({ ...prev, [key]: 'approved' }));
+    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'ot_approve', name, { key }); }
+  }
+  function rejectOT(key)     {
+    setOtApprovals(prev => ({ ...prev, [key]: 'rejected' }));
+    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'ot_reject', name, { key }); }
+  }
+  function unsetOT(key)      {
+    setOtApprovals(prev => { const n={...prev}; delete n[key]; return n; });
+    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'ot_unset', name, { key }); }
+  }
+  function forgiveLate(key)  {
+    setLateForgivenKeys(prev => [...new Set([...prev, key])]);
+    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'late_forgive', name, { key }); }
+  }
+  function unforgiveLate(key){
+    setLateForgivenKeys(prev => prev.filter(k => k !== key));
+    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'late_unforgive', name, { key }); }
+  }
+
+  // ─── Staff employee resolution ─────────────────────────────────
+  const staffEmployee = isStaff ? employees.find(e => e.id === employeeId) : null;
+  const staffName = staffEmployee?.name || '';
+
+  // ─── Role-filtered state (staff sees only own data, owner sees all) ──
+  const filteredEmployees   = isStaff ? (staffEmployee ? [staffEmployee] : []) : employees;
+  const filteredStaffRecords = isStaff ? staffRecords.filter(r => r.staff === staffName) : staffRecords;
+
+  const filteredOtApprovals = isStaff ? Object.fromEntries(
+    Object.entries(otApprovals).filter(([key]) => key.startsWith(`${staffName}_`))
+  ) : otApprovals;
+
+  const filteredLateForgivenKeys = isStaff
+    ? lateForgivenKeys.filter(k => k.startsWith(`${staffName}_`))
+    : lateForgivenKeys;
+
+  const filteredTransactions = isStaff ? [] : transactions;
+  const filteredLineItems    = isStaff ? [] : lineItems;
+  const filteredExpenses     = isStaff ? [] : expenses;
+  const filteredIncomeEntries = isStaff ? [] : incomeEntries;
+
+  // ─── Per-employee attendance sync (for Firestore rule enforcement) ──
+  useEffect(() => {
+    if (hasSynced && user && !loadingRef.current && staffName) {
+      saveToFirestore(`attendance_${employeeId}`, filteredStaffRecords);
+    }
+  }, [staffRecords, staffName, employeeId, user, hasSynced]);
+
+  // ─── Write guards for staff ────────────────────────────────────
+  function guard(fn) {
+    return (...args) => {
+      if (isStaff) { console.warn('Staff cannot perform this action'); return; }
+      return fn(...args);
+    };
+  }
+
+  // Staff can only update their own record
+  function guardedUpdateStaffRecord(staff, inDate, updates) {
+    if (isStaff && staff !== staffName) { console.warn('Staff can only update own records'); return; }
+    updateStaffRecord(staff, inDate, updates);
+  }
+
+  // Staff can only update their own employee profile
+  function guardedUpsertEmployee(emp) {
+    if (isStaff && emp.id !== employeeId) { console.warn('Staff can only edit own profile'); return; }
+    upsertEmployee(emp);
+  }
 
   return (
     <AppContext.Provider value={{
-      transactions, lineItems, staffRecords, employees, expenses, incomeEntries,
-      otApprovals, lateForgivenKeys, loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
-      clearStaffData, importTransactions, importLegacyAttendance, importStaff, updateStaffRecord,
-      upsertEmployee, deleteEmployee, updateEmployeeSchedule, updateEmployeeRate,
-      saveWeekSchedule, getWeekSchedule,
-      addExpense, deleteExpense, addIncomeEntry,
-      addAdjustment, removeAdjustment,
-      approveOT, rejectOT, unsetOT, forgiveLate, unforgiveLate,
+      transactions: filteredTransactions, lineItems: filteredLineItems,
+      staffRecords: filteredStaffRecords, employees: filteredEmployees,
+      expenses: filteredExpenses, incomeEntries: filteredIncomeEntries,
+      otApprovals: filteredOtApprovals, lateForgivenKeys: filteredLateForgivenKeys,
+      loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
+      clearStaffData: guard(clearStaffData),
+      importTransactions: guard(importTransactions),
+      importLegacyAttendance: guard(importLegacyAttendance),
+      importStaff: guard(importStaff),
+      updateStaffRecord: guardedUpdateStaffRecord,
+      upsertEmployee: guardedUpsertEmployee,
+      deleteEmployee: guard(deleteEmployee),
+      updateEmployeeSchedule: guard(updateEmployeeSchedule),
+      updateEmployeeRate: guard(updateEmployeeRate),
+      saveWeekSchedule: guard(saveWeekSchedule),
+      getWeekSchedule,
+      addExpense: guard(addExpense),
+      deleteExpense: guard(deleteExpense),
+      addIncomeEntry: guard(addIncomeEntry),
+      addAdjustment: guard(addAdjustment),
+      removeAdjustment: guard(removeAdjustment),
+      approveOT: guard(approveOT),
+      rejectOT: guard(rejectOT),
+      unsetOT: guard(unsetOT),
+      forgiveLate: guard(forgiveLate),
+      unforgiveLate: guard(unforgiveLate),
     }}>
       {children}
     </AppContext.Provider>

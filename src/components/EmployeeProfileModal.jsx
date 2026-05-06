@@ -361,7 +361,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     let paidMinutes = inStr && outStr ? calcMins(inStr, outStr) : 0;
     // Auto-deduct 60 min lunch break for shifts >= 5 hours
     if (paidMinutes >= 300) paidMinutes -= 60;
-    updateStaffRecord(employee.name, editingCell.dateStr, { inTime:inStr, outTime:outStr, paidMinutes, missingClockOut:!outStr });
+    updateStaffRecord(employee.name, editingCell.dateStr, { inTime:inStr, outTime:outStr, paidMinutes, missingClockOut:!!inStr && !outStr });
     setEditingCell(null);
   }
 

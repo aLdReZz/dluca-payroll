@@ -1,0 +1,141 @@
+import React, { useState, useEffect } from 'react';
+import { useApp } from '../context/AppContext';
+import { useUserRole } from '../context/UserRoleContext';
+import { Save } from 'lucide-react';
+
+export default function MyProfile() {
+  const { employees, upsertEmployee } = useApp();
+  const { employeeId } = useUserRole();
+
+  const employee = employees.find(e => e.id === employeeId);
+
+  const [form, setForm] = useState({
+    name: '', email: '', mobile: '', role: '',
+  });
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (employee) {
+      setForm({
+        name: employee.name || '',
+        email: employee.email || '',
+        mobile: employee.mobile || '',
+        role: employee.role || '',
+      });
+    }
+  }, [employee]);
+
+  function handleChange(field, value) {
+    setForm(prev => ({ ...prev, [field]: value }));
+  }
+
+  function handleSave() {
+    if (!employee) return;
+    upsertEmployee({ ...employee, ...form });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  }
+
+  if (!employee) {
+    return (
+      <div>
+        <div className="page-header"><div><div className="page-title">My Profile</div></div></div>
+        <div className="page-body">
+          <div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-3)' }}>
+            No profile data found. Please contact the owner.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const inputStyle = {
+    width: '100%', padding: '8px 12px', borderRadius: 8,
+    background: 'var(--bg-2)', color: 'var(--text)',
+    border: '1px solid var(--border)',
+    fontSize: 13, boxSizing: 'border-box',
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">My Profile</div>
+          <div className="page-subtitle">{employee.name} — {employee.role}</div>
+        </div>
+        <button className="btn btn-primary" onClick={handleSave}>
+          <Save size={16} /> {saved ? 'Saved!' : 'Save'}
+        </button>
+      </div>
+
+      <div className="page-body">
+        <div className="card" style={{ maxWidth: 480 }}>
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>Name</label>
+            <input
+              style={inputStyle}
+              value={form.name}
+              onChange={e => handleChange('name', e.target.value)}
+              placeholder="Your name"
+            />
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>Email</label>
+            <input
+              style={inputStyle}
+              value={form.email}
+              onChange={e => handleChange('email', e.target.value)}
+              placeholder="your@email.com"
+              type="email"
+            />
+            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 4 }}>
+              This should match your Google login email for payslip access.
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>Mobile</label>
+            <input
+              style={inputStyle}
+              value={form.mobile}
+              onChange={e => handleChange('mobile', e.target.value)}
+              placeholder="+63 9XX XXX XXXX"
+            />
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>Role</label>
+            <input
+              style={{ ...inputStyle, color: 'var(--text-2)' }}
+              value={form.role}
+              disabled
+            />
+            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 4 }}>
+              Your position is set by the owner.
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>Hourly Rate</label>
+            <div style={{
+              ...inputStyle, color: 'var(--text-2)', background: 'var(--bg-1)',
+              display: 'flex', alignItems: 'center',
+            }}>
+              &#8369; {(employee.rate || 0).toFixed(2)} / hr
+            </div>
+            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 4 }}>
+              Your rate is set by the owner.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const labelStyle = {
+  display: 'block', fontSize: 11, fontWeight: 600,
+  color: 'var(--text-2)', marginBottom: 4,
+  textTransform: 'uppercase', letterSpacing: '0.5px',
+};

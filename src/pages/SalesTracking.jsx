@@ -3,10 +3,11 @@ import Papa from 'papaparse';
 import { parse, format, isValid } from 'date-fns';
 import {
   Upload, FileSpreadsheet, ChevronDown, ChevronRight,
-  Search, Filter, Trash2, CheckCircle, XCircle, AlertCircle
+  Search, Filter, Trash2, CheckCircle, XCircle, AlertCircle, Clock
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
+import ActivityLogPanel from '../components/ActivityLogPanel';
 import {
   peso, getDateRange, parseUTakDate, filterTransactionsByDate, filterLineItemsByDate
 } from '../lib/utils';
@@ -119,6 +120,7 @@ export default function SalesTracking() {
   const [filterPayment, setFilterPayment] = useState('all');
   const [filterType, setFilterType] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
 
   const showToast = useCallback((message, type = 'success', duration = 5000) => {
     setToast({ message, type });
@@ -257,7 +259,13 @@ export default function SalesTracking() {
           contextDate={start}
           onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); }}
         />
+        <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)} style={{ marginLeft: 8 }}>
+          <Clock size={14} />
+          <span className="desktop-only">Activity</span>
+        </button>
       </div>
+
+      <ActivityLogPanel page="sales" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
 

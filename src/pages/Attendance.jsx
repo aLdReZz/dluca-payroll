@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
+import ActivityLogPanel from '../components/ActivityLogPanel';
 import { LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
 
 // ─── Upload status toast ──────────────────────────────────────
@@ -131,6 +132,7 @@ export default function Attendance() {
   
   const [toast, setToast] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef(null);
   const legacyFileRef = useRef(null);
@@ -168,8 +170,10 @@ export default function Attendance() {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        const count = importStaff(results.data);
-        showToast(`Imported ${count} new staff records successfully!`, 'success');
+        const { added, updated } = importStaff(results.data);
+        let msg = `Imported ${added} new staff records`;
+        if (updated > 0) msg += `, updated ${updated} existing`;
+        showToast(msg + ' successfully!', 'success');
       },
       error: (error) => {
         showToast(`Error parsing CSV: ${error.message}`, 'error');
@@ -184,7 +188,9 @@ export default function Attendance() {
       skipEmptyLines: true,
       complete: (results) => {
         const r = importLegacyAttendance(results.data);
-        let msg = `Imported ${r.addedRecords} attendance records, ${r.addedScheds} schedule weeks`;
+        let msg = `Imported ${r.addedRecords} attendance records`;
+        if (r.updatedRecords > 0) msg += `, updated ${r.updatedRecords} existing`;
+        msg += `, ${r.addedScheds} schedule weeks`;
         if (r.matchedNames.length) msg += ` (${r.matchedNames.join(', ')})`;
         if (r.unmatchedNames.length) msg += `. Skipped unknown: ${r.unmatchedNames.join(', ')}`;
         showToast(msg, 'success');
@@ -254,7 +260,7 @@ export default function Attendance() {
 
     const inTimeStr = to12Hour(inTime24);
     const outTimeStr = to12Hour(outTime24);
-    const missingClockOut = !outTimeStr;
+    const missingClockOut = !!inTimeStr && !outTimeStr;
 
     let paidMinutes = 0;
     if (inTimeStr && outTimeStr) {
@@ -394,8 +400,15 @@ export default function Attendance() {
             setSharedDateStart(''); setSharedDateEnd('');
             setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
           }}><ChevronRight size={18}/></button>
+
+          <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)} style={{ marginLeft: 4 }}>
+            <Clock size={14} />
+            <span className="desktop-only">Activity</span>
+          </button>
         </div>
       </div>
+
+      <ActivityLogPanel page="attendance" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
       <div className="page-body">
         <div

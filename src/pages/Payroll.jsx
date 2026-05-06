@@ -7,6 +7,7 @@ import { peso } from '../lib/utils';
 import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
 import PayslipModal from '../components/PayslipModal';
+import ActivityLogPanel from '../components/ActivityLogPanel';
 
 
 function minsToHr(m) {
@@ -60,6 +61,7 @@ export default function Payroll() {
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
   const [payslipModal, setPayslipModal] = useState(null);
+  const [activityOpen, setActivityOpen] = useState(false);
   const todayPHStr = getTodayPH();
 
   const periodDays = useMemo(() => {
@@ -160,8 +162,14 @@ export default function Payroll() {
           </button>
           <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
             onChange={(key, cs, ce) => { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); }} />
+          <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)}>
+            <Clock size={14} />
+            <span className="desktop-only">Activity</span>
+          </button>
         </div>
       </div>
+
+      <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* Summary cards */}

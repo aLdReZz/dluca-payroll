@@ -1,0 +1,244 @@
+import React, { useState, useMemo } from 'react';
+import { format, startOfWeek, eachDayOfInterval, startOfMonth, endOfMonth } from 'date-fns';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useUserRole } from '../context/UserRoleContext';
+import { calcDailyPaid, parseTime, LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
+import { peso } from '../lib/utils';
+import PayslipModal from '../components/PayslipModal';
+
+function calcLate(record, daySched) {
+  if (!record?.inTime) return 0;
+  if (!daySched || daySched.isOff || !daySched.in) return 0;
+  const si = parseTime(daySched.in);
+  const ai = parseTime(record.inTime);
+  if (!si || !ai) return 0;
+  const diff = ai - si;
+  return diff > LATE_THRESHOLD_MINUTES ? diff : 0;
+}
+
+export default function MyPayslips() {
+  const { employees, staffRecords, otApprovals, lateForgivenKeys, getWeekSchedule } = useApp();
+  const { employeeId } = useUserRole();
+
+  const employee = employees.find(e => e.id === employeeId);
+  const [payslipModal, setPayslipModal] = useState(null);
+
+  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const monthStart = startOfMonth(currentMonth);
+  const monthEnd = endOfMonth(currentMonth);
+  const periodDays = eachDayOfInterval({ start: monthStart, end: monthEnd });
+  const periodLabel = format(monthStart, 'MMMM yyyy');
+
+  const todayPHStr = useMemo(() => getTodayPH(), []);
+
+  const ep = useMemo(() => {
+    if (!employee) return null;
+
+    let regMinsTotal = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
+    let lateMinsTotal = 0, appliedLateMins = 0;
+    const days = [];
+
+    for (const day of periodDays) {
+      const ds = format(day, 'yyyy-MM-dd');
+      const dn = format(day, 'EEE');
+      const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+      const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
+      const isOff = !daySched || daySched.isOff || !daySched.in;
+
+      const rec = staffRecords.find(r => r.staff === employee.name && r.inDate === ds) || null;
+
+      const { paidMins: effectivePaid, otMins } = calcDailyPaid(rec, daySched);
+      const reg = effectivePaid;
+      const ot = otMins;
+      const late = calcLate(rec, daySched);
+      const otKey = `${employee.name}_${ds}`;
+      const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
+      const lateKey = `${employee.name}_${ds}`;
+      const forgiven = lateForgivenKeys.includes(lateKey);
+
+      regMinsTotal += reg;
+      otMinsTotal += ot;
+      if (otStatus === 'approved') approvedOTMins += ot;
+      if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
+      lateMinsTotal += late;
+      if (!forgiven) appliedLateMins += late;
+
+      const status = !rec
+        ? (isOff ? 'OFF' : ds > todayPHStr ? '—' : 'ABSENT')
+        : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
+
+      days.push({
+        ds, dn, date: format(day, 'MMM d'), status, isOff, rec,
+        paid: effectivePaid, reg, ot, otKey, otStatus,
+        late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc: 0,
+      });
+    }
+
+    const r = employee.rate || 0;
+    const regPay = (regMinsTotal / 60) * r;
+    const otPay = (approvedOTMins / 60) * r * 1.25;
+    const lateDed = (appliedLateMins / 60) * r;
+
+    const periodAdj = (employee.adjustments || []).filter(
+      a => a.date >= format(monthStart, 'yyyy-MM-dd') && a.date <= format(monthEnd, 'yyyy-MM-dd')
+    );
+    const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s, a) => s + a.amount, 0);
+    const adjDed = periodAdj.filter(a => a.type === 'deduction').reduce((s, a) => s + a.amount, 0);
+    const adjNet = adjIncome - adjDed;
+
+    return {
+      emp: employee,
+      days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins,
+      lateMinsTotal, appliedLateMins, scTotal: 0,
+      regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj,
+      netSalary: regPay + otPay + adjNet,
+    };
+  }, [employee, staffRecords, periodDays, otApprovals, lateForgivenKeys, getWeekSchedule, todayPHStr, monthStart, monthEnd]);
+
+  if (!employee) {
+    return (
+      <div>
+        <div className="page-header"><div><div className="page-title">My Payslips</div></div></div>
+        <div className="page-body">
+          <div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-3)' }}>
+            No employee data found. Contact the owner.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const totalHr = Math.floor((ep?.regMinsTotal || 0) / 60);
+  const totalMin = (ep?.regMinsTotal || 0) % 60;
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">My Payslips</div>
+          <div className="page-subtitle">{employee.name} — {employee.role}</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button className="btn btn-ghost"
+            onClick={() => setCurrentMonth(d => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span style={{ fontSize: 13, fontWeight: 600, minWidth: 120, textAlign: 'center' }}>
+            {periodLabel}
+          </span>
+          <button className="btn btn-ghost"
+            onClick={() => setCurrentMonth(d => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
+          >
+            <ChevronRight size={16} />
+          </button>
+          <button className="btn btn-primary" onClick={() => ep && setPayslipModal({ ep, periodLabel })} disabled={!ep}>
+            View Payslip
+          </button>
+        </div>
+      </div>
+
+      <div className="page-body">
+        {ep && (
+          <>
+            {/* Summary */}
+            <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>Total Paid Hours</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>{totalHr}h {totalMin}m</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>Hourly Rate</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>{peso(employee.rate || 0)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>Estimated Pay</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--green)' }}>{peso(ep.netSalary)}</div>
+              </div>
+              {ep.appliedLateMins > 0 && (
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>Late Deduction</div>
+                  <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--red)' }}>-{peso(ep.lateDed)}</div>
+                </div>
+              )}
+            </div>
+
+            {/* Daily Breakdown */}
+            <div className="card" style={{ overflow: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 600 }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                    <th style={thStyle}>Date</th>
+                    <th style={thStyle}>Day</th>
+                    <th style={thStyle}>Status</th>
+                    <th style={thStyle}>In</th>
+                    <th style={thStyle}>Out</th>
+                    <th style={thStyle}>Paid</th>
+                    <th style={thStyle}>OT</th>
+                    <th style={thStyle}>Late</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ep.days.map(d => (
+                    <tr key={d.ds} style={{ borderBottom: '1px solid var(--border)', opacity: d.isOff ? 0.5 : 1 }}>
+                      <td style={tdStyle}>{d.date}</td>
+                      <td style={{ ...tdStyle, color: 'var(--text-2)' }}>{d.dn}</td>
+                      <td style={tdStyle}>
+                        <span style={{
+                          background: d.status === 'PRESENT' ? 'rgba(52,211,153,0.1)' :
+                                      d.status === 'ABSENT' ? 'rgba(248,113,113,0.1)' :
+                                      d.status === 'INCOMPLETE' ? 'rgba(251,191,36,0.1)' : 'rgba(255,255,255,0.05)',
+                          color: d.status === 'PRESENT' ? 'var(--green)' :
+                                  d.status === 'ABSENT' ? 'var(--red)' :
+                                  d.status === 'INCOMPLETE' ? 'var(--yellow)' : 'var(--text-3)',
+                          padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700,
+                        }}>
+                          {d.status}
+                        </span>
+                      </td>
+                      <td style={tdStyle}>{d.rec?.inTime || '—'}</td>
+                      <td style={tdStyle}>{d.rec?.outTime || '—'}</td>
+                      <td style={tdStyle}>{(d.paid / 60).toFixed(1)}h</td>
+                      <td style={tdStyle}>
+                        {d.ot > 0 ? (
+                          <span style={{
+                            color: d.otStatus === 'approved' ? 'var(--green)' :
+                                   d.otStatus === 'rejected' ? 'var(--red)' : 'var(--yellow)',
+                            fontSize: 11, fontWeight: 600,
+                          }}>
+                            {(d.ot / 60).toFixed(1)}h {d.otStatus === 'pending' ? '(pending)' : ''}
+                          </span>
+                        ) : '—'}
+                      </td>
+                      <td style={{ ...tdStyle, color: d.appLate > 0 ? 'var(--red)' : 'var(--text-2)' }}>
+                        {d.late > 0 ? `${d.late}m${d.forgiven ? ' ✓' : ''}` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+
+      {payslipModal && (
+        <PayslipModal
+          ep={payslipModal.ep}
+          periodLabel={payslipModal.periodLabel}
+          onClose={() => setPayslipModal(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+const thStyle = {
+  textAlign: 'left', padding: '10px 12px', fontSize: 11, fontWeight: 600,
+  color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.5px',
+};
+
+const tdStyle = {
+  padding: '10px 12px', fontSize: 13, color: 'var(--text)',
+};
