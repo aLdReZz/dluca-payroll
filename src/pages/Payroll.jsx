@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
 import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Users, TrendingUp, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso } from '../lib/utils';
 import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
-import { openAllPayslips, downloadPayrollCSV } from '../lib/exportUtils';
+import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
+import { auth } from '../lib/firebase';
 import PayslipModal from '../components/PayslipModal';
 import ActivityLogPanel from '../components/ActivityLogPanel';
 
@@ -62,6 +63,11 @@ export default function Payroll() {
   const [expandedEmp, setExpandedEmp] = useState(null);
   const [payslipModal, setPayslipModal] = useState(null);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [emailSending, setEmailSending] = useState(new Set());
+  const [emailToast, setEmailToast] = useState(null);
+  useEffect(() => {
+    if (emailToast) { const t = setTimeout(() => setEmailToast(null), 5000); return () => clearTimeout(t); }
+  }, [emailToast]);
   const todayPHStr = getTodayPH();
 
   const periodDays = useMemo(() => {
@@ -144,7 +150,64 @@ export default function Payroll() {
     adjDed: acc.adjDed + ep.adjDed, pendingOT: acc.pendingOT + ep.pendingOTMins,
   }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0 }), [empPayroll]);
 
+  const FUNC_URL = 'https://us-central1-dluca-v2.cloudfunctions.net/sendPayslip';
 
+  const sendEmail = async (ep) => {
+    if (!ep.emp.email) {
+      setEmailToast({ text: `${ep.emp.name} has no email address set.`, type: 'error' });
+      return;
+    }
+    setEmailSending(prev => new Set(prev).add(ep.emp.id));
+    try {
+      const user = auth.currentUser;
+      if (!user) throw new Error('Not signed in');
+      const token = await user.getIdToken();
+      const html = buildPayslipFullHtml(ep, periodLabel);
+      const resp = await fetch(FUNC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ to: ep.emp.email, subject: `Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
+      });
+      if (!resp.ok) { const data = await resp.json(); throw new Error(data.error || 'Request failed'); }
+      setEmailToast({ text: `Payslip sent to ${ep.emp.name}`, type: 'success' });
+    } catch (err) {
+      setEmailToast({ text: `Failed to send to ${ep.emp.name}: ${err.message}`, type: 'error' });
+    } finally {
+      setEmailSending(prev => { const next = new Set(prev); next.delete(ep.emp.id); return next; });
+    }
+  };
+
+  const sendAllEmails = async () => {
+    const withEmail = empPayroll.filter(ep => ep.emp.email && (ep.regMinsTotal > 0 || ep.scTotal > 0));
+    const withoutEmail = empPayroll.filter(ep => !ep.emp.email && (ep.regMinsTotal > 0 || ep.scTotal > 0));
+    if (withEmail.length === 0) {
+      setEmailToast({ text: 'No employees with email addresses to send to.', type: 'error' });
+      return;
+    }
+    const ids = withEmail.map(ep => ep.emp.id);
+    setEmailSending(new Set(ids));
+    const user = auth.currentUser;
+    if (!user) { setEmailSending(new Set()); return; }
+    const token = await user.getIdToken();
+    let sent = 0, failed = 0;
+    for (const ep of withEmail) {
+      try {
+        const html = buildPayslipFullHtml(ep, periodLabel);
+        const resp = await fetch(FUNC_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ to: ep.emp.email, subject: `Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
+        });
+        if (!resp.ok) throw new Error('Request failed');
+        sent++;
+      } catch { failed++; }
+    }
+    setEmailSending(new Set());
+    let msg = `Sent ${sent} payslip${sent !== 1 ? 's' : ''}`;
+    if (failed > 0) msg += `, ${failed} failed`;
+    if (withoutEmail.length > 0) msg += `. Skipped ${withoutEmail.length} without email.`;
+    setEmailToast({ text: msg, type: failed > 0 || withoutEmail.length > 0 ? 'warn' : 'success' });
+  };
 
   return (
     <div className="fade-in">
@@ -156,6 +219,9 @@ export default function Payroll() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
           <button className="btn btn-ghost btn-sm" onClick={() => openAllPayslips(empPayroll, periodLabel)} title="Print all payslips">
             🖨️ <span className="desktop-only">Print All</span>
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={sendAllEmails} disabled={emailSending.size > 0} title="Email all payslips">
+            ✉️ <span className="desktop-only">{emailSending.size > 0 ? 'Sending...' : 'Email All'}</span>
           </button>
           <button className="btn btn-ghost btn-sm" onClick={() => downloadPayrollCSV(empPayroll, periodLabel)} title="Download CSV">
             📊 <span className="desktop-only">Export CSV</span>
@@ -305,6 +371,11 @@ export default function Payroll() {
                       style={{ padding: '7px 16px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                       🧾 Payslip
                     </button>
+                    <button onClick={e => { e.stopPropagation(); sendEmail(ep); }}
+                      disabled={emailSending.has(ep.emp.id)}
+                      style={{ padding: '7px 16px', background: emailSending.has(ep.emp.id) ? 'var(--text-3)' : 'var(--green)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 700, cursor: emailSending.has(ep.emp.id) ? 'default' : 'pointer', whiteSpace: 'nowrap' }}>
+                      ✉️ {emailSending.has(ep.emp.id) ? 'Sending...' : 'Email'}
+                    </button>
                   </div>
                 </div>
               )}
@@ -341,6 +412,19 @@ export default function Payroll() {
           periodLabel={payslipModal.periodLabel}
           onClose={() => setPayslipModal(null)}
         />
+      )}
+
+      {emailToast && (
+        <div style={{
+          position: 'fixed', bottom: 24, right: 24, zIndex: 9999,
+          padding: '12px 20px', borderRadius: 10,
+          background: emailToast.type === 'success' ? 'var(--green)' : emailToast.type === 'error' ? 'var(--red)' : 'var(--yellow)',
+          color: '#fff', fontSize: 13, fontWeight: 600,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+          cursor: 'pointer',
+        }} onClick={() => setEmailToast(null)}>
+          {emailToast.text}
+        </div>
       )}
     </div>
   );

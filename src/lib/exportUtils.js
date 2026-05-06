@@ -178,6 +178,15 @@ export function buildPayslipBody(ep, periodLabel) {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
+/** Build a complete HTML document for a single payslip (used for email + print). */
+export function buildPayslipFullHtml(ep, periodLabel) {
+  return `<!DOCTYPE html><html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Payslip – ${ep.emp.name} – ${periodLabel}</title>
+<style>${PAYSLIP_CSS}</style></head>
+<body>${buildPayslipBody(ep, periodLabel)}</body></html>`;
+}
+
 /** Open a single employee payslip in a new tab (auto-prints). */
 export function openPayslip(ep, periodLabel) {
   const html = `<!DOCTYPE html><html lang="en">
