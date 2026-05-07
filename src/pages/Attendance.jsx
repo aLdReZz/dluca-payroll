@@ -5,6 +5,7 @@ import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircl
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
@@ -114,6 +115,8 @@ const TIME_SLOTS = (() => {
 
 export default function Attendance() {
   const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
+  const { user } = useAuth();
+  const userEmail = user?.email || '';
 
   // O(1) lookup: "name_yyyy-MM-dd" → record
   const recordMap = React.useMemo(() => {
@@ -328,6 +331,7 @@ export default function Attendance() {
 
     // Push notification to the employee
     if (editingScheduleEmp.email) {
+      console.log('[Push] Calling sendPushNotification for:', editingScheduleEmp.email);
       const sendPush = httpsCallable(functions, "sendPushNotification");
       const weekStart = new Date(editingScheduleWeek);
       const weekEnd = addDays(weekStart, 6);
@@ -337,7 +341,8 @@ export default function Attendance() {
         title: "Schedule Updated",
         body: `Your schedule for ${weekLabel} has been updated`,
         tag: "schedule-update",
-      }).catch(() => {});
+      }).then(r => console.log('[Push] CF response:', r.data))
+        .catch(e => console.warn('[Push] CF error:', e));
     }
 
     setEditingScheduleEmp(null);
@@ -363,6 +368,17 @@ export default function Attendance() {
         </div>
         {/* Actions & Date range picker — always visible in header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            className="btn btn-ghost btn-sm"
+            style={{ color: 'var(--accent)' }}
+            onClick={async () => {
+              const sendPush = httpsCallable(functions, "sendPushNotification");
+              try {
+                const res = await sendPush({ targetEmails: [userEmail], title: "Test Notification", body: "This is a test push from D'Luca.", tag: "test" });
+                console.log('[Push] Test response:', res.data);
+              } catch(e) { console.warn('[Push] Test failed:', e); }
+            }}
+          >Test Notif</button>
           <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={e => handleFileUpload(e.target.files[0])} />
           <button
             className="btn btn-ghost btn-sm"

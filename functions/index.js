@@ -157,9 +157,9 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
         fcmOptions: { link: tag ? `/?tag=${tag}` : "/" },
         notification: {
           icon: "/favicon.png",
-          badge: "/favicon.png",
+          badge: "/badge.png",
           tag: tag || "default",
-          requireInteraction: true,
+          requireInteraction: false,
         },
       },
     });
