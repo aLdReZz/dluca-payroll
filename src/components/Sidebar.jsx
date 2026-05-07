@@ -179,7 +179,7 @@ export default function Sidebar({ collapsed, onToggle }) {
               ? <BellRing size={17} style={{ color: 'var(--accent)' }} />
               : permission === 'denied'
                 ? <BellOff size={17} style={{ color: 'var(--text-3)' }} />
-                : <Bell size={17} />
+                : <Bell size={17} style={{ color: 'var(--accent-soft)' }} />
             }
             {!collapsed && (
               <span className="nav-item-label">

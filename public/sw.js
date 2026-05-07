@@ -21,12 +21,15 @@ self.addEventListener('activate', (event) => {
 
 // Network-first strategy: always try network, fall back to cache
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests and same-origin / CDN assets
+  // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
 
-  // Skip Firestore / Firebase Auth API calls — always needs network
+  // Skip non-http schemes (chrome-extension://, etc.)
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  // Skip Firestore / Firebase Auth API calls
   if (
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('googleapis.com') ||
@@ -37,7 +40,6 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Cache a fresh copy of navigations + assets
         if (response.ok) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
