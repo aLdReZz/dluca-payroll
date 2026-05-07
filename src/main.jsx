@@ -5,6 +5,7 @@ import { AppProvider } from './context/AppContext'
 import { AuthProvider } from './context/AuthContext'
 import { UserRoleProvider } from './context/UserRoleContext'
 import { NotificationProvider } from './context/NotificationContext'
+import { InstallProvider } from './context/InstallContext'
 import './index.css'
 import App from './App.jsx'
 
@@ -15,7 +16,9 @@ createRoot(document.getElementById('root')).render(
         <UserRoleProvider>
           <AppProvider>
             <NotificationProvider>
-              <App />
+              <InstallProvider>
+                <App />
+              </InstallProvider>
             </NotificationProvider>
           </AppProvider>
         </UserRoleProvider>

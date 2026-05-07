@@ -3,12 +3,13 @@ import { useAuth } from '../context/AuthContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useApp } from '../context/AppContext';
 import { useNotifications } from '../context/NotificationContext';
+import { useInstall } from '../context/InstallContext';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, BarChart2, Package, DollarSign,
   Users, CreditCard, ChevronDown, ChevronRight,
   LogOut, BookOpen, Settings, CalendarCheck, FileText, UserCircle,
-  Bell, BellOff, BellRing,
+  Bell, BellOff, BellRing, Download,
 } from 'lucide-react';
 
 const OWNER_NAV = [
@@ -115,6 +116,7 @@ export default function Sidebar({ collapsed, onToggle }) {
   const { isStaff, isOwner, employeeId } = useUserRole();
   const { employees } = useApp();
   const { permission, enableNotifications } = useNotifications();
+  const { canInstall, promptInstall } = useInstall();
 
   const displayName = user?.displayName || 'Admin';
   const initials = displayName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
@@ -188,6 +190,18 @@ export default function Sidebar({ collapsed, onToggle }) {
                   : 'Enable Notifications'}
               </span>
             )}
+          </button>
+        )}
+        {/* Install app button */}
+        {canInstall && (
+          <button
+            onClick={promptInstall}
+            className="nav-item"
+            style={{ width: '100%', marginTop: 2, gap: 10 }}
+            title="Install app"
+          >
+            <Download size={17} style={{ color: 'var(--accent)' }} />
+            {!collapsed && <span className="nav-item-label">Install App</span>}
           </button>
         )}
         {!collapsed && (
