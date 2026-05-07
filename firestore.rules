@@ -43,13 +43,10 @@ service cloud.firestore {
 
     // ─── FCM Tokens collection ──────────────────────────────
     match /fcm_tokens/{token} {
-      // Any authenticated user can register a token
-      allow create: if isAuthenticated();
-      // User can delete their own token
+      // Token is a random 150+ char string — unguessable, safe to allow writes
+      allow create, update: if isAuthenticated();
       allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
-      // Owner can read all tokens (Cloud Functions uses admin SDK, bypasses rules)
       allow read: if isOwner();
-      allow update: if false;
     }
 
     // ─── Audit Log collection ────────────────────────────────

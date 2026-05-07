@@ -17,10 +17,16 @@ export async function registerFcmToken(uid, email) {
   if (!('Notification' in window)) return null;
   if (Notification.permission !== 'granted') return null;
 
+  let token;
   try {
-    const token = await getToken(messaging, { vapidKey: VAPID_KEY });
-    if (!token) return null;
+    token = await getToken(messaging, { vapidKey: VAPID_KEY });
+  } catch (err) {
+    console.warn('[FCM] getToken failed:', err);
+    return null;
+  }
+  if (!token) return null;
 
+  try {
     await setDoc(doc(firestoreDb, 'fcm_tokens', token), {
       uid,
       email,
@@ -29,7 +35,7 @@ export async function registerFcmToken(uid, email) {
     });
     return token;
   } catch (err) {
-    console.warn('[FCM] Token registration failed:', err);
+    console.warn('[FCM] Firestore write failed:', err);
     return null;
   }
 }
