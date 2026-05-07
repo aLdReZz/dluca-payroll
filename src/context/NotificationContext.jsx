@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import {
@@ -17,10 +17,12 @@ export function NotificationProvider({ children }) {
     () => ('Notification' in window ? Notification.permission : 'unsupported')
   );
   const [foregroundMessage, setForegroundMessage] = useState(null);
+  const wasLoggedIn = useRef(false);
 
   // Register token when user + role are ready
   useEffect(() => {
     if (!user || !role) return;
+    wasLoggedIn.current = true;
     registerFcmToken(user.uid, user.email);
   }, [user, role]);
 
@@ -33,11 +35,13 @@ export function NotificationProvider({ children }) {
     });
   }, [user]);
 
-  // Clean up token on logout
+  // Clean up token on actual logout (not on initial mount)
   useEffect(() => {
-    if (user) return;
+    if (user) { wasLoggedIn.current = true; return; }
+    if (!wasLoggedIn.current) return; // still loading auth, don't reset
     unregisterFcmToken();
     setPermission('default');
+    wasLoggedIn.current = false;
   }, [user]);
 
   async function enableNotifications() {
