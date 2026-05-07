@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dluca-v1';
+const CACHE_NAME = 'dluca-v2';
 
 // Cache the app shell on install
 self.addEventListener('install', (event) => {
