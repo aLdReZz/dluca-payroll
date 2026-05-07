@@ -1,7 +1,6 @@
 import { getToken, onMessage, deleteToken } from 'firebase/messaging';
-import { doc, deleteDoc } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { messaging, firestoreDb, functions } from './firebase';
+import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { messaging, firestoreDb } from './firebase';
 
 // ─── VAPID key (from Firebase Console > Project Settings > Cloud Messaging > Web Push) ──
 const VAPID_KEY = 'BBWwRyIgN-AJ-Pm4gV1bP5d0XJBWaP922tEyxnx4cM4LqbKLG_LlWerX0ldQw-ArUw3kEmytx9KQdf46mxcxWC8';
@@ -18,21 +17,19 @@ export async function registerFcmToken(uid, email) {
   if (!('Notification' in window)) return null;
   if (Notification.permission !== 'granted') return null;
 
-  let token;
   try {
-    token = await getToken(messaging, { vapidKey: VAPID_KEY });
-  } catch (err) {
-    console.warn('[FCM] getToken failed:', err);
-    return null;
-  }
-  if (!token) return null;
+    const token = await getToken(messaging, { vapidKey: VAPID_KEY });
+    if (!token) return null;
 
-  try {
-    const storeToken = httpsCallable(functions, 'registerFcmToken');
-    await storeToken({ token });
+    await setDoc(doc(firestoreDb, 'fcm_tokens', token), {
+      uid,
+      email,
+      createdAt: serverTimestamp(),
+      platform: 'web',
+    });
     return token;
   } catch (err) {
-    console.warn('[FCM] Token storage failed:', err);
+    console.warn('[FCM] Token registration failed:', err);
     return null;
   }
 }
