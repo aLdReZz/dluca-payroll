@@ -17,20 +17,33 @@ export async function registerFcmToken(uid, email) {
   if (!('Notification' in window)) return null;
   if (Notification.permission !== 'granted') return null;
 
+  let token;
   try {
-    const token = await getToken(messaging, { vapidKey: VAPID_KEY });
-    if (!token) return null;
-
-    await setDoc(doc(firestoreDb, 'fcm_tokens', token), {
-      uid,
-      email,
-      createdAt: serverTimestamp(),
-      platform: 'web',
-    });
-    return token;
+    token = await getToken(messaging, { vapidKey: VAPID_KEY });
   } catch (err) {
-    console.warn('[FCM] Token registration failed:', err);
+    console.warn('[FCM] getToken failed:', err);
     return null;
+  }
+  if (!token) return null;
+
+  // Retry Firestore write — auth may need a moment on fresh devices
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await setDoc(doc(firestoreDb, 'fcm_tokens', token), {
+        uid,
+        email,
+        createdAt: serverTimestamp(),
+        platform: 'web',
+      });
+      return token;
+    } catch (err) {
+      if (attempt < 2) {
+        await new Promise(r => setTimeout(r, 1000));
+      } else {
+        console.warn('[FCM] Token storage failed after 3 retries:', err);
+        return null;
+      }
+    }
   }
 }
 
