@@ -153,6 +153,7 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
     const resp = await admin.messaging().sendEachForMulticast({
       tokens: batch,
       notification: { title, body },
+      data: { tag: tag || "default" },
       webpush: {
         fcmOptions: { link: tag ? `/?tag=${tag}` : "/" },
         notification: {

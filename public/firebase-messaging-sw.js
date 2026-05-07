@@ -19,8 +19,8 @@ messaging.onBackgroundMessage((payload) => {
   self.registration.showNotification(title || "D'Luca Bistro", {
     body: body || '',
     icon: '/favicon.png',
-    badge: '/favicon.png',
-    tag: payload.data?.tag || 'default',
+    badge: '/badge.png',
+    tag: payload.data?.tag || payload.notification?.tag || 'default',
     data: { url },
     requireInteraction: true,
   });
