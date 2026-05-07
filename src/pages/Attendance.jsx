@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
 import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock } from 'lucide-react';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
@@ -327,7 +328,6 @@ export default function Attendance() {
 
     // Push notification to the employee
     if (editingScheduleEmp.email) {
-      const functions = getFunctions();
       const sendPush = httpsCallable(functions, "sendPushNotification");
       const weekStart = new Date(editingScheduleWeek);
       const weekEnd = addDays(weekStart, 6);
