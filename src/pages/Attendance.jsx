@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
 import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock } from 'lucide-react';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useApp } from '../context/AppContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
@@ -323,6 +324,22 @@ export default function Attendance() {
     });
     // Save as week-specific — does NOT affect other weeks
     saveWeekSchedule(editingScheduleEmp.id, editingScheduleWeek, newSchedule);
+
+    // Push notification to the employee
+    if (editingScheduleEmp.email) {
+      const functions = getFunctions();
+      const sendPush = httpsCallable(functions, "sendPushNotification");
+      const weekStart = new Date(editingScheduleWeek);
+      const weekEnd = addDays(weekStart, 6);
+      const weekLabel = `${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`;
+      sendPush({
+        targetEmails: [editingScheduleEmp.email],
+        title: "Schedule Updated",
+        body: `Your schedule for ${weekLabel} has been updated`,
+        tag: "schedule-update",
+      }).catch(() => {});
+    }
+
     setEditingScheduleEmp(null);
   };
 

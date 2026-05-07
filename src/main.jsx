@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { AppProvider } from './context/AppContext'
 import { AuthProvider } from './context/AuthContext'
 import { UserRoleProvider } from './context/UserRoleContext'
+import { NotificationProvider } from './context/NotificationContext'
 import './index.css'
 import App from './App.jsx'
 
@@ -13,7 +14,9 @@ createRoot(document.getElementById('root')).render(
       <AuthProvider>
         <UserRoleProvider>
           <AppProvider>
-            <App />
+            <NotificationProvider>
+              <App />
+            </NotificationProvider>
           </AppProvider>
         </UserRoleProvider>
       </AuthProvider>

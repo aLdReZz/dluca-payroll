@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useApp } from '../context/AppContext';
+import { useNotifications } from '../context/NotificationContext';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, BarChart2, Package, DollarSign,
   Users, CreditCard, ChevronDown, ChevronRight,
   LogOut, BookOpen, Settings, CalendarCheck, FileText, UserCircle,
+  Bell, BellOff, BellRing,
 } from 'lucide-react';
 
 const OWNER_NAV = [
@@ -112,6 +114,7 @@ export default function Sidebar({ collapsed, onToggle }) {
   const { user, signOut } = useAuth();
   const { isStaff, isOwner, employeeId } = useUserRole();
   const { employees } = useApp();
+  const { permission, enableNotifications } = useNotifications();
 
   const displayName = user?.displayName || 'Admin';
   const initials = displayName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
@@ -160,6 +163,33 @@ export default function Sidebar({ collapsed, onToggle }) {
             </div>
           )}
         </div>
+        {/* Notification toggle */}
+        {permission !== 'unsupported' && (
+          <button
+            onClick={permission === 'default' ? enableNotifications : undefined}
+            className="nav-item"
+            title={
+              permission === 'granted' ? 'Notifications enabled'
+              : permission === 'denied' ? 'Notifications blocked in browser settings'
+              : 'Enable push notifications'
+            }
+            style={{ width: '100%', marginTop: 2, gap: 10, cursor: permission === 'default' ? 'pointer' : 'default' }}
+          >
+            {permission === 'granted'
+              ? <BellRing size={17} style={{ color: 'var(--accent)' }} />
+              : permission === 'denied'
+                ? <BellOff size={17} style={{ color: 'var(--text-3)' }} />
+                : <Bell size={17} />
+            }
+            {!collapsed && (
+              <span className="nav-item-label">
+                {permission === 'granted' ? 'Notifications On'
+                  : permission === 'denied' ? 'Notifications Blocked'
+                  : 'Enable Notifications'}
+              </span>
+            )}
+          </button>
+        )}
         {!collapsed && (
           <button
             onClick={signOut}

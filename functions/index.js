@@ -7,6 +7,12 @@ const puppeteer = require("puppeteer-core");
 
 admin.initializeApp();
 
+function chunkArray(arr, size) {
+  const chunks = [];
+  for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
+  return chunks;
+}
+
 const GMAIL_USER = process.env.GMAIL_USER;
 const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
 
@@ -38,7 +44,7 @@ async function generatePdf(html) {
 const corsHandler = cors({ origin: true });
 
 exports.sendPayslip = functions
-  .runWith({ secrets: ["GMAIL_USER", "GMAIL_APP_PASSWORD"], timeoutSeconds: 60, memory: "512MB" })
+  .runWith({ secrets: ["GMAIL_USER", "GMAIL_APP_PASSWORD"], timeoutSeconds: 60, memory: "1GB" })
   .https.onRequest((req, res) => {
     corsHandler(req, res, async () => {
       if (req.method !== "POST") {
@@ -81,4 +87,137 @@ exports.sendPayslip = functions
         res.status(500).json({ error: "Failed to send email" });
       }
     });
+  });
+
+// ─── Send push notification (callable by any authenticated user) ───
+exports.sendPushNotification = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
+  }
+
+  const { targetUids, targetEmails, targetRole, title, body, tag } = data;
+  if (!title || !body) {
+    throw new functions.https.HttpsError("invalid-argument", "title and body are required");
+  }
+
+  const db = admin.firestore();
+  let tokens = [];
+
+  if (targetUids && targetUids.length > 0) {
+    for (const batch of chunkArray(targetUids, 30)) {
+      const snap = await db.collection("fcm_tokens").where("uid", "in", batch).get();
+      snap.forEach((doc) => tokens.push(doc.id));
+    }
+  }
+
+  if (targetEmails && targetEmails.length > 0) {
+    for (const batch of chunkArray(targetEmails, 30)) {
+      const snap = await db.collection("fcm_tokens").where("email", "in", batch).get();
+      snap.forEach((doc) => tokens.push(doc.id));
+    }
+  }
+
+  if (targetRole) {
+    const roleSnap = await db.collection("user_roles").where("role", "==", targetRole).get();
+    const uids = roleSnap.docs.map((d) => d.id);
+    for (const batch of chunkArray(uids, 30)) {
+      const snap = await db.collection("fcm_tokens").where("uid", "in", batch).get();
+      snap.forEach((doc) => tokens.push(doc.id));
+    }
+  }
+
+  tokens = [...new Set(tokens)];
+
+  if (tokens.length === 0) return { success: true, sent: 0 };
+
+  const results = [];
+  for (const batch of chunkArray(tokens, 500)) {
+    const resp = await admin.messaging().sendEachForMulticast({
+      tokens: batch,
+      notification: { title, body },
+      webpush: {
+        fcmOptions: { link: tag ? `/?tag=${tag}` : "/" },
+        notification: {
+          icon: "/favicon.png",
+          badge: "/favicon.png",
+          tag: tag || "default",
+          requireInteraction: true,
+        },
+      },
+    });
+    results.push(resp);
+
+    // Clean up stale tokens
+    resp.responses.forEach((r, i) => {
+      if (r.error && (r.error.code === "messaging/registration-token-not-registered" ||
+          r.error.code === "messaging/invalid-registration-token")) {
+        db.collection("fcm_tokens").doc(batch[i]).delete().catch(() => {});
+      }
+    });
+  }
+
+  return { success: true, sent: tokens.length };
+});
+
+// ─── Daily schedule reminder (7:00 AM PHT) ───
+exports.sendDailyScheduleReminder = functions
+  .runWith({ timeoutSeconds: 120, memory: "256MB" })
+  .pubsub.schedule("0 23 * * *")
+  .timeZone("Asia/Manila")
+  .onRun(async () => {
+    const db = admin.firestore();
+    const now = new Date();
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayName = dayNames[now.getDay()];
+
+    // Read all employees
+    const empSnap = await db.collection("app_data").doc("employees").get();
+    if (!empSnap.exists) return;
+    const employees = empSnap.data().items || [];
+
+    // Read all FCM tokens
+    const tokenSnap = await db.collection("fcm_tokens").get();
+    const tokenMap = new Map(); // uid → [tokens]
+    tokenSnap.forEach((doc) => {
+      const d = doc.data();
+      if (!tokenMap.has(d.uid)) tokenMap.set(d.uid, []);
+      tokenMap.get(d.uid).push(doc.id);
+    });
+
+    for (const emp of employees) {
+      if (!emp.email) continue;
+
+      // Find user role by employeeId
+      const roleSnap = await db
+        .collection("user_roles")
+        .where("employeeId", "==", emp.id)
+        .limit(1)
+        .get();
+      if (roleSnap.empty) continue;
+
+      const uid = roleSnap.docs[0].id;
+      const tokens = tokenMap.get(uid);
+      if (!tokens || tokens.length === 0) continue;
+
+      const schedule = emp.schedule?.[dayName];
+      let body;
+      if (!schedule || schedule.isOff || !schedule.in) {
+        body = "Today: Day Off";
+      } else {
+        body = `Today: ${schedule.in} – ${schedule.out}`;
+      }
+
+      await admin.messaging().sendEachForMulticast({
+        tokens,
+        notification: { title: "Today's Schedule", body },
+        webpush: {
+          fcmOptions: { link: "/my-attendance" },
+          notification: {
+            icon: "/favicon.png",
+            tag: "daily-schedule",
+            requireInteraction: false,
+          },
+        },
+      });
+    }
   });

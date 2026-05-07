@@ -41,6 +41,17 @@ service cloud.firestore {
       allow read: if isAuthenticated();
     }
 
+    // ─── FCM Tokens collection ──────────────────────────────
+    match /fcm_tokens/{token} {
+      // Users can register their own token
+      allow create: if isAuthenticated() && request.auth.uid == request.resource.data.uid;
+      // Users can delete their own token (logout)
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      // Owner can read all tokens (Cloud Functions uses admin SDK, bypasses rules)
+      allow read: if isOwner();
+      allow update: if false;
+    }
+
     // ─── Audit Log collection ────────────────────────────────
     match /audit_log/{docId} {
       // Owner can write audit entries, and read all logs
