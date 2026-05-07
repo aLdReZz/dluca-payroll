@@ -1,4 +1,4 @@
-const functions = require("firebase-functions");
+﻿const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 const nodemailer = require("nodemailer");
 const cors = require("cors");
@@ -75,11 +75,11 @@ exports.sendPayslip = functions
         const name = employeeName || "employee";
         const period = periodLabel || "this period";
         await getTransporter().sendMail({
-          from: `"D'luca Payroll 💰" <${GMAIL_USER}>`,
+          from: `"D'luca Payroll ðŸ’°" <${GMAIL_USER}>`,
           to,
           subject,
           text: `Dear ${name},\n\nYour payslip for ${period} is attached as a PDF.\n\nThank you,\nD'Luca Bistro X Cafe`,
-          attachments: [{ filename: `Payslip-${subject.replace(/^Payslip – /, "").replace(/ – /g, "-")}.pdf`, content: pdfBuffer }],
+          attachments: [{ filename: `Payslip-${subject.replace(/^Payslip â€“ /, "").replace(/ â€“ /g, "-")}.pdf`, content: pdfBuffer }],
         });
         res.json({ success: true });
       } catch (err) {
@@ -89,7 +89,7 @@ exports.sendPayslip = functions
     });
   });
 
-// ─── Register FCM token (stores via Admin SDK, bypasses rules) ───
+// â”€â”€â”€ Register FCM token (stores via Admin SDK, bypasses rules) â”€â”€â”€
 exports.registerFcmToken = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
@@ -107,7 +107,7 @@ exports.registerFcmToken = functions.https.onCall(async (data, context) => {
   return { success: true };
 });
 
-// ─── Send push notification (callable by any authenticated user) ───
+// â”€â”€â”€ Send push notification (callable by any authenticated user) â”€â”€â”€
 exports.sendPushNotification = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
@@ -154,7 +154,9 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
       tokens: batch,
       notification: { title, body },
       data: { tag: tag || "default" },
+      android: { priority: 'high' },
       webpush: {
+        headers: { Urgency: 'high' },
         fcmOptions: { link: tag ? `/?tag=${tag}` : "/" },
         notification: {
           icon: "/badge.png",
@@ -178,7 +180,7 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
   return { success: true, sent: tokens.length };
 });
 
-// ─── Daily schedule reminder (7:00 AM PHT) ───
+// â”€â”€â”€ Daily schedule reminder (7:00 AM PHT) â”€â”€â”€
 exports.sendDailyScheduleReminder = functions
   .runWith({ timeoutSeconds: 120, memory: "256MB" })
   .pubsub.schedule("0 23 * * *")
@@ -196,7 +198,7 @@ exports.sendDailyScheduleReminder = functions
 
     // Read all FCM tokens
     const tokenSnap = await db.collection("fcm_tokens").get();
-    const tokenMap = new Map(); // uid → [tokens]
+    const tokenMap = new Map(); // uid â†’ [tokens]
     tokenSnap.forEach((doc) => {
       const d = doc.data();
       if (!tokenMap.has(d.uid)) tokenMap.set(d.uid, []);
@@ -223,13 +225,15 @@ exports.sendDailyScheduleReminder = functions
       if (!schedule || schedule.isOff || !schedule.in) {
         body = "Today: Day Off";
       } else {
-        body = `Today: ${schedule.in} – ${schedule.out}`;
+        body = `Today: ${schedule.in} â€“ ${schedule.out}`;
       }
 
       await admin.messaging().sendEachForMulticast({
         tokens,
         notification: { title: "Today's Schedule", body },
+        android: { priority: 'high' },
         webpush: {
+          headers: { Urgency: 'high' },
           fcmOptions: { link: "/my-attendance" },
           notification: {
             icon: "/badge.png",

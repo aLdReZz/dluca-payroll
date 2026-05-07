@@ -1,4 +1,4 @@
-importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
+﻿importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
 
 firebase.initializeApp({
@@ -16,7 +16,7 @@ messaging.onBackgroundMessage((payload) => {
   const { title, body } = payload.notification || {};
   const url = payload.fcmOptions?.link || '/';
 
-  self.registration.showNotification(title || "D'Luca Bistro", {
+  return self.registration.showNotification(title || "D'Luca Bistro", {
     body: body || '',
     icon: '/badge.png',
     badge: '/badge.png',
