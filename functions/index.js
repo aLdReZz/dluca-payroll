@@ -157,7 +157,7 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
       webpush: {
         fcmOptions: { link: tag ? `/?tag=${tag}` : "/" },
         notification: {
-          icon: "/favicon.png",
+          icon: "/badge.png",
           badge: "/badge.png",
           tag: tag || "default",
           requireInteraction: false,
@@ -232,7 +232,7 @@ exports.sendDailyScheduleReminder = functions
         webpush: {
           fcmOptions: { link: "/my-attendance" },
           notification: {
-            icon: "/favicon.png",
+            icon: "/badge.png",
             tag: "daily-schedule",
             requireInteraction: false,
           },
