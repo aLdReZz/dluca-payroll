@@ -22,7 +22,7 @@ messaging.onBackgroundMessage((payload) => {
     badge: '/badge.png',
     tag: payload.data?.tag || payload.notification?.tag || 'default',
     data: { url },
-    requireInteraction: true,
+    requireInteraction: false,
   });
 });
 

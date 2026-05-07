@@ -155,6 +155,7 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
       notification: { title, body },
       data: { tag: tag || "default" },
       android: { priority: 'high' },
+      apns: { headers: { 'apns-priority': '10' }, payload: { aps: { 'mutable-content': 1 } } },
       webpush: {
         headers: { Urgency: 'high' },
         fcmOptions: { link: tag ? `/?tag=${tag}` : "/" },
@@ -163,6 +164,7 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
           badge: "/badge.png",
           tag: tag || "default",
           requireInteraction: false,
+          renotify: true,
         },
       },
     });
@@ -231,6 +233,7 @@ exports.sendDailyScheduleReminder = functions
       await admin.messaging().sendEachForMulticast({
         tokens,
         notification: { title: "Today's Schedule", body },
+        apns: { headers: { 'apns-priority': '10' }, payload: { aps: { 'mutable-content': 1 } } },
         android: { priority: 'high' },
         webpush: {
           headers: { Urgency: 'high' },
@@ -239,6 +242,7 @@ exports.sendDailyScheduleReminder = functions
             icon: "/badge.png",
             tag: "daily-schedule",
             requireInteraction: false,
+            renotify: true,
           },
         },
       });
