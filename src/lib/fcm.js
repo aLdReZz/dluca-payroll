@@ -1,6 +1,7 @@
 import { getToken, onMessage, deleteToken } from 'firebase/messaging';
-import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { messaging, firestoreDb } from './firebase';
+import { doc, deleteDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { messaging, firestoreDb, functions } from './firebase';
 
 // ─── VAPID key (from Firebase Console > Project Settings > Cloud Messaging > Web Push) ──
 const VAPID_KEY = 'BBWwRyIgN-AJ-Pm4gV1bP5d0XJBWaP922tEyxnx4cM4LqbKLG_LlWerX0ldQw-ArUw3kEmytx9KQdf46mxcxWC8';
@@ -26,24 +27,13 @@ export async function registerFcmToken(uid, email) {
   }
   if (!token) return null;
 
-  // Retry Firestore write — auth may need a moment on fresh devices
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      await setDoc(doc(firestoreDb, 'fcm_tokens', token), {
-        uid,
-        email,
-        createdAt: serverTimestamp(),
-        platform: 'web',
-      });
-      return token;
-    } catch (err) {
-      if (attempt < 2) {
-        await new Promise(r => setTimeout(r, 1000));
-      } else {
-        console.warn('[FCM] Token storage failed after 3 retries:', err);
-        return null;
-      }
-    }
+  try {
+    const storeToken = httpsCallable(functions, 'registerFcmToken');
+    await storeToken({ token });
+    return token;
+  } catch (err) {
+    console.warn('[FCM] Token storage failed:', err);
+    return null;
   }
 }
 

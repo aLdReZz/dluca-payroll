@@ -89,6 +89,24 @@ exports.sendPayslip = functions
     });
   });
 
+// ─── Register FCM token (stores via Admin SDK, bypasses rules) ───
+exports.registerFcmToken = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
+  }
+  const { token } = data;
+  if (!token) {
+    throw new functions.https.HttpsError("invalid-argument", "token is required");
+  }
+  await admin.firestore().collection("fcm_tokens").doc(token).set({
+    uid: context.auth.uid,
+    email: context.auth.token.email || "",
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    platform: "web",
+  });
+  return { success: true };
+});
+
 // ─── Send push notification (callable by any authenticated user) ───
 exports.sendPushNotification = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
