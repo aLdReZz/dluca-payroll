@@ -137,6 +137,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   // Profile editing state
   const [profName, setProfName]         = useState(employee.name || '');
+  const [profNickname, setProfNickname] = useState(employee.nickname || '');
   const [profRole, setProfRole]         = useState(employee.role || '');
   const [profStatus, setProfStatus]     = useState(employee.empStatus || 'full-time');
   const [profDept, setProfDept]         = useState(employee.department || '');
@@ -177,6 +178,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       upsertEmployee({
         ...employee,
         name:        profName.trim(),
+        nickname:    profNickname.trim(),
         role:        profRole.trim(),
         empStatus:   profStatus,
         hireDate:    profHireDate,
@@ -191,7 +193,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }, 800);
     return () => clearTimeout(autoSaveTimer.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profName, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct]);
+  }, [profName, profNickname, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct]);
 
 
   // Date range — default to current semi-monthly period, calendar only
@@ -715,6 +717,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         </div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
           <div><div>{fieldLabel('Full Name')}</div><input style={inputStyle} value={profName} onChange={e=>setProfName(e.target.value)} placeholder="Full Name" required /></div>
+          <div><div>{fieldLabel('Nickname')}</div><input style={inputStyle} value={profNickname} onChange={e=>setProfNickname(e.target.value)} placeholder="e.g. Yuri" /></div>
           <div><div>{fieldLabel('Role / Position')}</div><input style={inputStyle} value={profRole} onChange={e=>setProfRole(e.target.value)} placeholder="e.g. Barista" /></div>
           <div ref={statusRef} style={{ position:'relative' }}>
             <div>{fieldLabel('Employment Status')}</div>
