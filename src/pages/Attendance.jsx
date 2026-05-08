@@ -211,7 +211,7 @@ export default function Attendance() {
   const handleExportSchedule = async () => {
     if (!exportRef.current) return;
     const canvas = await html2canvas(exportRef.current, {
-      backgroundColor: '#1a1a2e',
+      backgroundColor: '#ffffff',
       scale: 2,
     });
     const link = document.createElement('a');
@@ -1119,26 +1119,38 @@ export default function Attendance() {
         </div>
       )}
 
-      {/* Hidden export table for PNG capture */}
+      {/* Hidden export table for PNG capture — Excel-style */}
       <div ref={exportRef} style={{
         position: 'absolute',
         left: '-9999px',
         top: 0,
-        background: '#1a1a2e',
-        color: '#e0e0e0',
-        padding: 24,
-        fontFamily: 'Inter, -apple-system, sans-serif',
-        minWidth: 700,
+        background: '#ffffff',
+        color: '#222222',
+        padding: 28,
+        fontFamily: 'Montserrat, Arial, sans-serif',
+        minWidth: 720,
       }}>
-        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 16, color: '#ffffff' }}>
+        <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 20, color: '#1a1a2e', fontFamily: 'Montserrat, Arial, sans-serif' }}>
           Schedule &mdash; {format(weekStart, 'MMM d')} &ndash; {format(weekEnd, 'MMM d, yyyy')}
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
-              <th style={{ textAlign: 'left', padding: '8px 12px', borderBottom: '2px solid #444', fontSize: 13, fontWeight: 600, color: '#aaa' }}>Employee</th>
+              <th style={{
+                textAlign: 'left', padding: '10px 14px',
+                border: '1px solid #b0b0b0',
+                background: '#b4c6e7', color: '#1a1a2e',
+                fontSize: 13, fontWeight: 700,
+                fontFamily: 'Montserrat, Arial, sans-serif',
+              }}>Employee</th>
               {daysInWeek.map(day => (
-                <th key={day.toString()} style={{ textAlign: 'center', padding: '8px 12px', borderBottom: '2px solid #444', fontSize: 13, fontWeight: 600, color: '#aaa' }}>
+                <th key={day.toString()} style={{
+                  textAlign: 'center', padding: '10px 14px',
+                  border: '1px solid #b0b0b0',
+                  background: '#b4c6e7', color: '#1a1a2e',
+                  fontSize: 13, fontWeight: 700,
+                  fontFamily: 'Montserrat, Arial, sans-serif',
+                }}>
                   {format(day, 'EEE')}<br/>{format(day, 'd')}
                 </th>
               ))}
@@ -1150,13 +1162,23 @@ export default function Attendance() {
               const weekSched = getWeekSchedule(emp, weekStartStr);
               return (
                 <tr key={emp.id}>
-                  <td style={{ padding: '8px 12px', borderBottom: '1px solid #333', fontSize: 13, fontWeight: 600, color: '#fff' }}>{emp.name}</td>
+                  <td style={{
+                    padding: '9px 14px', border: '1px solid #d0d0d0',
+                    fontSize: 13, fontWeight: 700, color: '#1a1a2e',
+                    fontFamily: 'Montserrat, Arial, sans-serif',
+                  }}>{emp.name}</td>
                   {daysInWeek.map(day => {
                     const dayName = format(day, 'EEE');
                     const daySched = weekSched?.[dayName];
                     const isOff = !daySched || daySched.isOff || !daySched.in;
                     return (
-                      <td key={day.toString()} style={{ padding: '8px 12px', borderBottom: '1px solid #333', fontSize: 12, textAlign: 'center', color: isOff ? '#666' : '#ccc' }}>
+                      <td key={day.toString()} style={{
+                        padding: '9px 14px', border: '1px solid #d0d0d0',
+                        fontSize: 12, textAlign: 'center',
+                        color: isOff ? '#999' : '#333',
+                        fontWeight: 400,
+                        fontFamily: 'Montserrat, Arial, sans-serif',
+                      }}>
                         {isOff ? 'OFF' : `${daySched.in} – ${daySched.out}`}
                       </td>
                     );
