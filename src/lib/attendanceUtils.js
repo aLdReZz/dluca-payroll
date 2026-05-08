@@ -86,3 +86,104 @@ export function calcDailyPaid(record, daySched) {
 
   return { paidMins, otMins, schedMins };
 }
+
+// ─── Service Charge Distribution ─────────────────────────────────────────────
+// Computes the 60/40 ghost/employee SC split for a pay period.
+
+const DEFAULT_GHOST_MINUTES = 1440; // 2 ghosts × 720 mins each
+
+/**
+ * @param {Object} scByDay - { 'yyyy-MM-dd': poolAmount }
+ * @param {Date[]} periodDays
+ * @param {Object[]} employees
+ * @param {Map} recordMap - `${name}_${date}` -> staffRecord
+ * @param {Function} getWeekScheduleFn
+ * @param {Function} startOfWeekFn
+ * @param {Object} manualMinutes - { 'yyyy-MM-dd': { 'EmpName': mins, '__ghost__': mins } }
+ * @returns {{ employeeShares: Map, ghostTotals: { perDay: Object, total: number } }}
+ */
+export function computeSCDistribution(scByDay, periodDays, employees, recordMap, getWeekScheduleFn, startOfWeekFn, manualMinutes) {
+  const employeeShares = new Map();
+  const ghostDaily = {};
+
+  // Init employee shares
+  for (const emp of employees) {
+    employeeShares.set(emp.id, { daily: {}, total: 0 });
+  }
+
+  for (const day of periodDays) {
+    const ds = format(day, 'yyyy-MM-dd');
+    const pool = scByDay[ds] || 0;
+    if (pool <= 0) continue;
+
+    const dayName = format(day, 'EEE');
+    const weekStartStr = format(startOfWeekFn(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+
+    // Gather eligible employee minutes for this day
+    const empMins = []; // { empId, name, minutes }
+
+    const manualDay = manualMinutes[ds] || {};
+
+    for (const emp of employees) {
+      // Skip if SC disabled on profile
+      if (emp.scEnabled === false) continue;
+      // Skip if before SC start date
+      if (emp.scStartDate && ds < emp.scStartDate) continue;
+
+      let mins = 0;
+
+      // Manual CSV overrides automatic calculation
+      if (manualDay[emp.name] !== undefined) {
+        mins = manualDay[emp.name];
+      } else {
+        // Automatic: use calcDailyPaid
+        const weekSched = getWeekScheduleFn(emp, weekStartStr);
+        const daySched = weekSched ? weekSched[dayName] : null;
+        const record = recordMap.get(`${emp.name}_${ds}`);
+        mins = calcDailyPaid(record, daySched).paidMins;
+      }
+
+      if (mins > 0) {
+        empMins.push({ empId: emp.id, minutes: mins });
+      }
+    }
+
+    // Ghost minutes
+    let ghostMins = manualDay['__ghost__'] !== undefined ? manualDay['__ghost__'] : DEFAULT_GHOST_MINUTES;
+    if (ghostMins < 0) ghostMins = 0;
+
+    const teamMins = empMins.reduce((s, e) => s + e.minutes, 0);
+    const totalMins = teamMins + ghostMins;
+    if (totalMins <= 0) continue;
+
+    // Split: 60% ghost share off top, 40% distributed proportionally
+    const employeePool = pool * 0.4;
+    const ghostBaseShare = pool * 0.6;
+    const ghostProportionalShare = (ghostMins / totalMins) * employeePool;
+    const ghostShare = ghostBaseShare + ghostProportionalShare;
+
+    ghostDaily[ds] = ghostShare;
+
+    // Distribute employee shares from the 40% pool
+    for (const { empId, minutes } of empMins) {
+      const share = (minutes / totalMins) * employeePool;
+      const entry = employeeShares.get(empId);
+      entry.daily[ds] = share;
+      entry.total += share;
+    }
+  }
+
+  // Ghost totals
+  let ghostTotal = 0;
+  for (const ds of Object.keys(ghostDaily)) {
+    ghostTotal += ghostDaily[ds];
+  }
+
+  return {
+    employeeShares,
+    ghostTotals: {
+      perDay: ghostDaily,
+      total: ghostTotal,
+    },
+  };
+}

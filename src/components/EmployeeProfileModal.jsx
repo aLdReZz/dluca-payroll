@@ -146,15 +146,19 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [profEmail, setProfEmail]       = useState(employee.email || '');
   const [profBankName, setProfBankName] = useState(employee.bankName || '');
   const [profBankAcct, setProfBankAcct] = useState(employee.bankAccount || '');
+  const [profSCEnabled, setProfSCEnabled] = useState(employee.scEnabled !== false);
+  const [profSCStartDate, setProfSCStartDate] = useState(employee.scStartDate || '');
   const [hireDateOpen, setHireDateOpen] = useState(false);
   const [statusOpen, setStatusOpen]     = useState(false);
+  const [scDateOpen, setScDateOpen]     = useState(false);
   const [hoveredStatus, setHoveredStatus] = useState(null);
   // Auto-save state
   const [saveStatus, setSaveStatus]     = useState('idle'); // 'idle' | 'saving' | 'saved'
   const autoSaveTimer = useRef(null);
   const isMounted     = useRef(false);
-  const hireDateRef = useRef(null);
-  const statusRef   = useRef(null);
+  const hireDateRef  = useRef(null);
+  const statusRef    = useRef(null);
+  const scDateRef    = useRef(null);
   const inputStyle  = { width:'100%', padding:'6px 9px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-1)', fontSize:12, outline:'none', boxSizing:'border-box', colorScheme:'dark' };
   const selectStyle = { ...inputStyle, appearance:'none', WebkitAppearance:'none', backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E\")", backgroundRepeat:'no-repeat', backgroundPosition:'right 9px center', paddingRight:'26px' };
 
@@ -164,6 +168,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       if (hireDateRef.current && !hireDateRef.current.contains(e.target)) setHireDateOpen(false);
       if (statusRef.current   && !statusRef.current.contains(e.target))   setStatusOpen(false);
       if (adjDateRef.current  && !adjDateRef.current.contains(e.target))  setAdjDateOpen(false);
+      if (scDateRef.current   && !scDateRef.current.contains(e.target))   setScDateOpen(false);
     }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -186,6 +191,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         email:       profEmail.trim(),
         bankName:    profBankName.trim(),
         bankAccount: profBankAcct.trim(),
+        scEnabled:   profSCEnabled,
+        scStartDate: profSCStartDate,
         notes:       employee.notes || '',
       });
       setSaveStatus('saved');
@@ -193,7 +200,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }, 800);
     return () => clearTimeout(autoSaveTimer.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profName, profNickname, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct]);
+  }, [profName, profNickname, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct, profSCEnabled, profSCStartDate]);
 
 
   // Date range — default to current semi-monthly period, calendar only
@@ -218,6 +225,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       if (statusOpen)     { setStatusOpen(false);    return; }
       if (hireDateOpen)   { setHireDateOpen(false);  return; }
       if (adjDateOpen)    { setAdjDateOpen(false);   return; }
+      if (scDateOpen)     { setScDateOpen(false);    return; }
       if (expandedOT)     { setExpandedOT(null);     return; }
       if (showAdjForm)    { setShowAdjForm(false);   return; }
       if (editingCell)    { setEditingCell(null);    return; }
@@ -227,7 +235,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
-  }, [statusOpen, hireDateOpen, adjDateOpen, expandedOT, showAdjForm, editingCell, showRateForm, confirmDelete, onClose]);
+  }, [statusOpen, hireDateOpen, adjDateOpen, scDateOpen, expandedOT, showAdjForm, editingCell, showRateForm, confirmDelete, onClose]);
 
   const rangeStart = useMemo(() => { try { return new Date(customStart + 'T00:00:00'); } catch { return new Date(); } }, [customStart]);
   const rangeEnd   = useMemo(() => { try { return new Date(customEnd   + 'T00:00:00'); } catch { return new Date(); } }, [customEnd]);
@@ -778,6 +786,59 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           <div><div>{fieldLabel('Email Address')}</div><input type="email" style={inputStyle} value={profEmail} onChange={e=>setProfEmail(e.target.value)} placeholder="name@email.com" /></div>
           <div><div>{fieldLabel('Bank Name')}</div><input style={inputStyle} value={profBankName} onChange={e=>setProfBankName(e.target.value)} placeholder="e.g. BDO, BPI, GCash" /></div>
           <div><div>{fieldLabel('Bank Account No.')}</div><input style={inputStyle} value={profBankAcct} onChange={e=>setProfBankAcct(e.target.value)} placeholder="Account number" /></div>
+        </div>
+      </div>
+
+      {/* Service Charge */}
+      <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', display:'flex', flexDirection:'column', gap:8 }}>
+        <div style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:2 }}>Service Charge</div>
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+          <div>
+            <div style={{ fontSize:12, fontWeight:600, color:'var(--text-1)', marginBottom:2 }}>Participation</div>
+            <div style={{ fontSize:10, color:'var(--text-3)' }}>Include in service charge distribution</div>
+          </div>
+          <div
+            onClick={() => setProfSCEnabled(e => !e)}
+            role="switch" aria-checked={profSCEnabled} tabIndex={0}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setProfSCEnabled(v => !v); } }}
+            style={{ cursor:'pointer', userSelect:'none', display:'flex', alignItems:'center', gap:8 }}
+          >
+            <div style={{
+              width:40, height:22, borderRadius:11, position:'relative', transition:'background 0.2s',
+              background: profSCEnabled ? 'var(--green)' : 'var(--surface-3)',
+            }}>
+              <div style={{
+                width:18, height:18, borderRadius:'50%', background:'#fff', position:'absolute', top:2,
+                left: profSCEnabled ? 20 : 2, transition:'left 0.2s',
+              }} />
+            </div>
+            <span style={{ fontSize:11, fontWeight:600, color: profSCEnabled ? 'var(--green)' : 'var(--text-3)' }}>
+              {profSCEnabled ? 'Enabled' : 'Disabled'}
+            </span>
+          </div>
+        </div>
+        <div ref={scDateRef} style={{ position:'relative' }}>
+          <div style={{ fontSize:10, fontWeight:600, color:'var(--text-3)', marginBottom:4 }}>Start Date (optional) — only participate on or after this date</div>
+          <button type="button" onClick={() => setScDateOpen(o=>!o)}
+            style={{ ...inputStyle, display:'flex', alignItems:'center', gap:6, cursor:'pointer', width:'100%', background:'var(--surface-2)' }}>
+            <Calendar size={11} color="var(--accent)" />
+            <span style={{ color: profSCStartDate ? 'var(--text-1)' : 'var(--text-3)' }}>
+              {profSCStartDate ? format(new Date(profSCStartDate+'T00:00:00'),'MMM d, yyyy') : 'No minimum date'}
+            </span>
+            {profSCStartDate && (
+              <X size={12} color="var(--text-3)" style={{ marginLeft:'auto' }}
+                onClick={(e) => { e.stopPropagation(); setProfSCStartDate(''); }} />
+            )}
+          </button>
+          {scDateOpen && (
+            <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260 }}>
+              <MiniCalendar
+                rangeStart={profSCStartDate ? new Date(profSCStartDate+'T00:00:00') : null}
+                rangeEnd={profSCStartDate ? new Date(profSCStartDate+'T00:00:00') : null}
+                onDateClick={(d) => { setProfSCStartDate(format(d,'yyyy-MM-dd')); setScDateOpen(false); }}
+              />
+            </div>
+          )}
         </div>
       </div>
 

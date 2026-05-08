@@ -16,14 +16,14 @@ const defaultSchedule = {
 };
 const makeRateHistory = (rate) => [{ rate, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
 const DEFAULT_EMPLOYEES = [
-  { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12), email: '' },
-  { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
-  { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '' },
-  { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
-  { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
-  { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '' },
-  { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
-  { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '' },
+  { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12), email: '', scEnabled: true, scStartDate: '' },
+  { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
 ];
 
 export function AppProvider({ children }) {
@@ -120,6 +120,8 @@ export function AppProvider({ children }) {
             email: emp.email || '',
             schedule: emp.schedule || defaultSchedule,
             rateHistory: emp.rateHistory || [{ rate: emp.rate || 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }],
+            scEnabled: emp.scEnabled !== undefined ? emp.scEnabled : true,
+            scStartDate: emp.scStartDate || '',
           }));
           setEmployees(migratedEmp);
 

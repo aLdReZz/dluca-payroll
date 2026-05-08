@@ -296,6 +296,48 @@ export function parseStaffCSV(rows) {
   return records;
 }
 
+// ─── Parse SC Manual Minutes CSV ──────────────────────────────
+// Columns: Employee Name, Date, Minutes
+// Special sentinel "__ghost__" overrides ghost minutes for that date.
+export function parseSCManualCSV(parsedRows) {
+  const manualMinutes = {};
+  const errors = [];
+
+  for (let i = 0; i < parsedRows.length; i++) {
+    const row = parsedRows[i];
+    const name = (row['Employee Name'] || row['Employee'] || '').trim();
+    const dateRaw = (row['Date'] || '').trim();
+    const minsRaw = (row['Minutes'] || '').trim();
+
+    if (!name) { errors.push(`Row ${i + 2}: missing employee name`); continue; }
+    if (!dateRaw) { errors.push(`Row ${i + 2}: missing date`); continue; }
+    if (!minsRaw) { errors.push(`Row ${i + 2}: missing minutes`); continue; }
+
+    const dateStr = normalizeDate(dateRaw);
+    if (!dateStr || dateStr === dateRaw) {
+      // normalizeDate gave up — check if it returned a valid yyyy-MM-dd
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        errors.push(`Row ${i + 2}: could not parse date "${dateRaw}"`);
+        continue;
+      }
+    }
+
+    const mins = parseFloat(minsRaw);
+    if (isNaN(mins) || mins < 0) {
+      errors.push(`Row ${i + 2}: invalid minutes "${minsRaw}"`);
+      continue;
+    }
+    if (mins > 1440) {
+      errors.push(`Row ${i + 2}: minutes ${mins} exceeds 1440 (capped)`);
+    }
+
+    if (!manualMinutes[dateStr]) manualMinutes[dateStr] = {};
+    manualMinutes[dateStr][name] = Math.min(mins, 1440);
+  }
+
+  return { manualMinutes, errors };
+}
+
 // ─── Compute dashboard metrics ────────────────────────────────
 export function computeMetrics(transactions) {
   let grossSales   = 0;

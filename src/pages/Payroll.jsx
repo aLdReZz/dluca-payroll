@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import Papa from 'papaparse';
 import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
-import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Users, TrendingUp, Shield } from 'lucide-react';
+import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Users, TrendingUp, Shield, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
-import { peso } from '../lib/utils';
-import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
+import { peso, parseSCManualCSV } from '../lib/utils';
+import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
 import { auth } from '../lib/firebase';
 import PayslipModal from '../components/PayslipModal';
@@ -68,6 +69,12 @@ export default function Payroll() {
   useEffect(() => {
     if (emailToast) { const t = setTimeout(() => setEmailToast(null), 5000); return () => clearTimeout(t); }
   }, [emailToast]);
+  const [scManualMinutes, setScManualMinutes] = useState({});
+  const [scCsvToast, setScCsvToast] = useState(null);
+  const scCsvFileRef = useRef(null);
+  useEffect(() => {
+    if (scCsvToast) { const t = setTimeout(() => setScCsvToast(null), 5000); return () => clearTimeout(t); }
+  }, [scCsvToast]);
   const todayPHStr = getTodayPH();
 
   const periodDays = useMemo(() => {
@@ -96,6 +103,11 @@ export default function Payroll() {
   const recordMap = useMemo(() => { const m = new Map(); for (const r of staffRecords) m.set(`${r.staff}_${r.inDate}`, r); return m; }, [staffRecords]);
   const recordsByDate = useMemo(() => { const m = new Map(); for (const r of staffRecords) { if (!m.has(r.inDate)) m.set(r.inDate, []); m.get(r.inDate).push(r); } return m; }, [staffRecords]);
 
+  // SC distribution (60/40 ghost/employee split)
+  const scDistribution = useMemo(() => {
+    return computeSCDistribution(scByDay, periodDays, employees, recordMap, getWeekSchedule, startOfWeek, scManualMinutes);
+  }, [scByDay, periodDays, employees, recordMap, getWeekSchedule, scManualMinutes]);
+
   const empPayroll = useMemo(() => employees.map(emp => {
     let regMinsTotal = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0;
@@ -116,13 +128,7 @@ export default function Payroll() {
       const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
       const lateKey = `${emp.name}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
-      const pool = scByDay[ds] || 0;
-      let sc = 0;
-      if (pool > 0 && rec && effectivePaid > 0 && !rec.missingClockOut) {
-        const dayRecs = (recordsByDate.get(ds) || []).filter(r => (r.paidMinutes || 0) > 0 && !r.missingClockOut);
-        const totalMins = dayRecs.reduce((s, r) => s + calcDailyPaid(r, (() => { const ws = format(startOfWeek(day,{weekStartsOn:1}),'yyyy-MM-dd'); return getWeekSchedule(employees.find(e=>e.name===r.staff)||{},ws)?.[dn]; })()).paidMins, 0);
-        if (totalMins > 0) sc = (effectivePaid / totalMins) * pool;
-      }
+      const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
       regMinsTotal += reg; otMinsTotal += ot;
       if (otStatus === 'approved') approvedOTMins += ot;
       if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
@@ -141,7 +147,7 @@ export default function Payroll() {
     const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
     const adjNet    = adjIncome - adjDed;
     return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj, netSalary: regPay + otPay + adjNet };
-  }), [employees, staffRecords, recordMap, recordsByDate, periodDays, otApprovals, lateForgivenKeys, scByDay, customStart, customEnd]);
+  }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
     regPay: acc.regPay + ep.regPay, otPay: acc.otPay + ep.otPay,
@@ -149,6 +155,8 @@ export default function Payroll() {
     scTotal: acc.scTotal + ep.scTotal, adjIncome: acc.adjIncome + ep.adjIncome,
     adjDed: acc.adjDed + ep.adjDed, pendingOT: acc.pendingOT + ep.pendingOTMins,
   }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0 }), [empPayroll]);
+
+  const ghostSC = scDistribution.ghostTotals.total;
 
   const FUNC_URL = 'https://us-central1-dluca-v2.cloudfunctions.net/sendPayslip';
 
@@ -237,6 +245,38 @@ export default function Payroll() {
           <button className="btn btn-ghost btn-sm" onClick={() => downloadPayrollCSV(empPayroll, periodLabel)} title="Download CSV">
             📊 <span className="desktop-only">Export CSV</span>
           </button>
+          <input type="file" accept=".csv" style={{ display: 'none' }}
+            ref={scCsvFileRef}
+            onChange={e => {
+              const file = e.target.files[0];
+              if (!file) return;
+              Papa.parse(file, {
+                header: true, skipEmptyLines: true,
+                complete: (results) => {
+                  const { manualMinutes, errors } = parseSCManualCSV(results.data);
+                  setScManualMinutes(manualMinutes);
+                  if (errors.length) {
+                    setScCsvToast({ text: `Imported with ${errors.length} issues: ${errors.slice(0, 3).join('; ')}`, type: 'warn' });
+                  } else {
+                    setScCsvToast({ text: `SC minutes imported for ${Object.keys(manualMinutes).length} days`, type: 'success' });
+                  }
+                },
+                error: (err) => setScCsvToast({ text: err.message, type: 'error' }),
+              });
+              e.target.value = '';
+            }}
+          />
+          <button className="btn btn-ghost btn-sm" onClick={() => scCsvFileRef.current?.click()} title="Upload manual SC minutes CSV">
+            <FileSpreadsheet size={14} />
+            <span className="desktop-only">SC Minutes</span>
+          </button>
+          {Object.keys(scManualMinutes).length > 0 && (
+            <button className="btn btn-ghost btn-sm"
+              onClick={() => { setScManualMinutes({}); setScCsvToast({ text: 'Manual SC minutes cleared', type: 'success' }); }}
+              style={{ color: 'var(--red)' }}>
+              <X size={14} /> <span className="desktop-only">Clear SC</span>
+            </button>
+          )}
           <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
             onChange={(key, cs, ce) => { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); }} />
           <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)}>
@@ -255,8 +295,9 @@ export default function Payroll() {
             { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
             { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
             { label: 'Late Deductions', val: `−${peso(totals.lateDed)}`, icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
-            { label: 'SC Pool', val: peso(totals.scTotal), icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: 'Proportional' },
-            { label: 'Total Net Salary', val: peso(totals.netSalary), icon: Shield, c: 'var(--accent)', cl: 'var(--accent-light)', sub: 'Excl. SC' },
+            { label: 'Employee SC', val: peso(totals.scTotal), icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
+            { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% + ghost portion' },
+            { label: 'Total Net Salary', val: peso(totals.netSalary), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)', sub: 'Excl. SC' },
           ].map(({ label, val, icon: Icon, c, cl, sub }) => (
             <div key={label} className="metric-card fade-in">
               <div className="metric-header"><span className="metric-label">{label}</span><div className="metric-icon" style={{ background: cl, color: c }}><Icon size={15} /></div></div>
@@ -361,7 +402,15 @@ export default function Payroll() {
                       <span style={{ fontWeight: 600, color: 'var(--text-1)' }}>{d.paid > 0 ? peso(regPay) : '—'}</span>
                       <span style={{ fontWeight: 600, color: otPay > 0 ? 'var(--green)' : 'var(--text-3)' }}>{otPay > 0 ? peso(otPay) : '—'}</span>
                       <span style={{ fontWeight: 600, color: lateDed > 0 ? 'var(--red)' : 'var(--text-3)' }}>{lateDed > 0 ? `−${peso(lateDed)}` : '—'}</span>
-                      <span style={{ fontWeight: 600, color: d.sc > 0 ? 'var(--green)' : 'var(--text-3)' }}>{d.sc > 0 ? peso(d.sc) : '—'}</span>
+                      {(() => {
+                        const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));
+                        const poolToday = scByDay[d.ds] || 0;
+                        return (
+                          <span style={{ fontWeight: 600, color: d.sc > 0 ? 'var(--green)' : 'var(--text-3)' }}>
+                            {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '—'}
+                          </span>
+                        );
+                      })()}
                       <span style={{ fontWeight: 700, color: 'var(--accent)', textAlign: 'right' }}>{peso(total)}</span>
                     </div>
                     );
@@ -435,6 +484,19 @@ export default function Payroll() {
           cursor: 'pointer',
         }} onClick={() => setEmailToast(null)}>
           {emailToast.text}
+        </div>
+      )}
+
+      {scCsvToast && (
+        <div style={{
+          position: 'fixed', bottom: 80, right: 24, zIndex: 9999,
+          padding: '12px 20px', borderRadius: 10,
+          background: scCsvToast.type === 'success' ? 'var(--green)' : scCsvToast.type === 'error' ? 'var(--red)' : 'var(--yellow)',
+          color: '#fff', fontSize: 13, fontWeight: 600,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+          cursor: 'pointer',
+        }} onClick={() => setScCsvToast(null)}>
+          {scCsvToast.text}
         </div>
       )}
     </div>
