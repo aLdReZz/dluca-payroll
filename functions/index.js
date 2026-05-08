@@ -78,11 +78,11 @@ exports.sendPayslip = functions
         const name = employeeName || "employee";
         const period = periodLabel || "this period";
         await getTransporter().sendMail({
-          from: `"D'luca Payroll ðŸ’°" <${GMAIL_USER}>`,
+          from: `"D'Luca Payroll" <${GMAIL_USER}>`,
           to,
           subject,
           text: `Dear ${name},\n\nYour payslip for ${period} is attached as a PDF.\n\nThank you,\nD'Luca Bistro X Cafe`,
-          attachments: [{ filename: `Payslip-${subject.replace(/^Payslip â€“ /, "").replace(/ â€“ /g, "-")}.pdf`, content: pdfBuffer }],
+          attachments: [{ filename: `Payslip-${subject.replace(/^Payslip - /, "").replace(/ - /g, "-")}.pdf`, content: pdfBuffer }],
         });
         res.json({ success: true });
       } catch (err) {
