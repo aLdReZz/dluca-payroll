@@ -992,61 +992,98 @@ export default function Attendance() {
             <form onSubmit={handleSaveSchedule}>
               {/* Column headers */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '62px 44px 1fr 1fr',
-                gap: '0 8px', fontSize: 10, fontWeight: 700,
+                display: 'grid', gridTemplateColumns: '54px 40px 1fr 1fr 38px',
+                gap: '0 6px', fontSize: 10, fontWeight: 700,
                 color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em',
                 paddingBottom: 8, borderBottom: '1px solid var(--border)', marginBottom: 8,
                 textAlign: 'center',
               }}>
                 <div style={{ textAlign: 'left' }}>Date</div>
                 <div style={{ textAlign: 'left' }}>Day</div>
-                <div>In Time</div>
-                <div>Out Time</div>
+                <div>In</div>
+                <div>Out</div>
+                <div>Hrs</div>
               </div>
 
               {/* Day rows */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 24 }}>
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => {
-                  const row = scheduleRows[day] || { in: '', out: '' };
-                  const hasIn = !!row.in;
-                  const dayDate = addDays(weekStart, i);
-                  return (
-                    <div key={day} style={{
-                      display: 'grid', gridTemplateColumns: '62px 44px 1fr 1fr',
-                      gap: '0 8px', alignItems: 'center',
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+                {(() => {
+                  let weeklyTotal = 0;
+                  const dayEls = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => {
+                    const row = scheduleRows[day] || { in: '', out: '' };
+                    const hasIn = !!row.in;
+                    const dayDate = addDays(weekStart, i);
+                    let dayMins = 0;
+                    if (row.in && row.out) {
+                      const si = parseTime(row.in);
+                      const so = parseTime(row.out);
+                      if (si && so) {
+                        dayMins = differenceInMinutes(so, si);
+                        if (dayMins < 0) dayMins += 1440;
+                        weeklyTotal += dayMins;
+                      }
+                    }
+                    const durText = dayMins > 0 ? (dayMins / 60).toFixed(1) + 'h' : '';
+                    return (
+                      <div key={day} style={{
+                        display: 'grid', gridTemplateColumns: '54px 40px 1fr 1fr 38px',
+                        gap: '0 6px', alignItems: 'center',
+                        padding: '6px 10px', borderRadius: 'var(--radius)',
+                        background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
+                        border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,
+                        transition: 'all 0.2s',
+                      }}>
+                        <div style={{
+                          fontSize: 11, fontWeight: 600,
+                          color: hasIn ? 'var(--text-2)' : 'var(--text-3)',
+                          textAlign: 'left',
+                        }}>{format(dayDate, 'MMM dd')}</div>
+                        <div style={{
+                          fontSize: 13, fontWeight: 700,
+                          color: hasIn ? 'var(--text-1)' : 'var(--text-3)',
+                          textAlign: 'left',
+                        }}>{day}</div>
+
+                        <TimeSelect
+                          value={row.in}
+                          onChange={val => handleScheduleInChange(day, val)}
+                          options={TIME_SLOTS}
+                          placeholder="— Off —"
+                        />
+
+                        <TimeSelect
+                          value={row.out}
+                          onChange={val => handleScheduleOutChange(day, val)}
+                          options={TIME_SLOTS}
+                          placeholder="— None —"
+                          disabled={!hasIn}
+                        />
+
+                        <div style={{
+                          fontSize: 10, fontWeight: 600,
+                          color: 'var(--text-3)',
+                          textAlign: 'center',
+                        }}>{durText}</div>
+                      </div>
+                    );
+                  });
+                  const totalText = weeklyTotal > 0 ? (weeklyTotal / 60).toFixed(1) + 'h' : '';
+                  const totalEl = (
+                    <div key="total" style={{
+                      display: 'grid', gridTemplateColumns: '54px 40px 1fr 1fr 38px',
+                      gap: '0 6px', alignItems: 'center',
                       padding: '6px 10px', borderRadius: 'var(--radius)',
-                      background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
-                      border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,
-                      transition: 'all 0.2s',
+                      borderTop: '1px solid var(--border)',
                     }}>
-                      <div style={{
-                        fontSize: 11, fontWeight: 600,
-                        color: hasIn ? 'var(--text-2)' : 'var(--text-3)',
-                        textAlign: 'left',
-                      }}>{format(dayDate, 'MMM dd')}</div>
-                      <div style={{
-                        fontSize: 13, fontWeight: 700,
-                        color: hasIn ? 'var(--text-1)' : 'var(--text-3)',
-                        textAlign: 'left',
-                      }}>{day}</div>
-
-                      <TimeSelect
-                        value={row.in}
-                        onChange={val => handleScheduleInChange(day, val)}
-                        options={TIME_SLOTS}
-                        placeholder="— Off —"
-                      />
-
-                      <TimeSelect
-                        value={row.out}
-                        onChange={val => handleScheduleOutChange(day, val)}
-                        options={TIME_SLOTS}
-                        placeholder="— None —"
-                        disabled={!hasIn}
-                      />
+                      <div />
+                      <div />
+                      <div />
+                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textAlign: 'right', paddingRight: 8 }}>Week</div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', textAlign: 'center' }}>{totalText}</div>
                     </div>
                   );
-                })}
+                  return [...dayEls, totalEl];
+                })()}
               </div>
 
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
