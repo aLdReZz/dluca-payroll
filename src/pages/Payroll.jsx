@@ -152,6 +152,9 @@ export default function Payroll() {
 
   const FUNC_URL = 'https://us-central1-dluca-v2.cloudfunctions.net/sendPayslip';
 
+  const MONEY_EMOJIS = ['💰','💵','💸','🤑','🪙','💲','💳'];
+  const randomMoneyEmoji = () => MONEY_EMOJIS[Math.floor(Math.random() * MONEY_EMOJIS.length)];
+
   const sendEmail = async (ep) => {
     if (!ep.emp.email) {
       setEmailToast({ text: `${ep.emp.name} has no email address set.`, type: 'error' });
@@ -167,7 +170,7 @@ export default function Payroll() {
       const resp = await fetch(FUNC_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ to: ep.emp.email, subject: `Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
+        body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
       });
       if (!resp.ok) {
         const data = await resp.json().catch(() => ({}));
@@ -204,7 +207,7 @@ export default function Payroll() {
         const resp = await fetch(FUNC_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: ep.emp.email, subject: `Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
+          body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
         });
         if (!resp.ok) throw new Error('Request failed');
         sent++;
