@@ -8,10 +8,6 @@ import { DATE_RANGES, getDateRange } from '../lib/utils';
 export function MiniCalendar({ rangeStart, rangeEnd, onDateClick, defaultMonth }) {
   const [viewMonth, setViewMonth] = useState(defaultMonth || rangeEnd || rangeStart || new Date());
 
-  useEffect(() => {
-    if (defaultMonth) setViewMonth(defaultMonth);
-  }, [defaultMonth]);
-
   const weeks = useMemo(() => {
     const monthStart = startOfMonth(viewMonth);
     const monthEnd = endOfMonth(viewMonth);
@@ -81,6 +77,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
   const [picking, setPicking] = useState(null); // null | 'start' | 'end'
   const [tempStart, setTempStart] = useState(null);
   const [tempEnd, setTempEnd] = useState(null);
+  const [pickerKey, setPickerKey] = useState(0);
   const ref = useRef(null);
 
   useEffect(() => {
@@ -136,6 +133,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
       setPicking('start');
       setTempStart(null);
       setTempEnd(null);
+      setPickerKey(k => k + 1);
     }
     setOpen(o => !o);
   }
@@ -175,6 +173,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
                   : '← Now pick end date'}
               </div>
               <MiniCalendar
+                key={pickerKey}
                 rangeStart={tempStart}
                 rangeEnd={tempEnd}
                 onDateClick={handleDateClick}
