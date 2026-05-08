@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
+import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -141,6 +142,7 @@ export default function Attendance() {
   const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef(null);
   const legacyFileRef = useRef(null);
+  const exportRef = useRef(null);
 
   // Date range selection
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -204,6 +206,20 @@ export default function Attendance() {
         showToast(`Error parsing CSV: ${error.message}`, 'error');
       }
     });
+  };
+
+  const handleExportSchedule = async () => {
+    if (!exportRef.current) return;
+    const canvas = await html2canvas(exportRef.current, {
+      backgroundColor: '#1a1a2e',
+      scale: 2,
+    });
+    const link = document.createElement('a');
+    const startStr = format(weekStart, 'MMM-d');
+    const endStr = format(weekEnd, 'MMM-d-yyyy');
+    link.download = `Schedule-${startStr}-${endStr}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
   };
 
   const handleDrop = (e) => {
@@ -394,6 +410,14 @@ export default function Attendance() {
           >
             <FileSpreadsheet size={14} />
             <span className="desktop-only">Import Legacy</span>
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={handleExportSchedule}
+            style={{ color: 'var(--green)' }}
+          >
+            <Download size={14} />
+            <span className="desktop-only">Export Schedule</span>
           </button>
           {!confirmClear ? (
             <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(true)} style={{ color: 'var(--red)' }}>
@@ -1094,6 +1118,55 @@ export default function Attendance() {
           </div>
         </div>
       )}
+
+      {/* Hidden export table for PNG capture */}
+      <div ref={exportRef} style={{
+        position: 'absolute',
+        left: '-9999px',
+        top: 0,
+        background: '#1a1a2e',
+        color: '#e0e0e0',
+        padding: 24,
+        fontFamily: 'Inter, -apple-system, sans-serif',
+        minWidth: 700,
+      }}>
+        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 16, color: '#ffffff' }}>
+          Schedule &mdash; {format(weekStart, 'MMM d')} &ndash; {format(weekEnd, 'MMM d, yyyy')}
+        </div>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: 'left', padding: '8px 12px', borderBottom: '2px solid #444', fontSize: 13, fontWeight: 600, color: '#aaa' }}>Employee</th>
+              {daysInWeek.map(day => (
+                <th key={day.toString()} style={{ textAlign: 'center', padding: '8px 12px', borderBottom: '2px solid #444', fontSize: 13, fontWeight: 600, color: '#aaa' }}>
+                  {format(day, 'EEE')}<br/>{format(day, 'd')}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {employees.map(emp => {
+              const weekStartStr = format(weekStart, 'yyyy-MM-dd');
+              const weekSched = getWeekSchedule(emp, weekStartStr);
+              return (
+                <tr key={emp.id}>
+                  <td style={{ padding: '8px 12px', borderBottom: '1px solid #333', fontSize: 13, fontWeight: 600, color: '#fff' }}>{emp.name}</td>
+                  {daysInWeek.map(day => {
+                    const dayName = format(day, 'EEE');
+                    const daySched = weekSched?.[dayName];
+                    const isOff = !daySched || daySched.isOff || !daySched.in;
+                    return (
+                      <td key={day.toString()} style={{ padding: '8px 12px', borderBottom: '1px solid #333', fontSize: 12, textAlign: 'center', color: isOff ? '#666' : '#ccc' }}>
+                        {isOff ? 'OFF' : `${daySched.in} – ${daySched.out}`}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
 
       {/* Employee Profile Modal */}
       {profileEmp && (
