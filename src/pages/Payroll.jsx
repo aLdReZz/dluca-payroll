@@ -163,14 +163,22 @@ export default function Payroll() {
       if (!user) throw new Error('Not signed in');
       const token = await user.getIdToken();
       const html = buildPayslipFullHtml(ep, periodLabel);
+      console.log('[Payroll] Sending payslip email to', ep.emp.email, 'via', FUNC_URL);
       const resp = await fetch(FUNC_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ to: ep.emp.email, subject: `Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
       });
-      if (!resp.ok) { const data = await resp.json(); throw new Error(data.error || 'Request failed'); }
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        console.error('[Payroll] sendPayslip failed:', resp.status, data);
+        throw new Error(data.error || `Server error (${resp.status})`);
+      }
+      const result = await resp.json();
+      console.log('[Payroll] sendPayslip success:', result);
       setEmailToast({ text: `Payslip sent to ${ep.emp.name}`, type: 'success' });
     } catch (err) {
+      console.error('[Payroll] sendEmail error:', err);
       setEmailToast({ text: `Failed to send to ${ep.emp.name}: ${err.message}`, type: 'error' });
     } finally {
       setEmailSending(prev => { const next = new Set(prev); next.delete(ep.emp.id); return next; });

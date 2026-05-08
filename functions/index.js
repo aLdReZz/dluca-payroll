@@ -30,15 +30,18 @@ function getTransporter() {
 async function generatePdf(html) {
   const browser = await puppeteer.launch({
     args: chromium.args,
-    defaultViewport: chromium.defaultViewport,
+    defaultViewport: { width: 800, height: 600 },
     executablePath: await chromium.executablePath(),
-    headless: chromium.headless,
+    headless: true,
   });
-  const page = await browser.newPage();
-  await page.setContent(html, { waitUntil: "networkidle0" });
-  const pdf = await page.pdf({ format: "A4", printBackground: true, margin: { top: "16mm", bottom: "16mm", left: "16mm", right: "16mm" } });
-  await browser.close();
-  return pdf;
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: "networkidle0", timeout: 30000 });
+    const pdf = await page.pdf({ format: "A4", printBackground: true, margin: { top: "16mm", bottom: "16mm", left: "16mm", right: "16mm" } });
+    return pdf;
+  } finally {
+    await browser.close();
+  }
 }
 
 const corsHandler = cors({ origin: true });
