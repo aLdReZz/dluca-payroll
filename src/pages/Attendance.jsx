@@ -1119,7 +1119,7 @@ export default function Attendance() {
         </div>
       )}
 
-      {/* Hidden export table for PNG capture — Excel-style, 8in wide for print */}
+      {/* Hidden export table for PNG capture — Excel-style */}
       <div ref={exportRef} style={{
         position: 'absolute',
         left: '-9999px',
@@ -1128,8 +1128,7 @@ export default function Attendance() {
         color: '#222222',
         padding: 28,
         fontFamily: 'Montserrat, Arial, sans-serif',
-        width: '8in',
-        boxSizing: 'border-box',
+        minWidth: 720,
       }}>
         <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 20, color: '#1a1a2e', fontFamily: 'Montserrat, Arial, sans-serif' }}>
           Schedule &mdash; {format(weekStart, 'MMM d')} &ndash; {format(weekEnd, 'MMM d, yyyy')}
