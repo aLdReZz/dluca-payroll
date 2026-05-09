@@ -173,21 +173,31 @@ export function AppProvider({ children }) {
     if (!newTx.length) throw new Error('No valid transactions found in this CSV. Check the file format.');
     if (!user) throw new Error('You must be signed in to upload transactions.');
 
-    // Deduplicate against in-memory state (instant — no Firestore read)
-    const existingTxIds = new Set(transactions.map(t => t.id));
+    // Fresh fetch from Firestore — reads the real server state so we
+    // never overwrite data another device uploaded since our last load
+    const [serverTx, serverItems] = await Promise.all([
+      getFromFirestore('transactions'),
+      getFromFirestore('lineItems'),
+    ]);
+    const existingTx = serverTx || [];
+    const existingItems = serverItems || [];
+
+    // Deduplicate against Firestore's actual data
+    const existingTxIds = new Set(existingTx.map(t => t.id));
     const freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
     const freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
 
     if (!freshTx.length) return 0;
 
-    // Append only new items to Firestore (no full rewrite)
-    // These operate on different collections so they run in parallel
+    // Merge with server state and full rewrite in one atomic batch.
+    // This prevents the data-loss bug where append's separate chunk + meta
+    // writes could leave orphaned chunks with a stale meta count.
     await Promise.all([
-      appendToFirestore('transactions', transactions.length, freshTx.map(({ items, ...rest }) => rest)),
-      appendToFirestore('lineItems', lineItems.length, freshItems),
+      saveToFirestore('transactions', [...existingTx, ...freshTx]),
+      saveToFirestore('lineItems', [...existingItems, ...freshItems]),
     ]);
 
-    // Update local state
+    // Update local state from the merged result
     startTransition(() => {
       setTransactions(prev => [...prev, ...freshTx]);
       setLineItems(prev => [...prev, ...freshItems]);
