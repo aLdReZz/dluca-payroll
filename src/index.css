@@ -234,6 +234,20 @@ button:active { transform: scale(0.97); }
 .metric-sub.up   { color: var(--green); }
 .metric-sub.down { color: var(--red); }
 
+/* Ghost share tooltip */
+.ghost-tooltip {
+  display: none; position: absolute;
+  top: calc(100% + 6px); left: 0; right: 0; z-index: 20;
+  background: var(--surface); border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md); padding: 8px 12px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.25); font-size: 12px;
+}
+.metric-card:hover .ghost-tooltip { display: block; }
+.ghost-tooltip-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 3px 0; color: var(--text-2);
+}
+
 /* ─── Buttons ────────────────────────────────────────────── */
 .btn {
   display: inline-flex; align-items: center; gap: 7px;

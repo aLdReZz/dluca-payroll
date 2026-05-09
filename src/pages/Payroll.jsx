@@ -156,7 +156,10 @@ export default function Payroll() {
     adjDed: acc.adjDed + ep.adjDed, pendingOT: acc.pendingOT + ep.pendingOTMins,
   }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0 }), [empPayroll]);
 
-  const ghostSC = scDistribution.ghostTotals.total;
+  const ghostSC   = scDistribution.ghostTotals.total;
+  const ghostSC1  = ghostSC * 0.45;
+  const ghostSC2  = ghostSC * 0.45;
+  const ghostSC3  = ghostSC * 0.10;
 
   const FUNC_URL = 'https://us-central1-dluca-v2.cloudfunctions.net/sendPayslip';
 
@@ -296,13 +299,20 @@ export default function Payroll() {
             { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
             { label: 'Late Deductions', val: `−${peso(totals.lateDed)}`, icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
             { label: 'Employee SC', val: peso(totals.scTotal), icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
-            { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% + ghost portion' },
+            { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% + ghost portion', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
             { label: 'Total Net Salary', val: peso(totals.netSalary), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)', sub: 'Excl. SC' },
-          ].map(({ label, val, icon: Icon, c, cl, sub }) => (
-            <div key={label} className="metric-card fade-in">
+          ].map(({ label, val, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
+            <div key={label} className="metric-card fade-in" style={{ position: 'relative' }}>
               <div className="metric-header"><span className="metric-label">{label}</span><div className="metric-icon" style={{ background: cl, color: c }}><Icon size={15} /></div></div>
               <div className="metric-value" style={{ color: c }}>{val}</div>
               {sub && <div className="metric-sub" style={{ color: c === 'var(--red)' ? 'var(--red)' : 'var(--text-3)' }}>{sub}</div>}
+              {ghost1 !== undefined && (
+                <div className="ghost-tooltip">
+                  <div className="ghost-tooltip-row"><span>Ghost 1</span><span>{peso(ghost1)}</span></div>
+                  <div className="ghost-tooltip-row"><span>Ghost 2</span><span>{peso(ghost2)}</span></div>
+                  <div className="ghost-tooltip-row"><span>Ghost 3</span><span>{peso(ghost3)}</span></div>
+                </div>
+              )}
             </div>
           ))}
         </div>
