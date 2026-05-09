@@ -88,9 +88,7 @@ export function calcDailyPaid(record, daySched) {
 }
 
 // ─── Service Charge Distribution ─────────────────────────────────────────────
-// Computes the 60/40 ghost/employee SC split for a pay period.
-
-const DEFAULT_GHOST_MINUTES = 1440; // 2 ghosts × 720 mins each
+// Flat 60/40 split: ghost gets exactly 60%, employees split 40% proportionally.
 
 /**
  * @param {Object} scByDay - { 'yyyy-MM-dd': poolAmount }
@@ -99,7 +97,7 @@ const DEFAULT_GHOST_MINUTES = 1440; // 2 ghosts × 720 mins each
  * @param {Map} recordMap - `${name}_${date}` -> staffRecord
  * @param {Function} getWeekScheduleFn
  * @param {Function} startOfWeekFn
- * @param {Object} manualMinutes - { 'yyyy-MM-dd': { 'EmpName': mins, '__ghost__': mins } }
+ * @param {Object} manualMinutes - { 'yyyy-MM-dd': { 'EmpName': mins } }
  * @returns {{ employeeShares: Map, ghostTotals: { perDay: Object, total: number } }}
  */
 export function computeSCDistribution(scByDay, periodDays, employees, recordMap, getWeekScheduleFn, startOfWeekFn, manualMinutes) {
@@ -148,25 +146,18 @@ export function computeSCDistribution(scByDay, periodDays, employees, recordMap,
       }
     }
 
-    // Ghost minutes
-    let ghostMins = manualDay['__ghost__'] !== undefined ? manualDay['__ghost__'] : DEFAULT_GHOST_MINUTES;
-    if (ghostMins < 0) ghostMins = 0;
-
     const teamMins = empMins.reduce((s, e) => s + e.minutes, 0);
-    const totalMins = teamMins + ghostMins;
-    if (totalMins <= 0) continue;
+    if (teamMins <= 0) continue;
 
-    // Split: 60% ghost share off top, 40% distributed proportionally
-    const employeePool = pool * 0.4;
-    const ghostBaseShare = pool * 0.6;
-    const ghostProportionalShare = (ghostMins / totalMins) * employeePool;
-    const ghostShare = ghostBaseShare + ghostProportionalShare;
+    // Flat 60/40: ghost gets exactly 60%, employees split 40%
+    const ghostShare    = pool * 0.6;
+    const employeePool  = pool * 0.4;
 
     ghostDaily[ds] = ghostShare;
 
-    // Distribute employee shares from the 40% pool
+    // Distribute employee shares proportionally
     for (const { empId, minutes } of empMins) {
-      const share = (minutes / totalMins) * employeePool;
+      const share = (minutes / teamMins) * employeePool;
       const entry = employeeShares.get(empId);
       entry.daily[ds] = share;
       entry.total += share;

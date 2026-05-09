@@ -272,10 +272,9 @@ Break In Date, Break In Time, Break Out Date, Break Out time
 - Admin can approve (apply deduction) OR forgive (remove deduction)
 
 ### 8D. Service Charge Distribution
-- Calculated day by day
-- Only employees present that day share the pool
-- Distribution proportional by hours worked
-- Formula: `(Employee Hours ÷ Total Present Hours) × Daily SC Pool`
+- Flat 60/40 split: ghost gets exactly 60%, employees split 40% proportionally
+- Only employees present that day share the 40% employee pool
+- Formula: `(Employee Hours ÷ Total Employee Hours) × 40% of Daily SC Pool`
 
 ### 8E. Pay Schedule
 | What | Payout Date | Period |

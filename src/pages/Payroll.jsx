@@ -299,7 +299,7 @@ export default function Payroll() {
             { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
             { label: 'Late Deductions', val: `−${peso(totals.lateDed)}`, icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
             { label: 'Employee SC', val: peso(totals.scTotal), icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
-            { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% + ghost portion', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
+            { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% of pool', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
             { label: 'Total Net Salary', val: peso(totals.netSalary), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)', sub: 'Excl. SC' },
           ].map(({ label, val, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
             <div key={label} className="metric-card fade-in" style={{ position: 'relative' }}>
