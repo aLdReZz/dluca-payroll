@@ -363,7 +363,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       periodAdj,
       netSalary: regPay + otPay + adjNet,
     };
-  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys]);
+  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys, scDistribution]);
 
   function openEdit(log, field) {
     setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });
