@@ -109,7 +109,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, transactions, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys } = useApp();
+  const { employees, staffRecords, transactions, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys, scDistribution: contextSCDist } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -332,7 +332,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const payslipEp = useMemo(() => {
     const r = employee.rate || 0;
     const regPay = (totals.paid / 60) * r;
-    const scTotal = scDistribution.employeeShares.get(employee.id)?.total || 0;
+    const scDist = contextSCDist || scDistribution;
+    const scTotal = scDist.employeeShares.get(employee.id)?.total || 0;
     const otPay  = (approvedOtMins / 60) * r * 1.25;
     const daysForPS = logs.map(l => {
       const lateMins = l.isLate && l.record?.inTime && l.sInStr
@@ -363,7 +364,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       periodAdj,
       netSalary: regPay + otPay + adjNet,
     };
-  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys, scDistribution]);
+  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys, scDistribution, contextSCDist]);
 
   function openEdit(log, field) {
     setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });

@@ -46,7 +46,7 @@ function StatusBadge({ status }) {
 }
 
 export default function Payroll() {
-  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
+  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
   // Default to current semi-monthly period
   const _now = new Date();
   const _d = _now.getDate();
@@ -107,6 +107,11 @@ export default function Payroll() {
   const scDistribution = useMemo(() => {
     return computeSCDistribution(scByDay, periodDays, employees, recordMap, getWeekSchedule, startOfWeek, scManualMinutes);
   }, [scByDay, periodDays, employees, recordMap, getWeekSchedule, scManualMinutes]);
+
+  // Sync SC distribution to context so other components (e.g. Employee Profile) can reuse it
+  useEffect(() => {
+    setSCDistribution(scDistribution);
+  }, [scDistribution, setSCDistribution]);
 
   const empPayroll = useMemo(() => employees.map(emp => {
     let regMinsTotal = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;

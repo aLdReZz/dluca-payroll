@@ -37,6 +37,7 @@ export function AppProvider({ children }) {
   const [loading, setLoading]                   = useState(true);
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
+  const [scDistribution, setSCDistribution]     = useState(null);
 
 
   const [employees, setEmployees] = useState(DEFAULT_EMPLOYEES);
@@ -556,6 +557,7 @@ export function AppProvider({ children }) {
       expenses: filteredExpenses, incomeEntries: filteredIncomeEntries,
       otApprovals: filteredOtApprovals, lateForgivenKeys: filteredLateForgivenKeys,
       loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
+      scDistribution, setSCDistribution,
       clearStaffData: guard(clearStaffData),
       importTransactions: guard(importTransactions),
       importLegacyAttendance: guard(importLegacyAttendance),
