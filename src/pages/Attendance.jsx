@@ -762,7 +762,14 @@ export default function Attendance() {
 
                         // ── Status helpers ──
                         const isFuture = dateStr > todayPHStr;
-                        const isAbsent = !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in);
+                        const isToday = dateStr === todayPHStr;
+                        const shiftStarted = !isToday || (() => {
+                          const si = parseTime(sInStr);
+                          if (!si) return false;
+                          const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+                          return now >= si;
+                        })();
+                        const isAbsent = !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in) && shiftStarted;
                         let lateMins = 0;
                         const isLate = !!record && !record.missingClockOut && !isOff && (() => {
                           const ai = parseTime(record.inTime);

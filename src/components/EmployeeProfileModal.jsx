@@ -265,7 +265,20 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     let sInStr='', sOutStr='', isOff=true, schedMins=0;
     if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
-    let loginMins=0, paidMins=0, otCalcMins=0, status=isOff?'OFF':dateStr>todayPHStr?'—':'ABSENT';
+    let loginMins=0, paidMins=0, otCalcMins=0;
+    let status;
+    if (isOff) {
+      status = 'OFF';
+    } else if (dateStr > todayPHStr) {
+      status = '—';
+    } else if (dateStr < todayPHStr) {
+      status = 'ABSENT'; // past date with no record
+    } else {
+      // today: only absent if shift has started
+      const si = parseTime(sInStr);
+      const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+      status = (!si || now >= si) ? 'ABSENT' : '—';
+    }
     if (record) {
       if (record.inTime && record.outTime) {
         loginMins = calcMins(record.inTime, record.outTime); // raw clock-in → clock-out
