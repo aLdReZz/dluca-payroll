@@ -108,7 +108,7 @@ export function buildPayslipBody(ep, periodLabel) {
   const totalDed      = lateDed + dedAdj.reduce((s, a) => s + a.amount, 0);
   const displayNet    = totalEarnings - totalDed; // Earnings − Deductions (SC included)
 
-  const payDate = new Date().toLocaleDateString('en-PH',
+  const payDate = ep.payDate || new Date().toLocaleDateString('en-PH',
     { month: 'short', day: 'numeric', year: 'numeric' });
 
   return `

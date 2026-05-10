@@ -89,12 +89,18 @@ export default function MyPayslips() {
     const adjDed = periodAdj.filter(a => a.type === 'deduction').reduce((s, a) => s + a.amount, 0);
     const adjNet = adjIncome - adjDed;
 
+    const payDate = (() => {
+      const pay = new Date(monthEnd);
+      pay.setMonth(pay.getMonth() + 1, 5);
+      return pay.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+    })();
     return {
       emp: employee,
       days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins,
       lateMinsTotal, appliedLateMins, scTotal: 0,
       regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj,
       netSalary: regPay + otPay + adjNet,
+      payDate,
     };
   }, [employee, staffRecords, periodDays, otApprovals, lateForgivenKeys, getWeekSchedule, todayPHStr, monthStart, monthEnd]);
 

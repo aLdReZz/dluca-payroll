@@ -350,6 +350,17 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s, a) => s + a.amount, 0);
     const adjDed = periodAdj.filter(a => a.type === 'deduction').reduce((s, a) => s + a.amount, 0);
     const adjNet = adjIncome - adjDed;
+    const payDate = (() => {
+      try {
+        const end = new Date(customEnd + 'T00:00:00');
+        if (end.getDate() <= 15) {
+          end.setDate(20);
+        } else {
+          end.setMonth(end.getMonth() + 1, 5);
+        }
+        return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+      } catch { return ''; }
+    })();
     return {
       emp: employee,
       days: daysForPS,
@@ -363,6 +374,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       lateDed,
       periodAdj,
       netSalary: regPay + otPay + adjNet,
+      payDate,
     };
   }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys, scDistribution, contextSCDist]);
 
