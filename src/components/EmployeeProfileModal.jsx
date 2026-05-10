@@ -6,7 +6,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOf
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function parseTime(t) {
@@ -109,7 +109,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys } = useApp();
+  const { employees, staffRecords, transactions, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -299,10 +299,33 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
 
+  // SC distribution for the period (same as Payroll page)
+  const scByDay = useMemo(() => {
+    const map = {};
+    for (const day of days) {
+      let pool = 0;
+      const ds = day.dateStr;
+      for (const tx of transactions) {
+        if (tx.refunded || !tx.date) continue;
+        try {
+          if (format(parse(tx.date, 'd MMM yyyy', new Date()), 'yyyy-MM-dd') === ds)
+            pool += tx.serviceAmount || 0;
+        } catch {}
+      }
+      map[ds] = pool;
+    }
+    return map;
+  }, [days, transactions]);
+
+  const scDistribution = useMemo(() => {
+    return computeSCDistribution(scByDay, [], employees, recordMap, getWeekSchedule, startOfWeek, {});
+  }, [scByDay, employees, recordMap, getWeekSchedule]);
+
   // Build payslip-compatible data for the period
   const payslipEp = useMemo(() => {
     const r = employee.rate || 0;
     const regPay = (totals.paid / 60) * r;
+    const scTotal = scDistribution.employeeShares.get(employee.id)?.total || 0;
     const otPay  = (approvedOtMins / 60) * r * 1.25;
     const daysForPS = logs.map(l => {
       const lateMins = l.isLate && l.record?.inTime && l.sInStr
@@ -326,7 +349,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       approvedOTMins: approvedOtMins,
       lateMinsTotal,
       appliedLateMins,
-      scTotal: 0,
+      scTotal,
       regPay,
       otPay,
       lateDed,

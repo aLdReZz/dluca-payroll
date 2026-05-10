@@ -81,7 +81,7 @@ window.addEventListener('resize',rh);
   const toolbar = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', borderBottom: '1px solid var(--glass-border)', flexShrink: 0 }}>
       <div>
-        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)' }}>{ep.emp.name}</div>
+        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)' }}>{getEmployeeDisplayName(ep.emp)}</div>
         <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{periodLabel}</div>
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
