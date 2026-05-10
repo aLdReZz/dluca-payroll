@@ -1,16 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
-  onAuthStateChanged, signInWithPopup, signInWithCredential,
+  onAuthStateChanged, signInWithRedirect, getRedirectResult,
   GoogleAuthProvider, signOut as firebaseSignOut, setPersistence, browserLocalPersistence
 } from 'firebase/auth';
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { auth } from '../lib/firebase';
 
 const AuthContext = createContext(null);
-
-function isNative() {
-  return !!(window.Capacitor && window.Capacitor.isNativePlatform());
-}
 
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null);
@@ -21,28 +16,17 @@ export function AuthProvider({ children }) {
       setUser(u);
       setLoading(false);
     });
+    getRedirectResult(auth).catch(() => {});
     return unsub;
   }, []);
 
   async function signInWithGoogle() {
-    if (isNative()) {
-      console.log('[Auth] Native platform detected, using FirebaseAuthentication plugin');
-      const result = await FirebaseAuthentication.signInWithGoogle();
-      console.log('[Auth] Native sign-in result:', result);
-      const credential = GoogleAuthProvider.credential(result.credential?.idToken);
-      await signInWithCredential(auth, credential);
-    } else {
-      console.log('[Auth] Web platform, using signInWithPopup');
-      const provider = new GoogleAuthProvider();
-      await setPersistence(auth, browserLocalPersistence);
-      await signInWithPopup(auth, provider);
-    }
+    const provider = new GoogleAuthProvider();
+    await setPersistence(auth, browserLocalPersistence);
+    await signInWithRedirect(auth, provider);
   }
 
   async function signOut() {
-    if (isNative()) {
-      try { await FirebaseAuthentication.signOut(); } catch {}
-    }
     await firebaseSignOut(auth);
   }
 
