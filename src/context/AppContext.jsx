@@ -173,34 +173,44 @@ export function AppProvider({ children }) {
     if (!newTx.length) throw new Error('No valid transactions found in this CSV. Check the file format.');
     if (!user) throw new Error('You must be signed in to upload transactions.');
 
-    // Fresh fetch from Firestore — reads the real server state so we
-    // never overwrite data another device uploaded since our last load
-    const [serverTx, serverItems] = await Promise.all([
-      getFromFirestore('transactions'),
-      getFromFirestore('lineItems'),
-    ]);
-    const existingTx = serverTx || [];
-    const existingItems = serverItems || [];
-
-    // Deduplicate against Firestore's actual data
-    const existingTxIds = new Set(existingTx.map(t => t.id));
+    // Fast path: dedup against local state (already in memory from page load).
+    const existingTxIds = new Set(transactions.map(t => t.id));
     const freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
     const freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
 
     if (!freshTx.length) return 0;
 
-    // Merge with server state and full rewrite in one atomic batch.
-    // This prevents the data-loss bug where append's separate chunk + meta
-    // writes could leave orphaned chunks with a stale meta count.
+    // Lightweight cross-device check — only re-read from Firestore if another
+    // device has uploaded since our last load (detected via meta count mismatch).
+    // This avoids the full-dataset re-read + re-write on every single upload.
+    let mergedTx = [...transactions, ...freshTx];
+    let mergedItems = [...lineItems, ...freshItems];
+
+    const txMetaSnap = await getFromFirestore('transactions__meta');
+    if (txMetaSnap && txMetaSnap.total !== transactions.length) {
+      // Another device uploaded — fall back to full server merge
+      const [serverTx, serverItems] = await Promise.all([
+        getFromFirestore('transactions'),
+        getFromFirestore('lineItems'),
+      ]);
+      const serverTxIds = new Set((serverTx || []).map(t => t.id));
+      const extraFreshTx = newTx.filter(t => !serverTxIds.has(t.id));
+      const extraFreshItems = newItems.filter(i => !serverTxIds.has(i.txId));
+      if (!extraFreshTx.length) return 0;
+      mergedTx = [...(serverTx || []), ...extraFreshTx];
+      mergedItems = [...(serverItems || []), ...extraFreshItems];
+    }
+
+    // Full rewrite for safety (same atomicity guarantee as before)
     await Promise.all([
-      saveToFirestore('transactions', [...existingTx, ...freshTx]),
-      saveToFirestore('lineItems', [...existingItems, ...freshItems]),
+      saveToFirestore('transactions', mergedTx),
+      saveToFirestore('lineItems', mergedItems),
     ]);
 
     // Update local state from the merged result
     startTransition(() => {
-      setTransactions(prev => [...prev, ...freshTx]);
-      setLineItems(prev => [...prev, ...freshItems]);
+      setTransactions(mergedTx);
+      setLineItems(mergedItems);
     });
 
     logAction(user.uid, user.email, user.displayName, 'csv_upload_transactions', '', { count: freshTx.length });
