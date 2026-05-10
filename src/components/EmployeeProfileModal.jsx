@@ -248,7 +248,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const weekStartStr  = format(weekStartDate, 'yyyy-MM-dd');
     const weekSched  = getWeekSchedule(employee, weekStartStr);
     const daySched   = weekSched?.[dayName];
-    const record     = staffRecords.find(r => r.staff === employee.name && r.inDate === dateStr);
+    const record     = staffRecords.find(r => r.staff === (employee.nickname || employee.name) && r.inDate === dateStr);
     let sInStr='', sOutStr='', isOff=true, schedMins=0;
     if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);

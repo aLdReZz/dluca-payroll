@@ -113,20 +113,21 @@ export default function Payroll() {
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0;
     const days = [];
     for (const day of periodDays) {
+      const nameKey = emp.nickname || emp.name;
       const ds = format(day, 'yyyy-MM-dd');
       const dn = format(day, 'EEE');
       const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const daySched = getWeekSchedule(emp, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
-      const rec = recordMap.get(`${emp.name}_${ds}`);
+      const rec = recordMap.get(`${nameKey}_${ds}`);
       const { paidMins: effectivePaid, otMins, schedMins: rawSched } = calcDailyPaid(rec, daySched);
       const reg = effectivePaid;
       const ot  = otMins;
       const schedMins = rawSched >= 300 ? rawSched - 60 : rawSched;
       const late = calcLate(rec, daySched);
-      const otKey = `${emp.name}_${ds}`;
+      const otKey = `${nameKey}_${ds}`;
       const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
-      const lateKey = `${emp.name}_${ds}`;
+      const lateKey = `${nameKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
       const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
       regMinsTotal += reg; otMinsTotal += ot;

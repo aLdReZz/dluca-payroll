@@ -46,15 +46,16 @@ export default function MyPayslips() {
       const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
 
-      const rec = staffRecords.find(r => r.staff === employee.name && r.inDate === ds) || null;
+      const empKey = employee.nickname || employee.name;
+      const rec = staffRecords.find(r => r.staff === empKey && r.inDate === ds) || null;
 
       const { paidMins: effectivePaid, otMins } = calcDailyPaid(rec, daySched);
       const reg = effectivePaid;
       const ot = otMins;
       const late = calcLate(rec, daySched);
-      const otKey = `${employee.name}_${ds}`;
+      const otKey = `${empKey}_${ds}`;
       const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
-      const lateKey = `${employee.name}_${ds}`;
+      const lateKey = `${empKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
 
       regMinsTotal += reg;

@@ -492,7 +492,8 @@ export function AppProvider({ children }) {
 
   // ─── Staff employee resolution ─────────────────────────────────
   const staffEmployee = isStaff ? employees.find(e => e.id === employeeId) : null;
-  const staffName = staffEmployee?.name || '';
+  const staffName = staffEmployee?.nickname || staffEmployee?.name || '';
+  const staffFullName = staffEmployee?.name || '';
 
   // ─── Role-filtered state (staff sees only own data, owner sees all) ──
   const filteredEmployees   = isStaff ? (staffEmployee ? [staffEmployee] : []) : employees;
