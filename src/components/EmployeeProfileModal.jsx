@@ -132,8 +132,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [adjDate,    setAdjDate]      = useState('');
   const [adjExpanded, setAdjExpanded] = useState(false);
   const [adjDateOpen, setAdjDateOpen] = useState(false);
-  const [adjDateAbove, setAdjDateAbove] = useState(false);
+  const [adjCalPos, setAdjCalPos] = useState(null); // { top, left, btnHeight, above }
   const adjSectionRef = useRef(null);
+  const adjCalRef = useRef(null);
   const [profilePayslip, setProfilePayslip] = useState(false);
   const adjDateRef = useRef(null);
 
@@ -170,12 +171,20 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     function handler(e) {
       if (hireDateRef.current && !hireDateRef.current.contains(e.target)) setHireDateOpen(false);
       if (statusRef.current   && !statusRef.current.contains(e.target))   setStatusOpen(false);
-      if (adjDateRef.current  && !adjDateRef.current.contains(e.target))  setAdjDateOpen(false);
+      if (adjDateRef.current  && !adjDateRef.current.contains(e.target)
+        && !adjCalRef.current?.contains(e.target)) setAdjDateOpen(false);
       if (scDateRef.current   && !scDateRef.current.contains(e.target))   setScDateOpen(false);
     }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+  // Close portal calendar on scroll
+  useEffect(() => {
+    if (!adjDateOpen) return;
+    const close = () => setAdjDateOpen(false);
+    window.addEventListener('scroll', close, true);
+    return () => window.removeEventListener('scroll', close, true);
+  }, [adjDateOpen]);
 
   // Auto-save: debounce 800ms after any profile field changes
   useEffect(() => {
@@ -674,10 +683,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       </div>
                       <div ref={adjDateRef} style={{ gridColumn: isMobile ? 'span 1' : 'span 2', position:'relative' }}>
                         <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Date</div>
-                        <button type="button" onClick={(e) => {
-                          const btnRect = e.currentTarget.getBoundingClientRect();
-                          const spaceBelow = window.innerHeight - btnRect.bottom;
-                          setAdjDateAbove(spaceBelow < 340);
+                        <button ref={adjDateRef} type="button" onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          const spaceBelow = window.innerHeight - r.bottom;
+                          setAdjCalPos({ top: r.top, left: r.left, btnHeight: r.height, above: spaceBelow < 340 });
                           setAdjDateOpen(o => !o);
                         }}
                           style={{ ...inputStyle, display:'flex', alignItems:'center', gap:6, cursor:'pointer', width:'100%', background:'var(--surface-2)' }}>
@@ -686,16 +695,23 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                             {adjDate ? format(new Date(adjDate+'T00:00:00'), 'MMM d, yyyy') : 'Select date'}
                           </span>
                         </button>
-                        {adjDateOpen && (
-                          <div style={{ position:'absolute', zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260,
-                            ...(adjDateAbove ? { bottom: 'calc(100% + 3px)' } : { top: 'calc(100% + 3px)' }),
-                            left: 0 }}>
+                        {adjDateOpen && adjCalPos && createPortal(
+                          <div ref={adjCalRef} style={{
+                            position:'fixed', zIndex:4000, background:'#111116',
+                            border:'1px solid var(--glass-border)', borderRadius:12,
+                            padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260,
+                            ...(adjCalPos.above
+                              ? { bottom: window.innerHeight - adjCalPos.top + 3 }
+                              : { top: adjCalPos.top + adjCalPos.btnHeight + 3 }),
+                            left: adjCalPos.left,
+                          }}>
                             <MiniCalendar
                               rangeStart={adjDate ? new Date(adjDate+'T00:00:00') : null}
                               rangeEnd={adjDate ? new Date(adjDate+'T00:00:00') : null}
                               onDateClick={(d) => { setAdjDate(format(d,'yyyy-MM-dd')); setAdjDateOpen(false); }}
                             />
-                          </div>
+                          </div>,
+                          document.body
                         )}
                       </div>
                     </div>
