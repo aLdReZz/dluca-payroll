@@ -132,6 +132,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [adjDate,    setAdjDate]      = useState('');
   const [adjExpanded, setAdjExpanded] = useState(false);
   const [adjDateOpen, setAdjDateOpen] = useState(false);
+  const [adjDateAbove, setAdjDateAbove] = useState(false);
   const adjSectionRef = useRef(null);
   const [profilePayslip, setProfilePayslip] = useState(false);
   const adjDateRef = useRef(null);
@@ -673,7 +674,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       </div>
                       <div ref={adjDateRef} style={{ gridColumn: isMobile ? 'span 1' : 'span 2', position:'relative' }}>
                         <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:5 }}>Date</div>
-                        <button type="button" onClick={() => setAdjDateOpen(o => !o)}
+                        <button type="button" onClick={(e) => {
+                          const btnRect = e.currentTarget.getBoundingClientRect();
+                          const spaceBelow = window.innerHeight - btnRect.bottom;
+                          setAdjDateAbove(spaceBelow < 340);
+                          setAdjDateOpen(o => !o);
+                        }}
                           style={{ ...inputStyle, display:'flex', alignItems:'center', gap:6, cursor:'pointer', width:'100%', background:'var(--surface-2)' }}>
                           <Calendar size={11} color="var(--accent)" />
                           <span style={{ color: adjDate ? 'var(--text-1)' : 'var(--text-3)' }}>
@@ -681,7 +687,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                           </span>
                         </button>
                         {adjDateOpen && (
-                          <div style={{ position:'absolute', top:'calc(100% + 3px)', left:0, zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260 }}>
+                          <div style={{ position:'absolute', zIndex:300, background:'#111116', border:'1px solid var(--glass-border)', borderRadius:12, padding:'14px 16px', boxShadow:'0 8px 24px rgba(0,0,0,0.7)', minWidth:260,
+                            ...(adjDateAbove ? { bottom: 'calc(100% + 3px)' } : { top: 'calc(100% + 3px)' }),
+                            left: 0 }}>
                             <MiniCalendar
                               rangeStart={adjDate ? new Date(adjDate+'T00:00:00') : null}
                               rangeEnd={adjDate ? new Date(adjDate+'T00:00:00') : null}
