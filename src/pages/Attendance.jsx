@@ -373,6 +373,14 @@ export default function Attendance() {
     return () => document.removeEventListener('keydown', handler);
   }, [editingScheduleEmp]);
 
+  // ESC closes the attendance edit modal
+  useEffect(() => {
+    if (!editingCell) return;
+    const handler = (e) => { if (e.key === 'Escape') setEditingCell(null); };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [editingCell]);
+
   return (
     <div className="fade-in">
       {toast && <Toast message={toast.msg} type={toast.type} />}
