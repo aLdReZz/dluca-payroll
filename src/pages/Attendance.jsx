@@ -302,7 +302,7 @@ export default function Attendance() {
     };
 
     const dateStr = format(editingCell.date, 'yyyy-MM-dd');
-    updateStaffRecord(editingCell.employee.name, dateStr, updates);
+    updateStaffRecord(editingCell.employee.nickname || editingCell.employee.name, dateStr, updates);
     setEditingCell(null);
   };
 
@@ -521,7 +521,8 @@ export default function Attendance() {
                   const selDayWeekStart = startOfWeek(selectedDay, { weekStartsOn: 1 });
                   const weekSched = getWeekSchedule(emp, format(selDayWeekStart, 'yyyy-MM-dd'));
                   const daySched = weekSched?.[dayName] || null;
-                  const record = recordMap.get(`${emp.name}_${dateStr}`);
+                  const empKey = emp.nickname || emp.name;
+                  const record = recordMap.get(`${empKey}_${dateStr}`);
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const isFuture = dateStr > todayPHStr;
                   const color = getStatusTextColor(record, daySched);
@@ -590,7 +591,8 @@ export default function Attendance() {
                   const dateStr = format(day, 'yyyy-MM-dd');
                   const dayName = format(day, 'EEE');
                   const daySched = selectedEmp.schedule?.[dayName] || null;
-                  const record = recordMap.get(`${selectedEmp.name}_${dateStr}`);
+                  const empKey = selectedEmp.nickname || selectedEmp.name;
+                  const record = recordMap.get(`${empKey}_${dateStr}`);
                   if (record) mPaid += (record.paidMinutes || 0);
 
                   let sInStr = '10:00 AM';
@@ -638,7 +640,8 @@ export default function Attendance() {
                     const empDayWeekStart = startOfWeek(day, { weekStartsOn: 1 });
                     const weekSched = getWeekSchedule(selectedEmp, format(empDayWeekStart, 'yyyy-MM-dd'));
                     const daySched = weekSched?.[dayName] || null;
-                    const record = recordMap.get(`${selectedEmp.name}_${dateStr}`);
+                    const empKey2 = selectedEmp.nickname || selectedEmp.name;
+                    const record = recordMap.get(`${empKey2}_${dateStr}`);
                     const isOff = daySched?.isOff || !daySched?.in;
                     const isFuture = dateStr > todayPHStr;
                     const color = getStatusTextColor(record, daySched);
@@ -737,8 +740,8 @@ export default function Attendance() {
                         const cellWeekStart = startOfWeek(day, { weekStartsOn: 1 });
                         const weekSched = getWeekSchedule(emp, format(cellWeekStart, 'yyyy-MM-dd'));
                         const daySched = weekSched ? weekSched[dayName] : null;
-                        const record = recordMap.get(`${emp.name}_${dateStr}`);
-
+                        const empKey3 = emp.nickname || emp.name;
+                        const record = recordMap.get(`${empKey3}_${dateStr}`);
                         let sInStr = '10:00 AM';
                         let sOutStr = '07:00 PM';
                         let isOff = false;

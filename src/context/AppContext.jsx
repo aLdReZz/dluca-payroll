@@ -226,7 +226,10 @@ export function AppProvider({ children }) {
     const matchedNames = new Set();
     const unmatchedNames = new Set();
     for (const se of scheduleEntries) {
-      const emp = employees.find(e => e.name.toLowerCase() === se.empName.toLowerCase());
+      const emp = employees.find(e =>
+        e.name.toLowerCase() === se.empName.toLowerCase() ||
+        (e.nickname && e.nickname.toLowerCase() === se.empName.toLowerCase())
+      );
       if (emp) {
         const key = `__sched__${emp.id}__${se.weekStart}`;
         schedEntries.push({ _schedKey: key, empId: emp.id, weekStart: se.weekStart, schedule: se.schedule, _isSchedule: true });
