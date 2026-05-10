@@ -94,7 +94,7 @@ export function buildPayslipBody(ep, periodLabel) {
   // Favicon from the live site — onerror hides it gracefully if blocked
   const origin  = (typeof window !== 'undefined' && window.location?.origin)
     ? window.location.origin : 'https://dluca-v2.web.app';
-  const logoImg = `<img src="${origin}/favicon.png" width="84" height="84"
+  const logoImg = `<img src="${origin}/APP%20ICON%20v4.png" width="84" height="84"
     style="border-radius:50%;object-fit:cover;border:2px solid #111;"
     alt="DLC" onerror="this.style.display='none'">`;
 
