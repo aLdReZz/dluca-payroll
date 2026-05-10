@@ -132,6 +132,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [adjDate,    setAdjDate]      = useState('');
   const [adjExpanded, setAdjExpanded] = useState(false);
   const [adjDateOpen, setAdjDateOpen] = useState(false);
+  const adjSectionRef = useRef(null);
   const [profilePayslip, setProfilePayslip] = useState(false);
   const adjDateRef = useRef(null);
 
@@ -629,7 +630,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         })();
 
         return (
-          <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
+          <div ref={adjSectionRef} style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
             {/* Header — click to toggle */}
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 14px' }}>
               <div onClick={() => setAdjExpanded(e => !e)}
@@ -638,11 +639,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                 <span style={{ display:'flex', gap:8, fontSize:10 }}>
                   {periodAdjIncome > 0 && <span style={{ color:'var(--green)', fontWeight:700 }}>+₱{periodAdjIncome.toFixed(2)}</span>}
                   {periodAdjDed > 0 && <span style={{ color:'var(--red)', fontWeight:700 }}>−₱{periodAdjDed.toFixed(2)}</span>}
-                  {periodAdjIncome === 0 && periodAdjDed === 0 && <span style={{ color:'var(--text-3)' }}>—</span>}
                 </span>
                 <ChevronDown size={14} color="var(--text-3)" style={{ transform: adjExpanded ? 'rotate(180deg)' : 'none', transition:'0.2s', flexShrink:0 }} />
               </div>
-              <button onClick={e => { e.stopPropagation(); setShowAdjForm(f => !f); setAdjType('income'); setAdjLabel(''); setAdjAmount(''); setAdjDate(defaultDate); }}
+              <button onClick={e => { e.stopPropagation(); setAdjExpanded(true); setShowAdjForm(f => !f); setAdjType('income'); setAdjLabel(''); setAdjAmount(''); setAdjDate(defaultDate); setTimeout(() => adjSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
                 style={{ padding:'4px 10px', background: showAdjForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:7, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', flexShrink:0 }}>
                 {showAdjForm ? 'Cancel' : '+ Add'}
               </button>
