@@ -549,8 +549,8 @@ export default function Attendance() {
                           <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)' }}>—</span>
                         ) : (
                           <>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: record ? color : 'var(--text-3)', lineHeight: 1.5 }}>
-                              {record ? (record.missingClockOut ? `${record.inTime} – ???` : `${record.inTime} – ${record.outTime}`) : 'No Data'}
+                            <div style={{ fontSize: 12, fontWeight: 700, color: (record && record.inTime) ? color : 'var(--text-3)', lineHeight: 1.5 }}>
+                              {(record && record.inTime) ? (record.missingClockOut ? `${record.inTime} – ???` : `${record.inTime} – ${record.outTime}`) : 'No Data'}
                             </div>
                             {daySched?.in && <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 2 }}>Sched: {daySched.in} – {daySched.out}</div>}
                           </>
@@ -762,7 +762,7 @@ export default function Attendance() {
 
                         // ── Status helpers ──
                         const isFuture = dateStr > todayPHStr;
-                        const isAbsent = !isFuture && !record && !isOff && !!(daySched?.in);
+                        const isAbsent = !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in);
                         let lateMins = 0;
                         const isLate = !!record && !record.missingClockOut && !isOff && (() => {
                           const ai = parseTime(record.inTime);
@@ -852,7 +852,7 @@ export default function Attendance() {
                                   transition: 'background 0.15s',
                                 }}
                               >
-                                {!record ? (
+                                {(!record || !record.inTime) ? (
                                   daySched && daySched.isOff ? (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
                                   ) : isFuture ? (
