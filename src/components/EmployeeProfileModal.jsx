@@ -299,6 +299,13 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
 
+  // Staff record lookup map (needed for SC computation)
+  const recordMap = useMemo(() => {
+    const m = new Map();
+    for (const r of staffRecords) m.set(`${r.staff}_${r.inDate}`, r);
+    return m;
+  }, [staffRecords]);
+
   // SC distribution for the period (same as Payroll page)
   const scByDay = useMemo(() => {
     const map = {};
