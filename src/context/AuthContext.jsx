@@ -1,11 +1,16 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
-  onAuthStateChanged, signInWithRedirect, getRedirectResult,
+  onAuthStateChanged, signInWithPopup, signInWithCredential,
   GoogleAuthProvider, signOut as firebaseSignOut, setPersistence, browserLocalPersistence
 } from 'firebase/auth';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { auth } from '../lib/firebase';
 
 const AuthContext = createContext(null);
+
+function isNative() {
+  return !!(window.Capacitor && window.Capacitor.isNativePlatform());
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null);
@@ -16,17 +21,29 @@ export function AuthProvider({ children }) {
       setUser(u);
       setLoading(false);
     });
-    getRedirectResult(auth).catch(() => {});
     return unsub;
   }, []);
 
   async function signInWithGoogle() {
-    const provider = new GoogleAuthProvider();
-    await setPersistence(auth, browserLocalPersistence);
-    await signInWithRedirect(auth, provider);
+    if (isNative()) {
+      const result = await FirebaseAuthentication.signInWithGoogle();
+      if (result.credential?.idToken) {
+        const credential = GoogleAuthProvider.credential(result.credential.idToken);
+        await signInWithCredential(auth, credential);
+      } else {
+        throw new Error('No ID token in sign-in result');
+      }
+    } else {
+      const provider = new GoogleAuthProvider();
+      await setPersistence(auth, browserLocalPersistence);
+      await signInWithPopup(auth, provider);
+    }
   }
 
   async function signOut() {
+    if (isNative()) {
+      try { await FirebaseAuthentication.signOut(); } catch {}
+    }
     await firebaseSignOut(auth);
   }
 
