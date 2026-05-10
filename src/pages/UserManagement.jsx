@@ -3,6 +3,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { useApp } from '../context/AppContext';
 import { getAllUserRoles, deleteUserRole, createInvite, getAllInvites, deleteInvite } from '../lib/rolesService';
 import { Trash2, UserPlus } from 'lucide-react';
+import { getEmployeeDisplayName } from '../lib/utils';
 
 export default function UserManagement() {
   const { isOwner } = useUserRole();
@@ -129,10 +130,10 @@ export default function UserManagement() {
                 >
                   <option value="">Select employee...</option>
                   {unlinkedEmployees.map(e => (
-                    <option key={e.id} value={e.id}>{e.name} — {e.role}</option>
+                    <option key={e.id} value={e.id}>{getEmployeeDisplayName(e)} — {e.role}</option>
                   ))}
                   {employees.filter(e => users.some(u => u.employeeId === e.id)).map(e => (
-                    <option key={e.id} value={e.id} disabled>{e.name} — already linked</option>
+                    <option key={e.id} value={e.id} disabled>{getEmployeeDisplayName(e)} — already linked</option>
                   ))}
                 </select>
               </div>
@@ -205,7 +206,7 @@ export default function UserManagement() {
                               {u.role}
                             </span>
                           </td>
-                          <td style={tdStyle}>{emp ? `${emp.name} (${emp.role})` : '—'}</td>
+                          <td style={tdStyle}>{emp ? `${getEmployeeDisplayName(emp)} (${emp.role})` : '—'}</td>
                           <td style={tdStyle}>
                             {u.role !== 'owner' && (
                               <button
@@ -263,7 +264,7 @@ export default function UserManagement() {
                                 pending
                               </span>
                             </td>
-                            <td style={tdStyle}>{emp ? `${emp.name} (${emp.role})` : '—'}</td>
+                            <td style={tdStyle}>{emp ? `${getEmployeeDisplayName(emp)} (${emp.role})` : '—'}</td>
                             <td style={tdStyle}>
                               <button
                                 onClick={() => handleCancelInvite(inv.email)}

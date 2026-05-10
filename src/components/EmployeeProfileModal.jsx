@@ -5,7 +5,7 @@ import PayslipModal from './PayslipModal';
 import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
-import { getDateRange } from '../lib/utils';
+import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -136,8 +136,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const adjDateRef = useRef(null);
 
   // Profile editing state
-  const [profName, setProfName]         = useState(employee.name || '');
-  const [profNickname, setProfNickname] = useState(employee.nickname || '');
+  const [profFirstName, setProfFirstName] = useState(employee.firstName || employee.name || '');
+  const [profLastName, setProfLastName]   = useState(employee.lastName || '');
+  const [profNickname, setProfNickname]   = useState(employee.nickname || '');
   const [profRole, setProfRole]         = useState(employee.role || '');
   const [profStatus, setProfStatus]     = useState(employee.empStatus || 'full-time');
   const [profDept, setProfDept]         = useState(employee.department || '');
@@ -182,7 +183,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     autoSaveTimer.current = setTimeout(() => {
       upsertEmployee({
         ...employee,
-        name:        profName.trim(),
+        firstName:   profFirstName.trim(),
+        lastName:    profLastName.trim(),
         nickname:    profNickname.trim(),
         role:        profRole.trim(),
         empStatus:   profStatus,
@@ -200,7 +202,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }, 800);
     return () => clearTimeout(autoSaveTimer.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profName, profNickname, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct, profSCEnabled, profSCStartDate]);
+  }, [profFirstName, profLastName, profNickname, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct, profSCEnabled, profSCStartDate]);
 
 
   // Date range — default to current semi-monthly period, calendar only
@@ -248,7 +250,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const weekStartStr  = format(weekStartDate, 'yyyy-MM-dd');
     const weekSched  = getWeekSchedule(employee, weekStartStr);
     const daySched   = weekSched?.[dayName];
-    const record     = staffRecords.find(r => r.staff === (employee.nickname || employee.name) && r.inDate === dateStr);
+    const record     = staffRecords.find(r => r.staff === getEmployeeMatchKey(employee) && r.inDate === dateStr);
     let sInStr='', sOutStr='', isOff=true, schedMins=0;
     if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
@@ -269,7 +271,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     })();
     if (isLate) status = 'LATE';
     // OT key synced with Payroll approvals
-    const otKey    = `${employee.name}_${dateStr}`;
+    const otKey    = `${getEmployeeMatchKey(employee)}_${dateStr}`;
     const otMins   = otCalcMins;
     const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
     return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, isLate, sInStr, sOutStr,
@@ -306,7 +308,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       const lateMins = l.isLate && l.record?.inTime && l.sInStr
         ? Math.max(differenceInMinutes(parseTime(l.record.inTime), parseTime(l.sInStr)), 0)
         : 0;
-      const lateKey = `${employee.name}_${l.dateStr}`;
+      const lateKey = `${getEmployeeMatchKey(employee)}_${l.dateStr}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
       return { status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven };
     });
@@ -371,7 +373,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     let paidMinutes = inStr && outStr ? calcMins(inStr, outStr) : 0;
     // Auto-deduct 60 min lunch break for shifts >= 5 hours
     if (paidMinutes >= 300) paidMinutes -= 60;
-    updateStaffRecord(employee.name, editingCell.dateStr, { inTime:inStr, outTime:outStr, paidMinutes, missingClockOut:!!inStr && !outStr });
+    updateStaffRecord(getEmployeeMatchKey(employee), editingCell.dateStr, { inTime:inStr, outTime:outStr, paidMinutes, missingClockOut:!!inStr && !outStr });
     setEditingCell(null);
   }
 
@@ -724,7 +726,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           )}
         </div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
-          <div><div>{fieldLabel('Full Name')}</div><input style={inputStyle} value={profName} onChange={e=>setProfName(e.target.value)} placeholder="Full Name" required /></div>
+          <div><div>{fieldLabel('First Name')}</div><input style={inputStyle} value={profFirstName} onChange={e=>setProfFirstName(e.target.value)} placeholder="First Name" required /></div>
+          <div><div>{fieldLabel('Last Name')}</div><input style={inputStyle} value={profLastName} onChange={e=>setProfLastName(e.target.value)} placeholder="Last Name" /></div>
           <div><div>{fieldLabel('Nickname')}</div><input style={inputStyle} value={profNickname} onChange={e=>setProfNickname(e.target.value)} placeholder="e.g. Yuri" /></div>
           <div><div>{fieldLabel('Role / Position')}</div><input style={inputStyle} value={profRole} onChange={e=>setProfRole(e.target.value)} placeholder="e.g. Barista" /></div>
           <div ref={statusRef} style={{ position:'relative' }}>
@@ -888,7 +891,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         ? <button onClick={()=>setConfirmDelete(true)} style={{ padding:'11px', background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.2)', borderRadius:12, color:'var(--red)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><Trash2 size={14}/>Remove Employee</button>
         : <div style={{ background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.25)', borderRadius:12, padding:14 }}>
             <div style={{ fontSize:13, fontWeight:600, color:'var(--red)', marginBottom:4 }}>Are you sure?</div>
-            <div style={{ fontSize:11, color:'var(--text-3)', marginBottom:10 }}>This will permanently remove {employee.name}.</div>
+            <div style={{ fontSize:11, color:'var(--text-3)', marginBottom:10 }}>This will permanently remove {getEmployeeDisplayName(employee)}.</div>
             <div style={{ display:'flex', gap:8 }}>
               <button onClick={()=>setConfirmDelete(false)} style={{ flex:1, padding:'8px', background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:12, fontWeight:600, cursor:'pointer' }}>Cancel</button>
               <button onClick={()=>{ deleteEmployee(employee.id); onClose(); }} style={{ flex:1, padding:'8px', background:'var(--red)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>Delete</button>
@@ -902,9 +905,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     <div style={{ display:'flex', flexDirection:'column', overflow:'hidden', height:'100%' }}>
       {/* Header */}
       <div style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
-        <div style={{ width:36, height:36, borderRadius:'50%', flexShrink:0, background:'var(--surface-3)', border:'2px solid var(--accent)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:14, fontWeight:800, color:'var(--accent)' }}>{employee.name[0]}</div>
+        <div style={{ width:36, height:36, borderRadius:'50%', flexShrink:0, background:'var(--surface-3)', border:'2px solid var(--accent)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:14, fontWeight:800, color:'var(--accent)' }}>{getEmployeeDisplayName(employee)[0]}</div>
         <div style={{ flex:1, minWidth:0 }}>
-          <div style={{ fontSize:14, fontWeight:700, color:'var(--text-1)' }}>{employee.name}</div>
+          <div style={{ fontSize:14, fontWeight:700, color:'var(--text-1)' }}>{getEmployeeDisplayName(employee)}</div>
           <div style={{ fontSize:11, color:'var(--text-3)' }}>{employee.role||'Staff'} · ₱{(employee.rate||0).toFixed(2)}/hr</div>
         </div>
         <button onClick={onClose} style={{ background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, width:30, height:30, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'var(--text-2)', flexShrink:0 }}><X size={15}/></button>

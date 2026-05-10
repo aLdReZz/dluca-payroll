@@ -6,6 +6,21 @@ export function peso(n) {
   return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// ─── Employee name helpers ─────────────────────────────────────
+/** Returns a display-friendly full name: "firstName lastName" */
+export function getEmployeeDisplayName(emp) {
+  if (!emp) return '';
+  const first = emp.firstName || emp.name || '';
+  const last  = emp.lastName || '';
+  return last ? `${first} ${last}` : first;
+}
+
+/** Returns the key used for matching against staff records: nickname || firstName */
+export function getEmployeeMatchKey(emp) {
+  if (!emp) return '';
+  return emp.nickname || emp.firstName || emp.name || '';
+}
+
 // ─── Parse Utak Transactions CSV ─────────────────────────────
 // Returns an array of transaction objects (one per unique Transaction ID)
 // and an array of line items

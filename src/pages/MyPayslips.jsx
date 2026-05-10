@@ -3,6 +3,7 @@ import { format, startOfWeek, eachDayOfInterval, startOfMonth, endOfMonth } from
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
+import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 import { calcDailyPaid, parseTime, LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
 import { peso } from '../lib/utils';
 import PayslipModal from '../components/PayslipModal';
@@ -46,7 +47,7 @@ export default function MyPayslips() {
       const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
 
-      const empKey = employee.nickname || employee.name;
+      const empKey = getEmployeeMatchKey(employee);
       const rec = staffRecords.find(r => r.staff === empKey && r.inDate === ds) || null;
 
       const { paidMins: effectivePaid, otMins } = calcDailyPaid(rec, daySched);
@@ -118,7 +119,7 @@ export default function MyPayslips() {
       <div className="page-header">
         <div>
           <div className="page-title">My Payslips</div>
-          <div className="page-subtitle">{employee.name} — {employee.role}</div>
+          <div className="page-subtitle">{getEmployeeDisplayName(employee)} — {employee.role}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button className="btn btn-ghost"

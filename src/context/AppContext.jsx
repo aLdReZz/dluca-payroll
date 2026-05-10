@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, startTransition } from 'react';
-import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV } from '../lib/utils';
+import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
@@ -16,14 +16,14 @@ const defaultSchedule = {
 };
 const makeRateHistory = (rate) => [{ rate, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
 const DEFAULT_EMPLOYEES = [
-  { id: '1', name: 'Yuri',    role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12), email: '', scEnabled: true, scStartDate: '' },
-  { id: '2', name: 'Anthony', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '3', name: 'Jorieza', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '4', name: 'Jiee',    role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '5', name: 'Randy',   role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '6', name: 'Donnel',  role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '7', name: 'Lance',   role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '8', name: 'Paul',    role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '1', firstName: 'Yuri',    lastName: '', role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12), email: '', scEnabled: true, scStartDate: '' },
+  { id: '2', firstName: 'Anthony', lastName: '', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '3', firstName: 'Jorieza', lastName: '', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '4', firstName: 'Jiee',    lastName: '', role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '5', firstName: 'Randy',   lastName: '', role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '6', firstName: 'Donnel',  lastName: '', role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '7', firstName: 'Lance',   lastName: '', role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  { id: '8', firstName: 'Paul',    lastName: '', role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
 ];
 
 export function AppProvider({ children }) {
@@ -114,15 +114,23 @@ export function AppProvider({ children }) {
           await saveToFirestore('employees', DEFAULT_EMPLOYEES);
           setEmployees(DEFAULT_EMPLOYEES);
         } else {
-          // Migrate: ensure rateHistory exists on every employee
-          const migratedEmp = empData.map(emp => ({
-            ...emp,
-            email: emp.email || '',
-            schedule: emp.schedule || defaultSchedule,
-            rateHistory: emp.rateHistory || [{ rate: emp.rate || 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }],
-            scEnabled: emp.scEnabled !== undefined ? emp.scEnabled : true,
-            scStartDate: emp.scStartDate || '',
-          }));
+          // Migrate: split legacy `name` into firstName/lastName, ensure required fields
+          const migratedEmp = empData.map(emp => {
+            const updated = { ...emp };
+            if (!updated.firstName && updated.name) {
+              const parts = updated.name.trim().split(/\s+/);
+              updated.firstName = parts[0] || '';
+              updated.lastName  = parts.slice(1).join(' ') || '';
+            }
+            if (!updated.firstName) updated.firstName = updated.name || '';
+            if (!updated.lastName)  updated.lastName  = '';
+            updated.email = updated.email || '';
+            updated.schedule = updated.schedule || defaultSchedule;
+            updated.rateHistory = updated.rateHistory || [{ rate: updated.rate || 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
+            updated.scEnabled = updated.scEnabled !== undefined ? updated.scEnabled : true;
+            updated.scStartDate = updated.scStartDate || '';
+            return updated;
+          });
           setEmployees(migratedEmp);
 
           // Load everything else in parallel
@@ -227,13 +235,13 @@ export function AppProvider({ children }) {
     const unmatchedNames = new Set();
     for (const se of scheduleEntries) {
       const emp = employees.find(e =>
-        e.name.toLowerCase() === se.empName.toLowerCase() ||
-        (e.nickname && e.nickname.toLowerCase() === se.empName.toLowerCase())
+        getEmployeeMatchKey(e).toLowerCase() === se.empName.toLowerCase() ||
+        getEmployeeDisplayName(e).toLowerCase() === se.empName.toLowerCase()
       );
       if (emp) {
         const key = `__sched__${emp.id}__${se.weekStart}`;
         schedEntries.push({ _schedKey: key, empId: emp.id, weekStart: se.weekStart, schedule: se.schedule, _isSchedule: true });
-        matchedNames.add(emp.name);
+        matchedNames.add(getEmployeeDisplayName(emp));
       } else {
         unmatchedNames.add(se.empName);
       }
@@ -393,7 +401,7 @@ export function AppProvider({ children }) {
       if (idx >= 0) { const next = [...prev]; next[idx] = emp; return next; }
       return [...prev, { ...emp, id: emp.id || Date.now().toString() }];
     });
-    if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', emp.name, { id: emp.id });
+    if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', getEmployeeDisplayName(emp), { id: emp.id });
   }
 
   function updateEmployeeSchedule(id, schedule) {
@@ -420,7 +428,7 @@ export function AppProvider({ children }) {
   function deleteEmployee(id) {
     const emp = employees.find(e => e.id === id);
     setEmployees(prev => prev.filter(e => e.id !== id));
-    if (user && emp) logAction(user.uid, user.email, user.displayName, 'employee_delete', emp.name, { id, role: emp.role });
+    if (user && emp) logAction(user.uid, user.email, user.displayName, 'employee_delete', getEmployeeDisplayName(emp), { id, role: emp.role });
   }
 
   function updateEmployeeRate(id, newRate, effectiveDate, note) {
@@ -456,7 +464,7 @@ export function AppProvider({ children }) {
       const adj = { ...adjustment, id: Date.now().toString(), createdAt: new Date().toISOString() };
       return { ...e, adjustments: [...(e.adjustments || []), adj] };
     }));
-    if (user && emp) logAction(user.uid, user.email, user.displayName, 'adjustment_add', emp.name, { type: adjustment.type, amount: adjustment.amount, date: adjustment.date });
+    if (user && emp) logAction(user.uid, user.email, user.displayName, 'adjustment_add', getEmployeeDisplayName(emp), { type: adjustment.type, amount: adjustment.amount, date: adjustment.date });
   }
 
   function removeAdjustment(empId, adjId) {
@@ -466,34 +474,34 @@ export function AppProvider({ children }) {
       if (e.id !== empId) return e;
       return { ...e, adjustments: (e.adjustments || []).filter(a => a.id !== adjId) };
     }));
-    if (user && emp && adj) logAction(user.uid, user.email, user.displayName, 'adjustment_remove', emp.name, { type: adj.type, amount: adj.amount, date: adj.date });
+    if (user && emp && adj) logAction(user.uid, user.email, user.displayName, 'adjustment_remove', getEmployeeDisplayName(emp), { type: adj.type, amount: adj.amount, date: adj.date });
   }
 
   function approveOT(key)    {
     setOtApprovals(prev => ({ ...prev, [key]: 'approved' }));
-    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'ot_approve', name, { key }); }
+    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_approve', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function rejectOT(key)     {
     setOtApprovals(prev => ({ ...prev, [key]: 'rejected' }));
-    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'ot_reject', name, { key }); }
+    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_reject', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function unsetOT(key)      {
     setOtApprovals(prev => { const n={...prev}; delete n[key]; return n; });
-    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'ot_unset', name, { key }); }
+    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_unset', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function forgiveLate(key)  {
     setLateForgivenKeys(prev => [...new Set([...prev, key])]);
-    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'late_forgive', name, { key }); }
+    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_forgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function unforgiveLate(key){
     setLateForgivenKeys(prev => prev.filter(k => k !== key));
-    if (user) { const name = key.split('_')[0]; logAction(user.uid, user.email, user.displayName, 'late_unforgive', name, { key }); }
+    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_unforgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
 
   // ─── Staff employee resolution ─────────────────────────────────
   const staffEmployee = isStaff ? employees.find(e => e.id === employeeId) : null;
-  const staffName = staffEmployee?.nickname || staffEmployee?.name || '';
-  const staffFullName = staffEmployee?.name || '';
+  const staffName = getEmployeeMatchKey(staffEmployee);
+  const staffFullName = getEmployeeDisplayName(staffEmployee);
 
   // ─── Role-filtered state (staff sees only own data, owner sees all) ──
   const filteredEmployees   = isStaff ? (staffEmployee ? [staffEmployee] : []) : employees;

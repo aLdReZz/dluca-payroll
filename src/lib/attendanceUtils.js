@@ -2,6 +2,7 @@
 // Single source of truth for time parsing and paid-minute calculations.
 
 import { parse, differenceInMinutes, format } from 'date-fns';
+import { getEmployeeMatchKey } from './utils';
 
 /** Returns today's date string (yyyy-MM-dd) in Philippines timezone (UTC+8). */
 export function getTodayPH() {
@@ -131,13 +132,14 @@ export function computeSCDistribution(scByDay, periodDays, employees, recordMap,
       let mins = 0;
 
       // Manual CSV overrides automatic calculation
-      if (manualDay[emp.name] !== undefined) {
-        mins = manualDay[emp.name];
+      const empKey = getEmployeeMatchKey(emp);
+      if (manualDay[empKey] !== undefined) {
+        mins = manualDay[empKey];
       } else {
         // Automatic: use calcDailyPaid
         const weekSched = getWeekScheduleFn(emp, weekStartStr);
         const daySched = weekSched ? weekSched[dayName] : null;
-        const record = recordMap.get(`${emp.name}_${ds}`);
+        const record = recordMap.get(`${empKey}_${ds}`);
         mins = calcDailyPaid(record, daySched).paidMins;
       }
 

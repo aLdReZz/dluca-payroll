@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { Save } from 'lucide-react';
+import { getEmployeeDisplayName } from '../lib/utils';
 
 export default function MyProfile() {
   const { employees, upsertEmployee } = useApp();
@@ -10,14 +11,15 @@ export default function MyProfile() {
   const employee = employees.find(e => e.id === employeeId);
 
   const [form, setForm] = useState({
-    name: '', email: '', mobile: '', role: '',
+    firstName: '', lastName: '', email: '', mobile: '', role: '',
   });
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (employee) {
       setForm({
-        name: employee.name || '',
+        firstName: employee.firstName || employee.name || '',
+        lastName: employee.lastName || '',
         email: employee.email || '',
         mobile: employee.mobile || '',
         role: employee.role || '',
@@ -61,7 +63,7 @@ export default function MyProfile() {
       <div className="page-header">
         <div>
           <div className="page-title">My Profile</div>
-          <div className="page-subtitle">{employee.name} — {employee.role}</div>
+          <div className="page-subtitle">{getEmployeeDisplayName(employee)} — {employee.role}</div>
         </div>
         <button className="btn btn-primary" onClick={handleSave}>
           <Save size={16} /> {saved ? 'Saved!' : 'Save'}
@@ -71,12 +73,22 @@ export default function MyProfile() {
       <div className="page-body">
         <div className="card" style={{ maxWidth: 480 }}>
           <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Name</label>
+            <label style={labelStyle}>First Name</label>
             <input
               style={inputStyle}
-              value={form.name}
-              onChange={e => handleChange('name', e.target.value)}
-              placeholder="Your name"
+              value={form.firstName}
+              onChange={e => handleChange('firstName', e.target.value)}
+              placeholder="First Name"
+            />
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>Last Name</label>
+            <input
+              style={inputStyle}
+              value={form.lastName}
+              onChange={e => handleChange('lastName', e.target.value)}
+              placeholder="Last Name"
             />
           </div>
 

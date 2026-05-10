@@ -2,6 +2,13 @@
 // Provides: individual payslip (HTML → print/PDF), batch print, CSV download.
 // Zero external dependencies — uses browser built-ins only.
 
+function empDisplayName(emp) {
+  if (!emp) return '';
+  const first = emp.firstName || emp.name || '';
+  const last  = emp.lastName || '';
+  return last ? `${first} ${last}` : first;
+}
+
 function fmt(n) {
   return n == null || isNaN(n) ? '0.00'
     : Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -114,7 +121,7 @@ export function buildPayslipBody(ep, periodLabel) {
   <div class="ps-title">Employee Payslip</div>
 
   <div class="ei">
-    <div class="ei-row"><span class="ei-lbl">Employee Name</span><span>:</span><span class="ei-val">${emp.name}</span></div>
+    <div class="ei-row"><span class="ei-lbl">Employee Name</span><span>:</span><span class="ei-val">${empDisplayName(emp)}</span></div>
     <div class="ei-row"><span class="ei-lbl">Pay Coverage</span><span>:</span><span class="ei-val">${periodLabel}</span></div>
     <div class="ei-row"><span class="ei-lbl">Designation</span><span>:</span><span class="ei-val">${emp.role || 'Staff'}</span></div>
     <div class="ei-row"><span class="ei-lbl">Pay Date</span><span>:</span><span class="ei-val">${payDate}</span></div>
@@ -182,7 +189,7 @@ export function buildPayslipBody(ep, periodLabel) {
 export function buildPayslipFullHtml(ep, periodLabel) {
   return `<!DOCTYPE html><html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Payslip – ${ep.emp.name} – ${periodLabel}</title>
+<title>Payslip – ${empDisplayName(ep.emp)} – ${periodLabel}</title>
 <style>${PAYSLIP_CSS}</style></head>
 <body>${buildPayslipBody(ep, periodLabel)}</body></html>`;
 }
@@ -191,7 +198,7 @@ export function buildPayslipFullHtml(ep, periodLabel) {
 export function openPayslip(ep, periodLabel) {
   const html = `<!DOCTYPE html><html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Payslip – ${ep.emp.name} – ${periodLabel}</title>
+<title>Payslip – ${empDisplayName(ep.emp)} – ${periodLabel}</title>
 <style>${PAYSLIP_CSS}</style></head>
 <body>${buildPayslipBody(ep, periodLabel)}
 <script>window.onload=()=>window.print();</script>
@@ -229,7 +236,7 @@ export function downloadPayrollCSV(empPayroll, periodLabel) {
     'SC Share (₱)', 'Income Adj (₱)', 'Deduction Adj (₱)', 'Net Salary (₱)',
   ];
   const rows = empPayroll.map(ep => [
-    ep.emp.name, ep.emp.role || 'Staff', (ep.emp.rate || 0).toFixed(2), periodLabel,
+    empDisplayName(ep.emp), ep.emp.role || 'Staff', (ep.emp.rate || 0).toFixed(2), periodLabel,
     (ep.regMinsTotal / 60).toFixed(2), (ep.approvedOTMins / 60).toFixed(2), ep.appliedLateMins,
     ep.regPay.toFixed(2), ep.otPay.toFixed(2), ep.lateDed.toFixed(2),
     ep.scTotal.toFixed(2), ep.adjIncome.toFixed(2), ep.adjDed.toFixed(2), ep.netSalary.toFixed(2),

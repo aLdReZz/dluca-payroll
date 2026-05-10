@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer } from 'lucide-react';
 import { buildPayslipBody, PAYSLIP_CSS } from '../lib/exportUtils';
+import { getEmployeeDisplayName } from '../lib/utils';
 
 const MOBILE_CSS = `
 body { padding: 14px 10px !important; font-size: 10px !important; }
@@ -58,7 +59,7 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
 
   const html = `<!DOCTYPE html><html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Payslip – ${ep.emp.name} – ${periodLabel}</title>
+<title>Payslip – ${getEmployeeDisplayName(ep.emp)} – ${periodLabel}</title>
 <style>${PAYSLIP_CSS}
 ${scaleCSS}
 </style></head>
@@ -104,7 +105,7 @@ window.addEventListener('resize',rh);
     <iframe ref={iframeRef} srcDoc={html}
       sandbox="allow-same-origin allow-scripts allow-modals"
       style={iframeStyle}
-      title={`Payslip – ${ep.emp.name}`} />
+      title={`Payslip – ${getEmployeeDisplayName(ep.emp)}`} />
   );
 
   if (isMobile) {

@@ -3,6 +3,7 @@ import { format, parse, eachDayOfInterval, getDaysInMonth, startOfMonth, endOfMo
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
+import { getEmployeeDisplayName } from '../lib/utils';
 
 export default function MyAttendance() {
   const { staffRecords, employees } = useApp();
@@ -31,7 +32,7 @@ export default function MyAttendance() {
       <div className="page-header">
         <div>
           <div className="page-title">My Attendance</div>
-          <div className="page-subtitle">{employee?.name || 'Loading...'} — {employee?.role}</div>
+          <div className="page-subtitle">{getEmployeeDisplayName(employee) || 'Loading...'} — {employee?.role}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button className="btn btn-ghost"

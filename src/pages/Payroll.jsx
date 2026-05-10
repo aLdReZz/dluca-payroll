@@ -4,7 +4,7 @@ import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, 
 import { ChevronDown, ChevronRight, Check, X, AlertCircle, Clock, DollarSign, Users, TrendingUp, Shield, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
-import { peso, parseSCManualCSV } from '../lib/utils';
+import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
 import { auth } from '../lib/firebase';
@@ -113,7 +113,7 @@ export default function Payroll() {
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0;
     const days = [];
     for (const day of periodDays) {
-      const nameKey = emp.nickname || emp.name;
+      const nameKey = getEmployeeMatchKey(emp);
       const ds = format(day, 'yyyy-MM-dd');
       const dn = format(day, 'EEE');
       const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
@@ -169,7 +169,7 @@ export default function Payroll() {
 
   const sendEmail = async (ep) => {
     if (!ep.emp.email) {
-      setEmailToast({ text: `${ep.emp.name} has no email address set.`, type: 'error' });
+      setEmailToast({ text: `${getEmployeeDisplayName(ep.emp)} has no email address set.`, type: 'error' });
       return;
     }
     setEmailSending(prev => new Set(prev).add(ep.emp.id));
@@ -182,7 +182,7 @@ export default function Payroll() {
       const resp = await fetch(FUNC_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
+        body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${getEmployeeDisplayName(ep.emp)} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
       });
       if (!resp.ok) {
         const data = await resp.json().catch(() => ({}));
@@ -191,10 +191,10 @@ export default function Payroll() {
       }
       const result = await resp.json();
       console.log('[Payroll] sendPayslip success:', result);
-      setEmailToast({ text: `Payslip sent to ${ep.emp.name}`, type: 'success' });
+      setEmailToast({ text: `Payslip sent to ${getEmployeeDisplayName(ep.emp)}`, type: 'success' });
     } catch (err) {
       console.error('[Payroll] sendEmail error:', err);
-      setEmailToast({ text: `Failed to send to ${ep.emp.name}: ${err.message}`, type: 'error' });
+      setEmailToast({ text: `Failed to send to ${getEmployeeDisplayName(ep.emp)}: ${err.message}`, type: 'error' });
     } finally {
       setEmailSending(prev => { const next = new Set(prev); next.delete(ep.emp.id); return next; });
     }
@@ -219,7 +219,7 @@ export default function Payroll() {
         const resp = await fetch(FUNC_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${ep.emp.name} – ${periodLabel}`, html, employeeName: ep.emp.name, periodLabel }),
+          body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${getEmployeeDisplayName(ep.emp)} – ${periodLabel}`, html, employeeName: getEmployeeDisplayName(ep.emp), periodLabel }),
         });
         if (!resp.ok) throw new Error('Request failed');
         sent++;
@@ -339,9 +339,9 @@ export default function Payroll() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ color: 'var(--text-3)', flexShrink: 0 }}>{expandedEmp === ep.emp.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{ep.emp.name[0]}</div>
+                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{getEmployeeDisplayName(ep.emp)[0]}</div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{ep.emp.name}</div>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeDisplayName(ep.emp)}</div>
                     <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{ep.emp.role} · ₱{ep.emp.rate}/hr</div>
                   </div>
                 </div>
@@ -369,9 +369,9 @@ export default function Payroll() {
                 <div style={{ flexShrink: 0, color: 'var(--text-3)' }}>
                   {expandedEmp === ep.emp.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </div>
-                <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{ep.emp.name[0]}</div>
+                <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{getEmployeeDisplayName(ep.emp)[0]}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{ep.emp.name}</div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeDisplayName(ep.emp)}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{ep.emp.role} · ₱{ep.emp.rate}/hr</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>

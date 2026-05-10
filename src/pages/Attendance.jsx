@@ -11,6 +11,7 @@ import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
 import { LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
+import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 
 // ─── Upload status toast ──────────────────────────────────────
 function Toast({ message, type }) {
@@ -302,7 +303,7 @@ export default function Attendance() {
     };
 
     const dateStr = format(editingCell.date, 'yyyy-MM-dd');
-    updateStaffRecord(editingCell.employee.nickname || editingCell.employee.name, dateStr, updates);
+    updateStaffRecord(getEmployeeMatchKey(editingCell.employee), dateStr, updates);
     setEditingCell(null);
   };
 
@@ -521,16 +522,16 @@ export default function Attendance() {
                   const selDayWeekStart = startOfWeek(selectedDay, { weekStartsOn: 1 });
                   const weekSched = getWeekSchedule(emp, format(selDayWeekStart, 'yyyy-MM-dd'));
                   const daySched = weekSched?.[dayName] || null;
-                  const empKey = emp.nickname || emp.name;
+                  const empKey = getEmployeeMatchKey(emp);
                   const record = recordMap.get(`${empKey}_${dateStr}`);
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const isFuture = dateStr > todayPHStr;
                   const color = getStatusTextColor(record, daySched);
                   return (
                     <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden', opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined }}>
-                      <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1.5px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{(emp.nickname || emp.name)[0]}</div>
+                      <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1.5px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{emp.nickname || emp.name}</div>
+                        <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
                         <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}</div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -571,8 +572,8 @@ export default function Attendance() {
                       fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
                       display: 'flex', alignItems: 'center', gap: 6,
                     }}>
-                      <span style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0, background: isActive ? 'rgba(255,255,255,0.2)' : 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 800, color: isActive ? '#fff' : 'var(--accent)' }}>{(emp.nickname || emp.name)[0]}</span>
-                      {emp.nickname || emp.name}
+                      <span style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0, background: isActive ? 'rgba(255,255,255,0.2)' : 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 800, color: isActive ? '#fff' : 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</span>
+                      {getEmployeeMatchKey(emp)}
                     </button>
                   );
                 })}
@@ -591,7 +592,7 @@ export default function Attendance() {
                   const dateStr = format(day, 'yyyy-MM-dd');
                   const dayName = format(day, 'EEE');
                   const daySched = selectedEmp.schedule?.[dayName] || null;
-                  const empKey = selectedEmp.nickname || selectedEmp.name;
+                  const empKey = getEmployeeMatchKey(selectedEmp);
                   const record = recordMap.get(`${empKey}_${dateStr}`);
                   if (record) mPaid += (record.paidMinutes || 0);
 
@@ -622,9 +623,9 @@ export default function Attendance() {
                     style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, marginBottom: 2, cursor: 'pointer' }}
                     onClick={() => setProfileEmp(selectedEmp)}
                   >
-                    <div style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 800, color: 'var(--accent)' }}>{(selectedEmp.nickname || selectedEmp.name)[0]}</div>
+                    <div style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 800, color: 'var(--accent)' }}>{(getEmployeeMatchKey(selectedEmp))[0]}</div>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-1)' }}>{selectedEmp.nickname || selectedEmp.name}</div>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-1)' }}>{getEmployeeMatchKey(selectedEmp)}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{selectedEmp.role} · Tap for full profile</div>
                     </div>
                     <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 3, paddingRight: 4 }}>
@@ -640,7 +641,7 @@ export default function Attendance() {
                     const empDayWeekStart = startOfWeek(day, { weekStartsOn: 1 });
                     const weekSched = getWeekSchedule(selectedEmp, format(empDayWeekStart, 'yyyy-MM-dd'));
                     const daySched = weekSched?.[dayName] || null;
-                    const empKey2 = selectedEmp.nickname || selectedEmp.name;
+                    const empKey2 = getEmployeeMatchKey(selectedEmp);
                     const record = recordMap.get(`${empKey2}_${dateStr}`);
                     const isOff = daySched?.isOff || !daySched?.in;
                     const isFuture = dateStr > todayPHStr;
@@ -726,10 +727,10 @@ export default function Attendance() {
                           onClick={() => setProfileEmp(emp)}
                         >
                           <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)' }}>
-                            {(emp.nickname || emp.name)[0]}
+                            {getEmployeeDisplayName(emp)[0]}
                           </div>
                           <div>
-                            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{emp.nickname || emp.name}</div>
+                            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
                             <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.role || 'Staff'}</div>
                           </div>
                         </div>
@@ -740,7 +741,7 @@ export default function Attendance() {
                         const cellWeekStart = startOfWeek(day, { weekStartsOn: 1 });
                         const weekSched = getWeekSchedule(emp, format(cellWeekStart, 'yyyy-MM-dd'));
                         const daySched = weekSched ? weekSched[dayName] : null;
-                        const empKey3 = emp.nickname || emp.name;
+                        const empKey3 = getEmployeeMatchKey(emp);
                         const record = recordMap.get(`${empKey3}_${dateStr}`);
                         let sInStr = '10:00 AM';
                         let sOutStr = '07:00 PM';
@@ -957,7 +958,7 @@ export default function Attendance() {
 
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 14, color: 'var(--text-2)', marginBottom: 8 }}>
-                <span style={{ color: 'var(--text-1)', fontWeight: 600 }}>{editingCell.employee.nickname || editingCell.employee.name}</span> on {format(editingCell.date, 'EEEE, MMM d, yyyy')}
+                <span style={{ color: 'var(--text-1)', fontWeight: 600 }}>{getEmployeeDisplayName(editingCell.employee)}</span> on {format(editingCell.date, 'EEEE, MMM d, yyyy')}
               </div>
             </div>
 
@@ -1005,7 +1006,7 @@ export default function Attendance() {
                   Edit Schedule — This Week Only
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
-                  {editingScheduleEmp.nickname || editingScheduleEmp.name} · {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
+                  {getEmployeeDisplayName(editingScheduleEmp)} · {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
                 </div>
               </div>
               <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)} style={{ marginLeft: 8, flexShrink: 0 }}>
@@ -1169,7 +1170,7 @@ export default function Attendance() {
                     padding: '9px 14px', border: '1px solid #d0d0d0',
                     fontSize: 13, fontWeight: 700, color: '#1a1a2e',
                     fontFamily: 'Montserrat, Arial, sans-serif',
-                  }}>{emp.name}</td>
+                  }}>{getEmployeeDisplayName(emp)}</td>
                   {daysInWeek.map(day => {
                     const dayName = format(day, 'EEE');
                     const daySched = weekSched?.[dayName];
