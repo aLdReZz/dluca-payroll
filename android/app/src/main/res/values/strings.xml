@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">D\'Luca</string>
+    <string name="title_activity_main">D\'Luca</string>
+    <string name="package_name">com.dluca.app</string>
+    <string name="custom_url_scheme">com.dluca.app</string>
+</resources>

@@ -13,9 +13,13 @@ const NotificationContext = createContext(null);
 export function NotificationProvider({ children }) {
   const { user } = useAuth();
   const { role } = useUserRole();
-  const [permission, setPermission] = useState(
-    () => ('Notification' in window ? Notification.permission : 'unsupported')
-  );
+  const [permission, setPermission] = useState(() => {
+    try {
+      const { Capacitor } = require('@capacitor/core');
+      if (Capacitor.isNativePlatform()) return 'granted';
+    } catch {}
+    return 'Notification' in window ? Notification.permission : 'unsupported';
+  });
   const [foregroundMessage, setForegroundMessage] = useState(null);
   const wasLoggedIn = useRef(false);
 
