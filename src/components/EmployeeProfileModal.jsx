@@ -325,8 +325,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   }, [days, transactions]);
 
   const scDistribution = useMemo(() => {
-    return computeSCDistribution(scByDay, [], employees, recordMap, getWeekSchedule, startOfWeek, {});
-  }, [scByDay, employees, recordMap, getWeekSchedule]);
+    return computeSCDistribution(scByDay, days, employees, recordMap, getWeekSchedule, startOfWeek, {});
+  }, [scByDay, days, employees, recordMap, getWeekSchedule]);
 
   // Build payslip-compatible data for the period
   const payslipEp = useMemo(() => {
