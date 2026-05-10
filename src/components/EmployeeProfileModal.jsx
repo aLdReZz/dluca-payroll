@@ -633,7 +633,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           <div ref={adjSectionRef} style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, overflow:'hidden' }}>
             {/* Header — click to toggle */}
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 14px' }}>
-              <div onClick={() => setAdjExpanded(e => !e)}
+              <div onClick={() => { setAdjExpanded(e => { if (!e) setTimeout(() => adjSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); return !e; }); }}
                 style={{ display:'flex', alignItems:'center', gap:10, cursor:'pointer', userSelect:'none', flex:1, minWidth:0 }}>
                 <span style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em', flexShrink:0 }}>Adjustments</span>
                 <span style={{ display:'flex', gap:8, fontSize:10 }}>
