@@ -9,13 +9,13 @@
   "theme_color": "#0f1117",
   "icons": [
     {
-      "src": "/APP%20ICON%20v3.png",
+      "src": "/APP%20ICON%20v4.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/APP%20ICON%20v3.png",
+      "src": "/APP%20ICON%20v4.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
