@@ -28,12 +28,15 @@ export default function Login() {
   const { signInWithGoogle } = useAuth();
   const [hovered, setHovered] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
   async function handleSignIn() {
     setLoading(true);
+    setError(null);
     try {
       await signInWithGoogle();
-    } catch {
+    } catch (e) {
+      setError(e?.message || String(e));
       setLoading(false);
     }
   }
@@ -295,6 +298,24 @@ export default function Login() {
               )}
               {loading ? 'Signing in…' : 'Continue with Google'}
             </button>
+
+            {/* Error display */}
+            {error && (
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: 8, marginTop: 16,
+                padding: '12px 14px',
+                background: 'rgba(255,77,77,0.12)',
+                border: '1px solid rgba(255,77,77,0.3)',
+                borderRadius: 10,
+                color: '#ff6b6b',
+                fontSize: 12.5,
+                lineHeight: 1.5,
+                wordBreak: 'break-word',
+              }}>
+                <span style={{ flexShrink: 0, fontSize: 16 }}>⚠</span>
+                <span>{error}</span>
+              </div>
+            )}
 
             {/* Footer note */}
             <div style={{
