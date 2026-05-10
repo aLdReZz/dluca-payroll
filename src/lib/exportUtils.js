@@ -23,17 +23,19 @@ function formatPHP(n) { return '₱' + fmt(n); }
 
 // ─── Shared CSS ──────────────────────────────────────────────────────────────
 export const PAYSLIP_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap');
+
 * { box-sizing: border-box; margin: 0; padding: 0;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important; }
-body { font-family: Arial, Helvetica, sans-serif; background: #fff; color: #222;
-       padding: 48px 56px; max-width: 800px; margin: 0 auto; font-size: 12px; }
+body { font-family: 'Montserrat', Arial, sans-serif; background: #fff; color: #222;
+       padding: 48px 56px; max-width: 800px; margin: 0 auto; font-size: 12px; font-weight: 400; }
 
 /* Header */
 .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
-.co-name { font-family: Georgia, serif; font-size: 26px; font-weight: 700; color: #111;
+.co-name { font-size: 26px; font-weight: 800; color: #111;
            line-height: 1.1; text-align: right; }
-.co-addr { font-size: 10px; color: #777; margin-top: 3px; line-height: 1.6; text-align: right; }
+.co-addr { font-size: 10px; color: #777; margin-top: 3px; line-height: 1.6; text-align: right; font-weight: 400; }
 
 /* Title */
 .ps-title { text-align: center; font-size: 20px; font-weight: 800; letter-spacing: .14em;
@@ -45,7 +47,7 @@ body { font-family: Arial, Helvetica, sans-serif; background: #fff; color: #222;
 .ei { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 40px; margin-bottom: 22px; }
 .ei-row { display: flex; gap: 6px; align-items: baseline; }
 .ei-lbl { font-weight: 700; font-size: 12px; min-width: 115px; }
-.ei-val { font-size: 12px; color: #444; }
+.ei-val { font-size: 12px; color: #444; font-weight: 500; }
 
 /* Generic bordered box */
 .box { border: 1px solid #bbb; margin-bottom: 16px; border-radius: 8px; overflow: hidden; }
@@ -56,9 +58,9 @@ body { font-family: Arial, Helvetica, sans-serif; background: #fff; color: #222;
 .sum-cols { display: grid; grid-template-columns: 1fr 1fr 1fr; }
 .sum-col { padding: 14px 12px; text-align: center; border-right: 1px solid #ddd; }
 .sum-col:last-child { border-right: none; }
-.sum-lbl { font-size: 10px; color: #666; margin-bottom: 4px; }
-.sum-big { font-size: 30px; font-weight: 700; color: #111; line-height: 1; }
-.sum-sub { font-size: 10px; color: #555; margin-top: 4px; }
+.sum-lbl { font-size: 10px; color: #666; margin-bottom: 4px; font-weight: 500; }
+.sum-big { font-size: 30px; font-weight: 800; color: #111; line-height: 1; }
+.sum-sub { font-size: 10px; color: #555; margin-top: 4px; font-weight: 400; }
 
 /* Earnings / Deductions side-by-side — align-items:start keeps heights natural */
 .ed-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
@@ -67,7 +69,7 @@ body { font-family: Arial, Helvetica, sans-serif; background: #fff; color: #222;
 .ed-hdr { background: #c8c8c8; padding: 6px 12px; font-size: 10px; font-weight: 700;
           letter-spacing: .07em; text-transform: uppercase; }
 .ed-row { display: flex; justify-content: space-between;
-          padding: 6px 12px; border-top: 1px solid #eee; font-size: 11px; }
+          padding: 6px 12px; border-top: 1px solid #eee; font-size: 11px; font-weight: 400; }
 .ed-empty { padding: 6px 12px; font-size: 11px; color: #bbb; }
 .ed-tot { display: flex; justify-content: space-between; padding: 7px 12px;
           border-top: 2px solid #bbb; font-weight: 800; font-size: 12px; background: #efefef; }
@@ -77,9 +79,9 @@ body { font-family: Arial, Helvetica, sans-serif; background: #fff; color: #222;
            border: 2px solid #111; padding: 13px 18px; margin-bottom: 24px;
            background: #f9f9f9; border-radius: 8px; }
 .net-lbl { font-size: 17px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
-.net-val { font-size: 26px; font-weight: 800; font-family: Georgia, serif; }
+.net-val { font-size: 26px; font-weight: 800; }
 
-.ps-foot { text-align: center; font-size: 10px; color: #aaa; font-style: italic; margin-top: 8px; }
+.ps-foot { text-align: center; font-size: 10px; color: #aaa; font-style: italic; margin-top: 8px; font-weight: 400; }
 
 @media print { body { padding: 0; } @page { margin: 16mm; } }
 `;
