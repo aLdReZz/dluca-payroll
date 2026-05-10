@@ -9,10 +9,7 @@ import { auth } from '../lib/firebase';
 const AuthContext = createContext(null);
 
 function isNative() {
-  try {
-    const { Capacitor } = require('@capacitor/core');
-    return Capacitor.isNativePlatform();
-  } catch { return false; }
+  return !!(window.Capacitor && window.Capacitor.isNativePlatform());
 }
 
 export function AuthProvider({ children }) {
@@ -29,10 +26,13 @@ export function AuthProvider({ children }) {
 
   async function signInWithGoogle() {
     if (isNative()) {
+      console.log('[Auth] Native platform detected, using FirebaseAuthentication plugin');
       const result = await FirebaseAuthentication.signInWithGoogle();
+      console.log('[Auth] Native sign-in result:', result);
       const credential = GoogleAuthProvider.credential(result.credential?.idToken);
       await signInWithCredential(auth, credential);
     } else {
+      console.log('[Auth] Web platform, using signInWithPopup');
       const provider = new GoogleAuthProvider();
       await setPersistence(auth, browserLocalPersistence);
       await signInWithPopup(auth, provider);
