@@ -108,9 +108,15 @@ export default function Payroll() {
     return computeSCDistribution(scByDay, periodDays, employees, recordMap, getWeekSchedule, startOfWeek, scManualMinutes);
   }, [scByDay, periodDays, employees, recordMap, getWeekSchedule, scManualMinutes]);
 
-  // Sync SC distribution to context so other components (e.g. Employee Profile) can reuse it
+  // Sync SC distribution to context so other components (e.g. Employee Profile) can reuse it.
+  // Use a ref guard to avoid infinite re-renders from unstable getWeekSchedule reference.
+  const scDistSentRef = useRef(null);
   useEffect(() => {
-    setSCDistribution(scDistribution);
+    const key = scDistribution.ghostTotals.total;
+    if (scDistSentRef.current !== key) {
+      scDistSentRef.current = key;
+      setSCDistribution(scDistribution);
+    }
   }, [scDistribution, setSCDistribution]);
 
   const empPayroll = useMemo(() => employees.map(emp => {
