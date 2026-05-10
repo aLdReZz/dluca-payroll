@@ -311,7 +311,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     const map = {};
     for (const day of days) {
       let pool = 0;
-      const ds = day.dateStr;
+      const ds = format(day, 'yyyy-MM-dd');
       for (const tx of transactions) {
         if (tx.refunded || !tx.date) continue;
         try {
