@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
-  onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult,
+  onAuthStateChanged, signInWithPopup, signInWithCredential,
   GoogleAuthProvider, signOut as firebaseSignOut, setPersistence, browserLocalPersistence
 } from 'firebase/auth';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { auth } from '../lib/firebase';
 
 const AuthContext = createContext(null);
@@ -23,8 +24,6 @@ export function AuthProvider({ children }) {
       setUser(u);
       setLoading(false);
     });
-    // Handle redirect result on app start (for native sign-in flow)
-    getRedirectResult(auth).catch(() => {});
     return unsub;
   }, []);
 
@@ -32,13 +31,18 @@ export function AuthProvider({ children }) {
     const provider = new GoogleAuthProvider();
     await setPersistence(auth, browserLocalPersistence);
     if (isNative()) {
-      await signInWithRedirect(auth, provider);
+      const result = await FirebaseAuthentication.signInWithGoogle();
+      const credential = GoogleAuthProvider.credential(result.credential?.idToken);
+      await signInWithCredential(auth, credential);
     } else {
       await signInWithPopup(auth, provider);
     }
   }
 
   async function signOut() {
+    if (isNative()) {
+      await FirebaseAuthentication.signOut();
+    }
     await firebaseSignOut(auth);
   }
 
