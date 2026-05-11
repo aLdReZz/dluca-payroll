@@ -1,0 +1,13 @@
+diff --git a/node_modules/@capacitor-firebase/authentication/android/src/main/java/io/capawesome/capacitorjs/plugins/firebase/authentication/handlers/GoogleAuthProviderHandler.java b/node_modules/@capacitor-firebase/authentication/android/src/main/java/io/capawesome/capacitorjs/plugins/firebase/authentication/handlers/GoogleAuthProviderHandler.java
+index 13c2263..e4ba2ca 100644
+--- a/node_modules/@capacitor-firebase/authentication/android/src/main/java/io/capawesome/capacitorjs/plugins/firebase/authentication/handlers/GoogleAuthProviderHandler.java
++++ b/node_modules/@capacitor-firebase/authentication/android/src/main/java/io/capawesome/capacitorjs/plugins/firebase/authentication/handlers/GoogleAuthProviderHandler.java
+@@ -296,7 +296,7 @@ public class GoogleAuthProviderHandler {
+ 
+     private void signInOrLink(final PluginCall call, final boolean isLink) {
+         Boolean useCredentialManagerRaw = call.getBoolean("useCredentialManager");
+-        boolean useCredentialManager = (useCredentialManagerRaw != null) ? useCredentialManagerRaw : true;
++        boolean useCredentialManager = (useCredentialManagerRaw != null) ? useCredentialManagerRaw : false;
+ 
+         if (useCredentialManager) {
+             Executor executor = Executors.newSingleThreadExecutor();
