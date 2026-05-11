@@ -503,4 +503,45 @@ npm run build && npx firebase deploy --only hosting --project dluca-v2
 7. Always commit + push + deploy after every code change (Carl's preference)
 8. Build the Accounting module (Transactions page first)
 
+---
+
+## 18. AI AGENT — PLANNED (NOT BUILT YET)
+
+Carl wants an AI chatbot sidebar powered by **GPT-4.1 mini** (OpenAI API) with DALL-E for image generation.
+
+### Model decision
+- **GPT-4.1 mini** ($0.40/M in, $1.60/M out) — default for all text + vision tasks
+- **DALL-E** (~$0.04/image) — only when generating social media/ad images
+- Estimated cost: ₱25-50/month for ~100 messages
+
+### Capabilities
+1. **Data Analyst** — queries Firestore for sales, attendance, payroll trends and forecasting
+2. **Facebook Ads Advisor** — audience targeting, budget tips, creative advice for PH restaurant
+3. **Social Media Copywriter** — captions with hashtags, CTAs, location tags, Filipino+English
+4. **Content Planner** — monthly calendars, seasonal hooks, hashtag strategy
+5. **Vision** — reads receipts, screenshots, competitor ads
+
+### Architecture
+- Firebase Function as API proxy (DeepSeek → GPT-4.1 mini switch)
+- Brand Settings page with rules stored in Firestore (hashtag templates, CTA rules, location tags)
+- Collapsible sidebar chat panel
+- Function calling to query app data (sales, payroll, attendance)
+- Rich HTML responses (expandable report cards, comparisons)
+
+### Sessions plan
+- **Session 1:** Firebase Function proxy, chat panel UI, system prompt
+- **Session 2:** Brand Settings page, function calling for data queries
+- **Session 3:** Rich HTML responses, polish, testing
+
+**DO NOT build this until Carl explicitly requests it.**
+
+### Alternatives explored
+| Model | Input | Output | Vision | Verdict |
+|---|---|---|---|---|
+| DeepSeek V3 | $0.27 | $1.10 | No | Good but no vision |
+| DeepSeek V4 Pro | $1.74 | $3.48 | No | Overkill, no vision |
+| GPT-4.1 mini | $0.40 | $1.60 | Yes | **Chosen** |
+| GPT-5.4 mini | $0.75 | $4.50 | Yes | Pricier alternative |
+| Gemini Flash | Pay-as-you-go | — | Yes | Backup option |
+
 *End of handoff document.*
