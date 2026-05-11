@@ -169,8 +169,8 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
             <div className="date-range-calendar">
               <div className="date-range-pick-hint">
                 {(!picking || picking === 'start')
-                  ? '← Pick start date'
-                  : '← Now pick end date'}
+                  ? 'Pick start date'
+                  : 'Pick end date'}
               </div>
               <MiniCalendar
                 key={pickerKey}
