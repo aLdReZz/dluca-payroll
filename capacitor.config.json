@@ -1,5 +1,12 @@
 {
   "appId": "com.dluca.app",
   "appName": "D'Luca",
-  "webDir": "dist"
+  "webDir": "dist",
+  "server": {
+    "allowNavigation": [
+      "accounts.google.com",
+      "dluca-v2.firebaseapp.com",
+      "*.firebaseapp.com"
+    ]
+  }
 }
