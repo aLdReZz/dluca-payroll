@@ -2,6 +2,10 @@
   "appId": "com.dluca.app",
   "appName": "D'Luca",
   "webDir": "dist",
+  "server": {
+    "url": "https://dluca-v2.web.app",
+    "cleartext": true
+  },
   "plugins": {
     "FirebaseAuthentication": {
       "skipNativeAuth": true,
