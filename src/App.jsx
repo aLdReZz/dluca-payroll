@@ -64,7 +64,7 @@ class ErrorBoundary extends React.Component {
 }
 
 // ─── Splash / Loading Screen ──────────────────────────────────
-function SplashScreen({ exiting = false }) {
+function SplashScreen({ exiting = false, onExitDone }) {
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
@@ -84,7 +84,11 @@ function SplashScreen({ exiting = false }) {
   }, [exiting]);
 
   return (
-    <div style={{
+    <div
+      onAnimationEnd={(e) => {
+        if (exiting && e.animationName === 'splashExit') onExitDone?.();
+      }}
+      style={{
         position: 'fixed', inset: 0, zIndex: 9999,
         background: '#000',
         display: 'flex', flexDirection: 'column',
@@ -245,28 +249,30 @@ export default function App() {
   const { user, loading: authLoading } = useAuth();
   const { loading: dataLoading } = useApp();
   const { roleLoading } = useUserRole();
-  const [visible, setVisible] = useState(true);
-  const [exiting, setExiting] = useState(false);
+  const [phase, setPhase] = useState('loading'); // 'loading' | 'exiting' | 'done'
 
   const isLoading = authLoading || (user && dataLoading) || (user && roleLoading);
 
   useEffect(() => {
-    if (!isLoading && visible && !exiting) {
-      setExiting(true);
-      const timer = setTimeout(() => setVisible(false), 600);
-      return () => clearTimeout(timer);
+    if (!isLoading && phase === 'loading') {
+      setPhase('exiting');
+    } else if (isLoading && phase === 'exiting') {
+      // Cancel exit — something started loading again
+      setPhase('loading');
+    } else if (isLoading && phase === 'done') {
+      // New loading cycle (e.g. sign-out and sign-in)
+      setPhase('loading');
     }
-  }, [isLoading, visible, exiting]);
+  }, [isLoading, phase]);
 
-  // Reset splash on subsequent navigations if something reloads
-  useEffect(() => {
-    if (isLoading && !visible) {
-      setVisible(true);
-      setExiting(false);
-    }
-  }, [isLoading, visible]);
-
-  if (visible) return <SplashScreen exiting={exiting} />;
+  if (phase !== 'done') {
+    return (
+      <SplashScreen
+        exiting={phase === 'exiting'}
+        onExitDone={() => setPhase('done')}
+      />
+    );
+  }
 
   return (
     <ErrorBoundary>
