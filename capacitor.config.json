@@ -5,7 +5,7 @@
   "assets": {
     "iconSource": "resources/icon.png",
     "iconForegroundSource": "resources/icon.png",
-    "iconBackgroundColor": "#ffffff"
+    "iconBackgroundColor": "#000000"
   },
   "server": {
     "url": "https://dluca-v2.web.app",
