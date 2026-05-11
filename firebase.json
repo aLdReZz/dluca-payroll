@@ -9,13 +9,6 @@
       "**/.*",
       "**/node_modules/**"
     ],
-    "redirects": [
-      {
-        "source": "/app",
-        "destination": "https://appdistribution.firebase.google.com/testerapps/1:709383319818:android:3c28f9adb8dd037312caf3/releases/7dqve5iemkun8?utm_source=firebase-tools",
-        "type": 302
-      }
-    ],
     "rewrites": [
       {
         "source": "**",
