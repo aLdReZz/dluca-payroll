@@ -688,25 +688,3 @@ tbody tr:hover { background: var(--surface); }
   .bottom-nav-item { font-size: 8px; padding: 4px 6px; }
   .bottom-nav-item svg { width: 16px; height: 16px; }
 }
-
-/* ─── Splash Screen Keyframes ──────────────────────────── */
-@keyframes splashFadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes splashLogoIn {
-  from { opacity: 0; transform: scale(0.7); }
-  to { opacity: 1; transform: scale(1); }
-}
-@keyframes splashTextIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.7; } }
-@keyframes splashExit {
-  0%   { opacity: 1; }
-  40%  { opacity: 0.8; }
-  100% { opacity: 0; pointer-events: none; }
-}
-@keyframes splashLogoExit {
-  0%   { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.08); }
-}
-@keyframes appFadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
