@@ -80,6 +80,8 @@ ul, ol { list-style: none; }
 a { text-decoration: none; color: inherit; }
 img { display: block; max-width: 100%; }
 button:active { transform: scale(0.97); }
+:focus { outline: none; }
+:focus-visible { outline: none; }
 
 /* ─── Scrollbar ──────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
