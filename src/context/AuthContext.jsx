@@ -26,7 +26,7 @@ export function AuthProvider({ children }) {
 
   async function signInWithGoogle() {
     if (isNative()) {
-      const result = await FirebaseAuthentication.signInWithGoogle();
+      const result = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false });
       if (result.credential?.idToken) {
         const credential = GoogleAuthProvider.credential(result.credential.idToken);
         await signInWithCredential(auth, credential);
