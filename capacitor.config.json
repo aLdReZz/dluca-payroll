@@ -3,6 +3,8 @@
   "appName": "D'Luca",
   "webDir": "dist",
   "server": {
+    "url": "https://dluca-v2.web.app",
+    "cleartext": true,
     "allowNavigation": [
       "accounts.google.com",
       "dluca-v2.firebaseapp.com",
