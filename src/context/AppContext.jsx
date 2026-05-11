@@ -184,42 +184,35 @@ export function AppProvider({ children }) {
 
     // Fast path: dedup against local state (already in memory from page load).
     const existingTxIds = new Set(transactions.map(t => t.id));
-    const freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
-    const freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
+    let freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
+    let freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
 
     if (!freshTx.length) return 0;
 
-    // Lightweight cross-device check — only re-read from Firestore if another
-    // device has uploaded since our last load (detected via meta count mismatch).
-    // This avoids the full-dataset re-read + re-write on every single upload.
-    let mergedTx = [...transactions, ...freshTx];
-    let mergedItems = [...lineItems, ...freshItems];
-
+    // Check for cross-device conflicts
     const txMetaSnap = await getFromFirestore('transactions__meta');
     if (txMetaSnap && txMetaSnap.total !== transactions.length) {
-      // Another device uploaded — fall back to full server merge
+      // Another device uploaded — re-read server to properly dedup
       const [serverTx, serverItems] = await Promise.all([
         getFromFirestore('transactions'),
         getFromFirestore('lineItems'),
       ]);
       const serverTxIds = new Set((serverTx || []).map(t => t.id));
-      const extraFreshTx = newTx.filter(t => !serverTxIds.has(t.id));
-      const extraFreshItems = newItems.filter(i => !serverTxIds.has(i.txId));
-      if (!extraFreshTx.length) return 0;
-      mergedTx = [...(serverTx || []), ...extraFreshTx];
-      mergedItems = [...(serverItems || []), ...extraFreshItems];
+      freshTx    = newTx.filter(t => !serverTxIds.has(t.id));
+      freshItems = newItems.filter(i => !serverTxIds.has(i.txId));
+      if (!freshTx.length) return 0;
     }
 
-    // Full rewrite for safety (same atomicity guarantee as before)
+    // Append only new items — no full rewrite
     await Promise.all([
-      saveToFirestore('transactions', mergedTx),
-      saveToFirestore('lineItems', mergedItems),
+      appendToFirestore('transactions', 0, freshTx),
+      appendToFirestore('lineItems', 0, freshItems),
     ]);
 
-    // Update local state from the merged result
+    // Update local state
     startTransition(() => {
-      setTransactions(mergedTx);
-      setLineItems(mergedItems);
+      setTransactions(prev => [...prev, ...freshTx]);
+      setLineItems(prev => [...prev, ...freshItems]);
     });
 
     logAction(user.uid, user.email, user.displayName, 'csv_upload_transactions', '', { count: freshTx.length });
