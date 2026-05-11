@@ -196,12 +196,11 @@ function StaffRoutes() {
 
 function ProtectedApp() {
   const { user } = useAuth();
-  const { loading } = useApp();
   const { role, roleLoading, isStaff } = useUserRole();
   const [collapsed, setCollapsed] = useState(false);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (loading || roleLoading) return <SplashScreen />;
+  if (roleLoading) return <SplashScreen />;
   if (!role) return <NotAuthorizedScreen />;
 
   const bottomNav = isStaff ? STAFF_BOTTOM_NAV : OWNER_BOTTOM_NAV;
@@ -231,9 +230,10 @@ function ProtectedApp() {
 }
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const { loading: dataLoading } = useApp();
 
-  if (loading) return <SplashScreen />;
+  if (authLoading || (user && dataLoading)) return <SplashScreen />;
 
   return (
     <ErrorBoundary>
