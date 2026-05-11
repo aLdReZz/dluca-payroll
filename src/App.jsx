@@ -64,7 +64,7 @@ class ErrorBoundary extends React.Component {
 }
 
 // ─── Splash / Loading Screen ──────────────────────────────────
-function SplashScreen({ exiting = false, onExitDone }) {
+function SplashScreen({ exiting = false }) {
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
@@ -84,11 +84,7 @@ function SplashScreen({ exiting = false, onExitDone }) {
   }, [exiting]);
 
   return (
-    <div
-      onAnimationEnd={(e) => {
-        if (exiting && e.animationName === 'splashExit') onExitDone?.();
-      }}
-      style={{
+    <div style={{
         position: 'fixed', inset: 0, zIndex: 9999,
         background: '#000',
         display: 'flex', flexDirection: 'column',
@@ -249,30 +245,28 @@ export default function App() {
   const { user, loading: authLoading } = useAuth();
   const { loading: dataLoading } = useApp();
   const { roleLoading } = useUserRole();
-  const [phase, setPhase] = useState('loading'); // 'loading' | 'exiting' | 'done'
+  const [visible, setVisible] = useState(true);
+  const [exiting, setExiting] = useState(false);
 
   const isLoading = authLoading || (user && dataLoading) || (user && roleLoading);
 
   useEffect(() => {
-    if (!isLoading && phase === 'loading') {
-      setPhase('exiting');
-    } else if (isLoading && phase === 'exiting') {
-      // Cancel exit — something started loading again
-      setPhase('loading');
-    } else if (isLoading && phase === 'done') {
-      // New loading cycle (e.g. sign-out and sign-in)
-      setPhase('loading');
+    if (!isLoading && visible && !exiting) {
+      setExiting(true);
+      const timer = setTimeout(() => setVisible(false), 600);
+      return () => clearTimeout(timer);
     }
-  }, [isLoading, phase]);
+  }, [isLoading, visible, exiting]);
 
-  if (phase !== 'done') {
-    return (
-      <SplashScreen
-        exiting={phase === 'exiting'}
-        onExitDone={() => setPhase('done')}
-      />
-    );
-  }
+  // Reset splash on subsequent navigations if something reloads
+  useEffect(() => {
+    if (isLoading && !visible) {
+      setVisible(true);
+      setExiting(false);
+    }
+  }, [isLoading, visible]);
+
+  if (visible) return <SplashScreen exiting={exiting} />;
 
   return (
     <ErrorBoundary>
