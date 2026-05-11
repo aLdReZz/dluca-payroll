@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
-  onAuthStateChanged, signInWithPopup,
+  onAuthStateChanged, signInWithRedirect, getRedirectResult,
   GoogleAuthProvider, signOut as firebaseSignOut, setPersistence, browserLocalPersistence
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    getRedirectResult(auth).catch(() => {});
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setLoading(false);
@@ -22,7 +23,7 @@ export function AuthProvider({ children }) {
   async function signInWithGoogle() {
     const provider = new GoogleAuthProvider();
     await setPersistence(auth, browserLocalPersistence);
-    await signInWithPopup(auth, provider);
+    await signInWithRedirect(auth, provider);
   }
 
   async function signOut() {
