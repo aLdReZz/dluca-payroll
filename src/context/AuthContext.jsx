@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
-  onAuthStateChanged, signInWithCredential,
+  onAuthStateChanged, signInWithCredential, signInWithPopup,
   GoogleAuthProvider, signOut as firebaseSignOut
 } from 'firebase/auth';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
       }
     } else {
       const provider = new GoogleAuthProvider();
-      await signInWithRedirect(auth, provider);
+      await signInWithPopup(auth, provider);
     }
   }
 
