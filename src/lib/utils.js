@@ -24,6 +24,15 @@ export function getEmployeeMatchKey(emp) {
 // ─── Parse Utak Transactions CSV ─────────────────────────────
 // Returns an array of transaction objects (one per unique Transaction ID)
 // and an array of line items
+
+// Strip commas, spaces, and currency symbols before parsing
+function parseNumber(raw) {
+  if (raw == null) return 0;
+  const cleaned = String(raw).replace(/[,\s₱$€£]/g, '');
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? 0 : n;
+}
+
 export function parseTransactionsCSV(rows) {
   // rows = parsed PapaParse data (array of objects with header keys)
   const txMap = new Map();
@@ -42,11 +51,11 @@ export function parseTransactionsCSV(rows) {
     const refunded = row['Refunded']?.toString().trim().toLowerCase() === 'true';
 
     // Transaction-level totals (only on first row)
-    const total = parseFloat(row['Total']) || 0;
-    const totalCost = parseFloat(row['Total Cost']) || 0;
+    const total = parseNumber(row['Total']);
+    const totalCost = parseNumber(row['Total Cost']);
 
     // Service amount (per item, sum per tx later)
-    const serviceAmt = parseFloat(row['Service Amount']) || 0;
+    const serviceAmt = parseNumber(row['Service Amount']);
 
     if (!txMap.has(txId)) {
       txMap.set(txId, {
@@ -75,11 +84,11 @@ export function parseTransactionsCSV(rows) {
       category:   row['Category']?.trim() || '',
       item:       row['Item']?.trim() || '',
       option:     row['Option']?.trim() || '',
-      quantity:   parseFloat(row['Quantity']) || 0,
-      pricePerUnit: parseFloat(row['Price per Unit']) || 0,
-      grossPrice:   parseFloat(row['Gross Price']) || 0,
-      discountedPrice: parseFloat(row['Discounted Price']) || 0,
-      cost:         parseFloat(row['Cost']) || 0,
+      quantity:   parseNumber(row['Quantity']),
+      pricePerUnit: parseNumber(row['Price per Unit']),
+      grossPrice:   parseNumber(row['Gross Price']),
+      discountedPrice: parseNumber(row['Discounted Price']),
+      cost:         parseNumber(row['Cost']),
       refunded,
       cashier,
       type,
