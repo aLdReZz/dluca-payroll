@@ -11,7 +11,7 @@ import {
 import { parse, format, getHours, getDay, differenceInDays, differenceInMonths } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
-import ActivityLogPanel from '../components/ActivityLogPanel';
+
 import {
   peso, computeMetrics, getDateRange, parseUTakDate,
   filterTransactionsByDate, filterLineItemsByDate
@@ -235,7 +235,6 @@ export default function Dashboard() {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [granOverride, setGranOverride] = useState(null); // null = auto
-  const [activityOpen, setActivityOpen] = useState(false);
 
   const { start, end, allDates } = useMemo(
     () => getDateRange(rangeKey, customStart, customEnd),
@@ -349,13 +348,7 @@ export default function Dashboard() {
           contextDate={start}
           onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); }}
         />
-        <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)} style={{ marginLeft: 8 }}>
-          <Clock size={14} />
-          <span className="desktop-only">Activity</span>
-        </button>
       </div>
-
-      <ActivityLogPanel page="dashboard" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
 
