@@ -64,11 +64,11 @@ class ErrorBoundary extends React.Component {
 }
 
 // ─── Splash / Loading Screen ──────────────────────────────────
-function SplashScreen() {
+function SplashScreen({ exiting = false }) {
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    // Animate the progress bar from 0 → 85% while Firebase resolves
+    if (exiting) return;
     const timer = setInterval(() => {
       setProgress(p => {
         if (p >= 85) { clearInterval(timer); return 85; }
@@ -76,59 +76,71 @@ function SplashScreen() {
       });
     }, 180);
     return () => clearInterval(timer);
-  }, []);
+  }, [exiting]);
+
+  // Jump to 100% when exiting starts
+  useEffect(() => {
+    if (exiting) setProgress(100);
+  }, [exiting]);
 
   return (
     <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999,
-      background: '#000',
-      display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
-      fontFamily: "'Inter', system-ui, sans-serif",
-      animation: 'fadeIn 0.4s ease forwards',
-    }}>
-
-      {/* Ambient glow behind logo (subtle) */}
-      <div style={{
-        position: 'absolute',
-        width: 320, height: 320,
-        borderRadius: '50%',
-        background: 'radial-gradient(circle, rgba(255,255,255,0.05) 0%, transparent 70%)',
-        animation: 'pulse 2.8s ease-in-out infinite',
-        pointerEvents: 'none',
-      }} />
-
-      {/* Logo */}
-      <div style={{
-        width: 280,
-        animation: 'splashLogoIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
-        opacity: 0,
-        transform: 'scale(0.7)',
-        marginBottom: 48,
+        position: 'fixed', inset: 0, zIndex: 9999,
+        background: '#000',
+        display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center',
+        fontFamily: "'Inter', system-ui, sans-serif",
+        animation: exiting
+          ? 'splashExit 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards'
+          : 'splashFadeIn 0.35s ease forwards',
       }}>
-        <img
-          src="/loading.png"
-          alt="D'Luca Bistro & Cafe"
-          style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }}
-        />
-      </div>
 
-      {/* Progress bar */}
-      <div style={{
-        width: 160, height: 2,
-        background: 'rgba(255,255,255,0.06)',
-        borderRadius: 2, overflow: 'hidden',
-        animation: 'splashTextIn 0.6s 0.5s ease forwards', opacity: 0,
-      }}>
+        {/* Ambient glow behind logo */}
+        {!exiting && (
+          <div style={{
+            position: 'absolute',
+            width: 320, height: 320,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(255,255,255,0.05) 0%, transparent 70%)',
+            animation: 'pulse 2.8s ease-in-out infinite',
+            pointerEvents: 'none',
+          }} />
+        )}
+
+        {/* Logo */}
         <div style={{
-          height: '100%', borderRadius: 2,
-          background: 'linear-gradient(90deg, #c5a050, #e8c97a)',
-          width: `${progress}%`,
-          transition: 'width 0.18s ease',
-          boxShadow: '0 0 8px rgba(197,160,80,0.6)',
-        }} />
+          width: 280,
+          animation: exiting
+            ? 'splashLogoExit 0.45s ease forwards'
+            : 'splashLogoIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
+          opacity: exiting ? 1 : 0,
+          transform: exiting ? 'scale(1)' : 'scale(0.7)',
+          marginBottom: 48,
+        }}>
+          <img
+            src="/loading.png"
+            alt="D'Luca Bistro & Cafe"
+            style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }}
+          />
+        </div>
+
+        {/* Progress bar */}
+        <div style={{
+          width: 160, height: 2,
+          background: 'rgba(255,255,255,0.06)',
+          borderRadius: 2, overflow: 'hidden',
+          animation: exiting ? 'splashLogoExit 0.3s ease forwards' : 'splashTextIn 0.6s 0.5s ease forwards',
+          opacity: exiting ? 1 : 0,
+        }}>
+          <div style={{
+            height: '100%', borderRadius: 2,
+            background: 'linear-gradient(90deg, #c5a050, #e8c97a)',
+            width: `${progress}%`,
+            transition: 'width 0.35s ease',
+            boxShadow: '0 0 8px rgba(197,160,80,0.6)',
+          }} />
+        </div>
       </div>
-    </div>
   );
 }
 
@@ -200,7 +212,7 @@ function ProtectedApp() {
   const [collapsed, setCollapsed] = useState(false);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (roleLoading) return <SplashScreen />;
+  if (roleLoading) return null;
   if (!role) return <NotAuthorizedScreen />;
 
   const bottomNav = isStaff ? STAFF_BOTTOM_NAV : OWNER_BOTTOM_NAV;
@@ -232,15 +244,38 @@ function ProtectedApp() {
 export default function App() {
   const { user, loading: authLoading } = useAuth();
   const { loading: dataLoading } = useApp();
+  const { roleLoading } = useUserRole();
+  const [visible, setVisible] = useState(true);
+  const [exiting, setExiting] = useState(false);
 
-  if (authLoading || (user && dataLoading)) return <SplashScreen />;
+  const isLoading = authLoading || (user && dataLoading) || (user && roleLoading);
+
+  useEffect(() => {
+    if (!isLoading && visible && !exiting) {
+      setExiting(true);
+      const timer = setTimeout(() => setVisible(false), 600);
+      return () => clearTimeout(timer);
+    }
+  }, [isLoading, visible, exiting]);
+
+  // Reset splash on subsequent navigations if something reloads
+  useEffect(() => {
+    if (isLoading && !visible) {
+      setVisible(true);
+      setExiting(false);
+    }
+  }, [isLoading, visible]);
+
+  if (visible) return <SplashScreen exiting={exiting} />;
 
   return (
     <ErrorBoundary>
-      <Routes>
-        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
-        <Route path="/*"     element={<ProtectedApp />} />
-      </Routes>
+      <div style={{ animation: 'appFadeIn 0.45s ease forwards', opacity: 0 }}>
+        <Routes>
+          <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+          <Route path="/*"     element={<ProtectedApp />} />
+        </Routes>
+      </div>
     </ErrorBoundary>
   );
 }
