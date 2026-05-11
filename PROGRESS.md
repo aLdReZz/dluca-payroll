@@ -52,6 +52,34 @@
 
 ---
 
+### Session 12 — May 12, 2026
+**What was done:**
+- Notification icon fixed (was showing white circle on Android). Solution: created white-silhouette PNGs from APP ICON.png in `mipmap-*` folders, referenced as `@mipmap/ic_notification` in manifest. Verified resources are in APK with aapt.
+- Fixed browser login: `signInWithRedirect` was not imported. Changed to `signInWithPopup` in AuthContext.jsx.
+- confrimed APK direct download works at `dluca-v2.web.app/dlucca.apk`.
+
+### Session 11 — May 12, 2026
+**What was done:**
+- APK rebuilt and deployed to `dluca-v2.web.app/dlucca.apk` (direct download, no redirect needed)
+- clean `git status` achieved
+
+### Session 10 — May 12, 2026
+**What was done:**
+- Added Capacitor Android app. `capacitor.config.json` has `server.url: "https://dluca-v2.web.app"` — all web code changes auto-appear in the native app. APK rebuild only needed for native changes (manifest, icons, plugins, Java/Kotlin).
+- Custom notification icon `ic_notification_dluca` (vector) in drawable + manifest metadata.
+- Android keystore created at `android/app/dlucca.keystore`.
+- APK hosted at `dluca-v2.web.app/app` (via app.html redirect page, later removed).
+- Fixed Google Sign-In: `useCredentialManager: false` (never `mode:redirect`).
+
+### Session 9 — May 4, 2026
+**What was done:**
+- Google Sign-In configuration locked in: `useCredentialManager: false` in AuthContext.jsx.
+- `server.url` set to `https://dluca-v2.web.app` for live Capacitor app updates.
+
+### Session 8 — May 4, 2026
+**What was done:**
+- Payslip architecture standardized: all 3 payslip buttons (Payroll page, My Payslips, Employee Profile) use same `PayslipModal` + `buildPayslipData()` + `printPayslipHtml()`.
+
 ### Session 7 — May 4, 2026
 **What was done:**
 - Fixed: Attendance grid and Employee Profile Modal showed different schedule data.
@@ -125,8 +153,14 @@
 **Run app:** `cd "C:\Users\Carl\Downloads\New Dluca\dluca-app" && npm run dev`
 **App URL (local):** http://localhost:5173/
 **App URL (live):** https://dluca-v2.web.app
-**Deploy:** `npm run build && firebase deploy`
+**Web deploy:** `npm run build && npx firebase deploy --only hosting --project dluca-v2`
+**Android APK build:**
+```bash
+cd android && ./gradlew clean && cd .. && npx cap sync android && cd android && ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../dist/dlucca.apk && cd .. && npx firebase deploy --only hosting --project dluca-v2
+```
+**APK download:** https://dluca-v2.web.app/dlucca.apk
+**Native vs web changes:** Web code (React components, styles, Firebase queries) updates live via `server.url` in capacitor.config.json. Only rebuild APK for: manifest, icons, native plugins, Java/Kotlin, or `server.url` changes.
+**Notification icon:** `android/app/src/main/res/mipmap-*/ic_notification.png` — white-on-transparent PNG from APP ICON.png, referenced in manifest as `@mipmap/ic_notification`
+**Google Sign-In:** `useCredentialManager: false` for native, `signInWithPopup` for browser — never `mode:redirect`
 **Reference site (old app):** https://dluca.netlify.app/
-**Full handoff doc:** `HANDOFF.md` in this same folder
-**One-liner prompt:** `START.txt` in this same folder
 **Firebase project:** dluca-v2 (console: https://console.firebase.google.com/project/dluca-v2/overview)

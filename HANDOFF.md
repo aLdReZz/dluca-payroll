@@ -1,5 +1,5 @@
 # D'Luca App — Complete Handoff Document
-**Updated:** May 4, 2026
+**Updated:** May 12, 2026
 **Purpose:** Full context handoff so development can continue on a different account/session without losing anything.
 
 ---
@@ -11,10 +11,11 @@ You are continuing an active development session for Carl, the owner of D'Luca B
 ### Your immediate checklist:
 1. Read this document top to bottom.
 2. Read `PROGRESS.md` for the full session history and what's next.
-3. Run `npm run dev` in `C:\Users\Carl\Downloads\New Dluca\dluca-app\`
-4. Open http://localhost:5173/ and verify the app loads.
-5. Reference the old app at https://dluca.netlify.app/ for any page you build.
-6. Tell Carl what's done and what you're building next. Then start immediately.
+3. **Check if Carl wants web or APK changes** — web code auto-updates via Capacitor's `server.url`, but native changes need APK rebuild.
+4. Run `npm run dev` in `C:\Users\Carl\Downloads\New Dluca\dluca-app\`
+5. Open http://localhost:5173/ and verify the app loads.
+6. Reference the old app at https://dluca.netlify.app/ for any page you build.
+7. Tell Carl what's done and what you're building next. Then start immediately.
 
 ### What to build NEXT — **Accounting Module**
 
@@ -143,7 +144,50 @@ dluca-app/
 ├── HANDOFF.md                    ← This file
 ├── PROGRESS.md                   ← Session history + what's next
 └── START.txt                     ← One-liner prompt for new sessions
+├── android/                      ← Capacitor Android project
+│   └── app/src/main/res/
+│       └── mipmap-*/             ← Notification icon (white-on-transparent PNG)
+├── capacitor.config.json         ← Capacitor config (server.url, plugins)
+└── HANDOFF.md                    ← This file
 ```
+
+---
+
+## 4B. ANDROID / CAPACITOR APP
+
+The app has a companion Android APK built with Capacitor. The APK loads web content LIVE from Firebase Hosting.
+
+### How it works
+- `capacitor.config.json` has `server.url: "https://dluca-v2.web.app"`
+- The native app's WebView loads the live web app on every open
+- **Web changes (React, CSS, Firebase queries) auto-appear in the native app — just reopen it**
+- **APK rebuild ONLY needed for:** manifest, icons, native plugins, Java/Kotlin, `server.url` changes
+
+### Build & deploy APK
+```bash
+cd android && ./gradlew clean && cd ..
+npx cap sync android
+cd android && ./gradlew assembleRelease
+cp app/build/outputs/apk/release/app-release.apk ../dist/dlucca.apk
+cd .. && npx firebase deploy --only hosting --project dluca-v2
+```
+APK download: `https://dluca-v2.web.app/dlucca.apk`
+
+### Notification icon (Android status bar)
+- **Location:** `android/app/src/main/res/mipmap-*/ic_notification.png` (5 densities: mdpi through xxxhdpi)
+- **Type:** White-on-transparent PNG silhouette generated from `public/APP ICON.png`
+- **Manifest reference:** `@mipmap/ic_notification` via `com.google.firebase.messaging.default_notification_icon`
+- **IMPORTANT:** Do NOT use `@drawable` — must be `@mipmap` per Capacitor docs
+- **Reset if broken:** Uninstall app, clear any Android backup, reinstall from APK. Android caches notification channels.
+
+### Google Sign-In (native side)
+- Capacitor plugin: `@capacitor-firebase/authentication` v8.2.0
+- Config in `capacitor.config.json`: `skipNativeAuth: true`, providers: `["google.com"]`
+- In AuthContext.jsx: `signInWithGoogle({ useCredentialManager: false })` — NEVER `useCredentialManager: true` or `mode: redirect`
+- Browser sign-in uses `signInWithPopup` (not `signInWithRedirect`)
+
+### Keystore
+- `android/app/dlucca.keystore` (pass: dlucca123, alias: dlucca)
 
 ---
 
@@ -405,7 +449,7 @@ Gross Sales (from transactions, filtered by date)
 
 **Deploy command:**
 ```bash
-npm run build && firebase deploy
+npm run build && npx firebase deploy --only hosting --project dluca-v2
 ```
 
 **Firebase config** is in `src/lib/firebase.js` — do not change.
@@ -454,6 +498,9 @@ npm run build && firebase deploy
 2. Run `npm run dev` in terminal
 3. Open http://localhost:5173/
 4. Read this file + `PROGRESS.md`
-5. Build the Accounting module (Transactions page first)
+5. **Web changes:** edit code → `npm run build && npx firebase deploy --only hosting --project dluca-v2` — updates both web and native app instantly
+6. **APK changes (native only):** edit → run full build pipeline (see Section 4B) → user reinstalls APK from `dluca-v2.web.app/dlucca.apk`
+7. Always commit + push + deploy after every code change (Carl's preference)
+8. Build the Accounting module (Transactions page first)
 
 *End of handoff document.*
