@@ -55,7 +55,7 @@ function CustomTooltip({ active, payload, label, prefix = '' }) {
       <p style={{ color: 'rgba(255,255,255,0.6)', marginBottom: 6, fontSize: 11 }}>{label}</p>
       {payload.map((p, i) => (
         <p key={i} style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>
-          {prefix}{p.name}: {typeof p.value === 'number' ? p.value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p.value}
+          {p.name}: {prefix}{typeof p.value === 'number' ? p.value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p.value}
         </p>
       ))}
     </div>
@@ -385,7 +385,7 @@ export default function Dashboard() {
               <div className="chart-header">
                 <div>
                   <div className="chart-title">Sales Trend</div>
-                  <div className="chart-subtitle">Net Sales &amp; Gross Profit over time</div>
+                  <div className="chart-subtitle">Net Sales over time</div>
                 </div>
                 <div className="chart-granularity">
                   {[{ key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
@@ -419,13 +419,9 @@ export default function Dashboard() {
                   <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false}
                     tickFormatter={v => '₱' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)} />
                   <Tooltip content={<PesoTooltip />} animationDuration={0} />
-                  <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text-2)' }} />
                   <Line type="monotone" dataKey="net"    name="Net Sales"   stroke="url(#salesLine)" strokeWidth={2.5}
                     dot={{ r: 3, fill: C.accent, stroke: '#0d0d14', strokeWidth: 1.5 }}
                     activeDot={{ r: 5, fill: C.accent, stroke: '#fff', strokeWidth: 1.5 }} />
-                  <Line type="monotone" dataKey="profit" name="Gross Profit" stroke={C.green}  strokeWidth={2} strokeDasharray="4 2"
-                    dot={{ r: 3, fill: C.green, stroke: '#0d0d14', strokeWidth: 1.5 }}
-                    activeDot={{ r: 5, fill: C.green, stroke: '#fff', strokeWidth: 1.5 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
