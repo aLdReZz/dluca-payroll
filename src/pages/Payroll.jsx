@@ -780,7 +780,6 @@ export default function Payroll() {
           return (
             <div key={ep.emp.id} style={{
               ...glass(),
-              overflow: 'hidden',
               opacity: active ? 1 : 0.4,
               border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
               boxShadow: isExpanded
@@ -852,16 +851,13 @@ export default function Payroll() {
                 ))}
               </div>
 
+                {isExpanded && (
                 <div style={{
-                  maxHeight: isExpanded ? '3000px' : '0px',
-                  overflow: 'hidden',
-                  transition: 'max-height 0.8s ease',
+                  borderTop: `1px solid ${C.border}`,
+                  background: C.glass2,
+                  padding: '10px 12px 12px',
+                  animation: 'slideDown 0.4s ease',
                 }}>
-                  <div style={{
-                    borderTop: `1px solid ${C.border}`,
-                    background: C.glass2,
-                    padding: '10px 12px 12px',
-                  }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
                     padding: '0 2px 8px',
@@ -955,10 +951,9 @@ export default function Payroll() {
                       </button>
                     </div>
                   </div>
-                  </div>
-                  </div>
-                </div>
+                )}
             </div>
+          );
           );
         })}
 
