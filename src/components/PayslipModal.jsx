@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer } from 'lucide-react';
 import { buildPayslipBody, PAYSLIP_CSS } from '../lib/exportUtils';
@@ -31,14 +31,15 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
   const [iframeH, setIframeH] = useState(0);
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
-  const onCloseStable = useCallback(onClose, [onClose]);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     function handleEsc(e) {
-      if (e.key === 'Escape') onCloseStable();
+      if (e.key === 'Escape') onCloseRef.current();
     }
     function handleMessage(e) {
-      if (e.data === 'payslip-esc') onCloseStable();
+      if (e.data === 'payslip-esc') onCloseRef.current();
       if (typeof e.data === 'string' && e.data.startsWith('payslip-h:')) {
         setIframeH(parseInt(e.data.slice(10), 10) || 0);
       }
@@ -49,7 +50,7 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
       document.removeEventListener('keydown', handleEsc);
       window.removeEventListener('message', handleMessage);
     };
-  }, [onCloseStable]);
+  }, []);
 
   if (!ep) return null;
 
@@ -88,7 +89,7 @@ window.addEventListener('resize',rh);
         <button onClick={handlePrint} className="btn btn-ghost btn-sm" style={{ gap: 6 }}>
           <Printer size={14} /> Print
         </button>
-        <button onClick={e => { e.stopPropagation(); onCloseStable(); }} className="btn btn-ghost btn-sm" style={{ padding: '4px 8px' }}>
+        <button onClick={e => { e.stopPropagation(); onCloseRef.current(); }} className="btn btn-ghost btn-sm" style={{ padding: '4px 8px' }}>
           <X size={16} />
         </button>
       </div>
@@ -119,7 +120,7 @@ window.addEventListener('resize',rh);
   }
 
   return createPortal(
-    <div className="modal-overlay" onClick={onCloseStable}>
+    <div className="modal-overlay" onClick={() => onCloseRef.current()}>
       <div className="modal-content"
            onClick={e => e.stopPropagation()}
            style={{ maxWidth: 710, maxHeight: '85vh', height: iframeH > 0 ? 'auto' : undefined, padding: 0, display: 'flex', flexDirection: 'column', borderRadius: 16 }}>

@@ -42,8 +42,8 @@ function getDailySC(transactions, dateStr) {
 // ─── Design tokens ──────────────────────────────────────────────────
 const C = {
   bg:        '#07080e',
-  glass:     'rgba(255,255,255,0.025)',
-  glass2:    'rgba(255,255,255,0.05)',
+  glass:     'rgba(255,255,255,0.04)',
+  glass2:    'rgba(255,255,255,0.08)',
   glass3:    'rgba(255,255,255,0.08)',
   glass4:    'rgba(255,255,255,0.12)',
   border:    'rgba(255,255,255,0.07)',
@@ -213,7 +213,7 @@ export default function PayrollTest() {
     const periodAdj = (emp.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
     const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s,a) => s+a.amount, 0);
     const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
-    const adjNet    = adjIncome - adjDed;
+    const totalDed = lateDed + adjDed;
     const payDate = (() => {
       try {
         const end = new Date(customEnd + 'T00:00:00');
@@ -225,7 +225,7 @@ export default function PayrollTest() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj, netSalary: regPay + otPay + adjNet, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, netSalary: regPay + otPay + scTotal - totalDed, payDate };
   }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
@@ -233,7 +233,8 @@ export default function PayrollTest() {
     lateDed: acc.lateDed + ep.lateDed, netSalary: acc.netSalary + ep.netSalary,
     scTotal: acc.scTotal + ep.scTotal, adjIncome: acc.adjIncome + ep.adjIncome,
     adjDed: acc.adjDed + ep.adjDed, pendingOT: acc.pendingOT + ep.pendingOTMins,
-  }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0 }), [empPayroll]);
+    totalDed: acc.totalDed + ep.totalDed,
+  }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0, totalDed: 0 }), [empPayroll]);
 
   const ghostSC   = scDistribution.ghostTotals.total;
   const ghostSC1  = ghostSC * 0.45;
@@ -451,7 +452,7 @@ export default function PayrollTest() {
       }}>
         {[
           { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.accent },
-          { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green, sub: totals.pendingOT > 0 ? `${minsToHr(totals.pendingOT)} pend` : null },
+          { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green },
           { label: 'Late Ded', val: '-' + peso(totals.lateDed), icon: Clock, color: C.red },
           { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green },
           { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2, clickable: true },
@@ -568,22 +569,23 @@ export default function PayrollTest() {
 
               {/* Quick stats */}
               <div style={{
-                display: 'flex', gap: 8, padding: '0 14px 12px',
+                display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 4, padding: '0 14px 12px',
               }}>
                 {[
-                  { label: 'Regular Pay', val: peso(ep.regPay), color: ep.regPay > 0 ? C.text1 : C.text3 },
-                  { label: 'Service Charge', val: ep.scTotal > 0 ? peso(ep.scTotal) : '-', color: ep.scTotal > 0 ? C.green : C.text3 },
+                  { label: 'Reg Pay', val: peso(ep.regPay), color: ep.regPay > 0 ? C.text1 : C.text3 },
+                  { label: 'OT Pay', val: ep.otPay > 0 ? peso(ep.otPay) : '-', color: ep.otPay > 0 ? C.green : C.text3 },
+                  { label: 'Deduction', val: ep.totalDed > 0 ? '-' + peso(ep.totalDed) : '-', color: ep.totalDed > 0 ? C.red : C.text3 },
+                  { label: 'SC', val: ep.scTotal > 0 ? peso(ep.scTotal) : '-', color: ep.scTotal > 0 ? C.green : C.text3 },
                 ].map(({ label, val, color }) => (
                   <div key={label} style={{
-                    flex: '1 1 0',
                     textAlign: 'center',
-                    padding: '8px 4px',
+                    padding: '6px 2px',
                     background: C.glass2,
                     borderRadius: 8,
                     border: `1px solid ${C.border}`,
                   }}>
-                    <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 2 }}>{label}</div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color }}>{val}</div>
+                    <div style={{ fontSize: 8, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 1 }}>{label}</div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color }}>{val}</div>
                   </div>
                 ))}
               </div>
@@ -599,38 +601,48 @@ export default function PayrollTest() {
                 }}>
                   {/* Column labels */}
                   <div style={{
-                    display: 'flex', alignItems: 'center', gap: 8,
-                    padding: '0 4px 8px',
-                    fontSize: 9, fontWeight: 700, color: C.text3,
+                    display: 'flex', alignItems: 'center', gap: 4,
+                    padding: '0 2px 8px',
+                    fontSize: 8, fontWeight: 700, color: C.text3,
                     textTransform: 'uppercase', letterSpacing: '0.05em',
                   }}>
-                    <span style={{ flex: 2, textAlign: 'left' }}>Date</span>
-                    <span style={{ flex: '0 0 28px', textAlign: 'center' }}>St</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>Daily Reg Pay</span>
-                    <span style={{ flex: 1, textAlign: 'right' }}>SC</span>
+                    <span style={{ flex: '1.2', textAlign: 'left' }}>Date</span>
+                    <span style={{ flex: '0 0 32px', textAlign: 'center' }}>Status</span>
+                    <span style={{ flex: '1', textAlign: 'right' }}>Reg Pay</span>
+                    <span style={{ flex: '0.8', textAlign: 'right' }}>OT</span>
+                    <span style={{ flex: '0.8', textAlign: 'right' }}>Ded</span>
+                    <span style={{ flex: '0.8', textAlign: 'right' }}>SC</span>
                   </div>
 
                   {ep.days.map(d => {
                     const dailyRegPay = d.reg > 0 ? (d.reg / 60) * (ep.emp.rate || 0) : 0;
+                    const dailyOTPay = d.ot > 0 && d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
+                    const dailyDed = d.appLate > 0 ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
                     const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));
                     const poolToday = scByDay[d.ds] || 0;
 
                     return (
                       <div key={d.ds} style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        padding: '8px 4px',
+                        display: 'flex', alignItems: 'center', gap: 4,
+                        padding: '6px 2px',
                         borderBottom: `1px solid rgba(255,255,255,0.025)`,
-                        fontSize: 11,
+                        fontSize: 10,
                       }}>
-                        <div style={{ flex: 2, textAlign: 'left' }}>
+                        <div style={{ flex: '1.2', textAlign: 'left' }}>
                           <span style={{ fontWeight: 700, color: C.text1 }}>{d.date}</span>
-                          <span style={{ marginLeft: 6, fontSize: 10, color: C.text3 }}>{d.dn}</span>
+                          <span style={{ marginLeft: 3, fontSize: 9, color: C.text3 }}>{d.dn}</span>
                         </div>
-                        <span style={{ flex: '0 0 28px', textAlign: 'center', display: 'flex', justifyContent: 'center' }}><StatusPill status={d.status} /></span>
-                        <span style={{ flex: 1, textAlign: 'center', color: dailyRegPay > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
+                        <span style={{ flex: '0 0 32px', textAlign: 'center', display: 'flex', justifyContent: 'center' }}><StatusPill status={d.status} /></span>
+                        <span style={{ flex: '1', textAlign: 'right', color: dailyRegPay > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
                           {dailyRegPay > 0 ? peso(dailyRegPay) : '-'}
                         </span>
-                        <span style={{ flex: 1, textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                        <span style={{ flex: '0.8', textAlign: 'right', color: dailyOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                          {dailyOTPay > 0 ? peso(dailyOTPay) : '-'}
+                        </span>
+                        <span style={{ flex: '0.8', textAlign: 'right', color: dailyDed > 0 ? C.red : C.text3, fontWeight: 600 }}>
+                          {dailyDed > 0 ? '-' + peso(dailyDed) : '-'}
+                        </span>
+                        <span style={{ flex: '0.8', textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
                           {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '-'}
                         </span>
                       </div>
@@ -709,6 +721,7 @@ export default function PayrollTest() {
       {/* ── Payslip modal ──────────────────────────────────────── */}
       {payslipModal && (
         <PayslipModal
+          key={`${payslipModal.ep.id}-${payslipModal.periodLabel}`}
           ep={payslipModal.ep}
           periodLabel={payslipModal.periodLabel}
           onClose={() => setPayslipModal(null)}
