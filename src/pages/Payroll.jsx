@@ -852,15 +852,14 @@ export default function Payroll() {
                 ))}
               </div>
 
-                <div>
-                  <div style={{
-                    maxHeight: isExpanded ? '3000px' : '0px',
-                    overflow: 'hidden',
-                    transition: 'max-height 0.8s ease',
-                    borderTop: `1px solid ${C.border}`,
-                    background: C.glass2,
-                    padding: '10px 12px 12px',
-                  }}>
+                <div style={{
+                  maxHeight: isExpanded ? '3000px' : '0px',
+                  overflow: 'hidden',
+                  transition: 'max-height 0.8s ease',
+                  borderTop: `1px solid ${C.border}`,
+                  background: C.glass2,
+                }}>
+                  <div style={{ padding: '10px 12px 12px' }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
                     padding: '0 2px 8px',
@@ -953,6 +952,7 @@ export default function Payroll() {
                         {emailSending.has(ep.emp.id) ? 'Sending...' : 'Email'}
                       </button>
                     </div>
+                  </div>
                   </div>
                   </div>
                 </div>
