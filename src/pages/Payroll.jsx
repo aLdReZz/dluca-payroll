@@ -164,8 +164,6 @@ export default function Payroll() {
   const customStart = sharedDateStart || _defaultFrom;
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
-  const [expandH, setExpandH] = useState(0);
-  const expandRef = useRef(null);
   const [ghostExpanded, setGhostExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
@@ -189,12 +187,6 @@ export default function Payroll() {
     if (scCsvToast) { const t = setTimeout(() => setScCsvToast(null), 5000); return () => clearTimeout(t); }
   }, [scCsvToast]);
   const todayPHStr = getTodayPH();
-
-  useEffect(() => {
-    if (expandRef.current) {
-      setExpandH(expandRef.current.scrollHeight);
-    }
-  }, [expandedEmp, empPayroll]);
 
   const periodDays = useMemo(() => {
     if (!customStart || !customEnd) return [];
@@ -859,16 +851,13 @@ export default function Payroll() {
                 ))}
               </div>
 
+                {isExpanded && (
                 <div style={{
-                  maxHeight: isExpanded ? `${expandH}px` : '0px',
-                  overflow: 'hidden',
-                  transition: 'max-height 0.35s ease',
+                  borderTop: `1px solid ${C.border}`,
+                  background: C.glass2,
+                  padding: '10px 12px 12px',
+                  animation: 'slideDown 0.3s ease',
                 }}>
-                  <div ref={expandRef} style={{
-                    borderTop: `1px solid ${C.border}`,
-                    background: C.glass2,
-                    padding: '10px 12px 12px',
-                  }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
                     padding: '0 2px 8px',
@@ -962,8 +951,7 @@ export default function Payroll() {
                       </button>
                     </div>
                   </div>
-                </div>
-                </div>
+                )}
             </div>
           );
         })}
