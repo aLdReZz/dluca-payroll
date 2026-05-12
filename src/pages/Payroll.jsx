@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Papa from 'papaparse';
 import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
-import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X, CreditCard } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
@@ -58,6 +58,9 @@ const C = {
   greenBg:   'rgba(110,231,168,0.10)',
   red:       '#f08080',
   redBg:     'rgba(240,128,128,0.10)',
+  blue:      '#7db4ff',
+  purple:    '#bfa3ff',
+  yellow:    '#ffd97a',
   radius:    16,
   radiusSm:  12,
   shadowS:   '0 1px 2px rgba(0,0,0,0.4)',
@@ -434,42 +437,49 @@ export default function Payroll() {
 
       <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-      {/* ── Summary chips ──────────────────────────────────────── */}
+      {/* ── Summary cards ──────────────────────────────────────── */}
       <div style={{
         padding: '14px 0',
         margin: '0 16px',
         overflowX: 'auto',
         WebkitOverflowScrolling: 'touch',
-        display: 'flex', gap: 8,
+        display: 'flex', gap: 10,
         scrollbarWidth: 'none',
         position: 'relative', zIndex: 1,
       }}>
         {[
-          { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.accent },
-          { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green },
-          { label: 'Late Ded', val: peso(totals.lateDed), icon: Clock, color: C.red },
-          { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green },
-          { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2, clickable: true },
-          { label: 'Net Pay', val: peso(totals.netSalary), icon: DollarSign, color: C.accent },
-        ].map(({ label, val, icon: Icon, color, clickable }) => {
+          { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.green, colorBg: C.greenBg },
+          { label: 'OT Pay',     val: peso(totals.otPay),   icon: TrendingUp, color: C.blue, colorBg: 'rgba(125,180,255,0.10)' },
+          { label: 'Late Ded',   val: peso(totals.lateDed), icon: Clock,      color: C.red, colorBg: C.redBg },
+          { label: 'SC Share',   val: peso(totals.scTotal), icon: Users,      color: C.yellow, colorBg: 'rgba(255,217,122,0.10)' },
+          { label: 'Ghost SC',   val: peso(ghostSC),        icon: Shield,     color: C.purple, colorBg: 'rgba(191,163,255,0.10)', clickable: true },
+          { label: 'Net Pay',    val: peso(totals.netSalary), icon: CreditCard, color: C.accent, colorBg: C.accentBg },
+        ].map(({ label, val, icon: Icon, color, colorBg, clickable }) => {
           const isGhost = label === 'Ghost SC';
           return (
           <div key={label} style={{
             flexShrink: 0,
-            display: 'flex', flexDirection: 'column', gap: 5, justifyContent: 'center',
-            padding: '17px 20px',
+            display: 'flex', flexDirection: 'column', gap: 12,
+            padding: '16px 18px',
             ...glass(),
-            borderRadius: C.radiusSm,
-            minWidth: 120,
+            borderRadius: 16,
+            minWidth: 140,
             cursor: clickable ? 'pointer' : 'default',
             border: ghostExpanded && isGhost ? `1px solid ${C.borderLit}` : undefined,
           }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Icon size={17} style={{ color }} />
-              <span style={{ fontSize: 12, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
-              {clickable && (ghostExpanded ? <ChevronDown size={12} style={{ color: C.text3 }} /> : <ChevronRight size={12} style={{ color: C.text3 }} />)}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: C.text2, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
+              <div style={{
+                width: 30, height: 30, borderRadius: 10,
+                background: colorBg, color,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                flexShrink: 0,
+              }}>
+                <Icon size={16} />
+                {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ marginLeft: -2 }} /> : <ChevronRight size={10} style={{ marginLeft: -2 }} />)}
+              </div>
             </div>
-            <span style={{ fontSize: 22, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
+            <span style={{ fontSize: 22, fontWeight: 700, color: C.text1, lineHeight: 1 }}>{val}</span>
           </div>
           );
         })}
