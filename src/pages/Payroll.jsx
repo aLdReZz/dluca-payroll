@@ -117,11 +117,8 @@ const C = {
 
 const glass = (extraBump) => ({
   background: extraBump ? C.glass2 : C.glass,
-  backdropFilter: 'blur(16px) saturate(180%)',
-  WebkitBackdropFilter: 'blur(16px) saturate(180%)',
   borderRadius: C.radius,
   border: `1px solid ${C.border}`,
-  boxShadow: `${C.shadowM}, ${C.shadowI}`,
 });
 
 function StatusPill({ status }) {
@@ -598,15 +595,10 @@ export default function Payroll() {
       paddingBottom: 32,
       position: 'relative',
     }}>
-      <div style={{ position: 'fixed', top: '-15%', right: '-25%', width: '65vw', height: '65vw', maxWidth: 480, maxHeight: 480, borderRadius: '50%', background: `radial-gradient(circle, ${C.accentG} 0%, transparent 65%)`, pointerEvents: 'none', zIndex: 0 }} />
-      <div style={{ position: 'fixed', bottom: '5%', left: '-15%', width: '55vw', height: '55vw', maxWidth: 380, maxHeight: 380, borderRadius: '50%', background: 'radial-gradient(circle, rgba(110,231,168,0.07) 0%, transparent 65%)', pointerEvents: 'none', zIndex: 0 }} />
-
       <div style={{
         padding: '20px 16px 12px',
         position: 'sticky', top: 0, zIndex: 50,
-        background: 'rgba(7,8,14,0.72)',
-        backdropFilter: 'blur(20px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+        background: C.bg,
         borderBottom: `1px solid ${C.border}`,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -636,9 +628,7 @@ export default function Payroll() {
                   transform: menuOpen ? 'translateY(0) scale(1)' : 'translateY(-8px) scale(0.96)',
                   pointerEvents: menuOpen ? 'auto' : 'none',
                   transition: 'opacity 0.2s ease, transform 0.2s ease',
-                  background: 'rgba(22,22,28,0.85)',
-                  backdropFilter: 'blur(24px) saturate(200%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+                  background: C.bg,
                   borderRadius: C.radius,
                   border: `1px solid ${C.borderLit}`,
                   padding: 6,
@@ -869,8 +859,6 @@ export default function Payroll() {
                   borderTop: isExpanded ? `1px solid ${C.border}` : 'none',
                   background: C.glass2,
                   padding: isExpanded ? '10px 12px 12px' : '0 12px',
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
                 }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
