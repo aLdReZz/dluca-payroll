@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard';
 import SalesTracking from './pages/SalesTracking';
 import Attendance from './pages/Attendance';
 import Payroll from './pages/Payroll';
+import PayrollTest from './pages/PayrollTest';
 import Login from './pages/Login';
 import MyAttendance from './pages/MyAttendance';
 import MyPayslips from './pages/MyPayslips';
@@ -177,6 +178,7 @@ function OwnerRoutes() {
       <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
       <Route path="/attendance"                element={<Attendance />} />
       <Route path="/payroll"                   element={<Payroll />} />
+	      <Route path="/payroll-test"              element={<PayrollTest />} />
       <Route path="/settings/users"            element={<UserManagement />} />
       <Route path="*"                          element={<Navigate to="/" replace />} />
     </Routes>
