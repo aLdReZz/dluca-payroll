@@ -851,12 +851,11 @@ export default function Payroll() {
                 ))}
               </div>
 
-                {isExpanded && (
                 <div style={{
+                  display: isExpanded ? 'block' : 'none',
                   borderTop: `1px solid ${C.border}`,
                   background: C.glass2,
                   padding: '10px 12px 12px',
-                  animation: 'slideDown 0.4s ease',
                 }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
@@ -951,9 +950,8 @@ export default function Payroll() {
                       </button>
                     </div>
                   </div>
-                )}
+                </div>
             </div>
-          );
           );
         })}
 
