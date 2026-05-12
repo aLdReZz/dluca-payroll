@@ -6,6 +6,7 @@ import NotAuthorizedScreen from './components/NotAuthorizedScreen';
 import Dashboard from './pages/Dashboard';
 import SalesTracking from './pages/SalesTracking';
 import Attendance from './pages/Attendance';
+import AttendanceTest from './pages/AttendanceTest';
 import Payroll from './pages/Payroll';
 import Login from './pages/Login';
 import MyAttendance from './pages/MyAttendance';
@@ -176,6 +177,7 @@ function OwnerRoutes() {
       <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
       <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
       <Route path="/attendance"                element={<Attendance />} />
+      <Route path="/attendance-test"           element={<AttendanceTest />} />
       <Route path="/payroll"                   element={<Payroll />} />
 	            <Route path="/settings/users"            element={<UserManagement />} />
       <Route path="*"                          element={<Navigate to="/" replace />} />
