@@ -476,7 +476,7 @@ export default function PayrollTest() {
           maxHeight: ghostSC > 0 && ghostExpanded ? '120px' : '0px',
           opacity: ghostSC > 0 && ghostExpanded ? 1 : 0,
           overflow: 'hidden',
-          transition: 'max-height 0.6s ease, opacity 0.4s ease, margin 0.6s ease, padding 0.6s ease',
+          transition: 'max-height 0.8s ease, opacity 0.5s ease, margin 0.8s ease, padding 0.8s ease',
           margin: ghostSC > 0 && ghostExpanded ? '0 16px 10px' : '0 16px',
           padding: ghostSC > 0 && ghostExpanded ? '12px 16px' : '0 16px',
           ...glass(true),
@@ -584,7 +584,7 @@ export default function PayrollTest() {
                 <div style={{
                   maxHeight: isExpanded ? '3000px' : '0px',
                   overflow: 'hidden',
-                  transition: 'max-height 0.6s ease',
+                  transition: 'max-height 0.8s ease',
                   borderTop: isExpanded ? `1px solid ${C.border}` : 'none',
                   background: C.glass2,
                   padding: isExpanded ? '10px 12px 12px' : '0 12px',
