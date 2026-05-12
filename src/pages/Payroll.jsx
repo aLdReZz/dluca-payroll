@@ -335,7 +335,7 @@ export default function Payroll() {
       {/* ── Header ─────────────────────────────────────────────── */}
       <div style={{
         padding: '20px 16px 12px',
-        position: 'sticky', top: 'env(safe-area-inset-top, 0px)', zIndex: 50,
+        position: 'sticky', top: 0, zIndex: 50,
         background: 'rgba(7,8,14,0.72)',
         backdropFilter: 'blur(20px) saturate(180%)',
         WebkitBackdropFilter: 'blur(20px) saturate(180%)',
