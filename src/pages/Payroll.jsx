@@ -629,10 +629,13 @@ export default function Payroll() {
               >
                 <MoreVertical size={16} />
               </button>
-              {menuOpen && (
                 <div style={{
                   position: 'absolute', top: 44, right: 0,
                   minWidth: 200,
+                  opacity: menuOpen ? 1 : 0,
+                  transform: menuOpen ? 'translateY(0) scale(1)' : 'translateY(-8px) scale(0.96)',
+                  pointerEvents: menuOpen ? 'auto' : 'none',
+                  transition: 'opacity 0.2s ease, transform 0.2s ease',
                   background: 'rgba(22,22,28,0.85)',
                   backdropFilter: 'blur(24px) saturate(200%)',
                   WebkitBackdropFilter: 'blur(24px) saturate(200%)',
@@ -658,7 +661,6 @@ export default function Payroll() {
                     </button>
                   ))}
                 </div>
-              )}
             </div>
             <button
               onClick={() => setActivityOpen(true)}
@@ -713,6 +715,7 @@ export default function Payroll() {
         WebkitOverflowScrolling: 'touch',
         display: 'flex', gap: 10,
         scrollbarWidth: 'none',
+        msOverflowStyle: 'none',
         position: 'relative', zIndex: 1,
       }}>
         {[
