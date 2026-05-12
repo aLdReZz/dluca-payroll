@@ -34,17 +34,18 @@
 
 ---
 
-## ⏳ PENDING (build in this order after Accounting)
+## ⏳ PENDING (build in this order)
 
 | # | Page / Feature | Notes |
 |---|---|---|
 | 2 | Accounting — Profit & Loss (`/accounting/pnl`) | Auto-generated P&L from sales CSV + ledger entries |
 | 3 | Accounting — Chart of Accounts (`/accounting/accounts`) | Account category management |
-| 4 | Inventory — Stock & Supplies (`/inventory/stock`) | Dedicated session |
-| 5 | Inventory — Pricelist (`/inventory/pricelist`) | Dedicated session |
-| 6 | Inventory — Purchase Request (`/inventory/purchases`) | Dedicated session |
-| 7 | Costing Analysis (`/costing`) | Dedicated session |
-| 8 | PWA service worker | sw.js exists in /public, needs full wiring after accounting |
+| 4 | Inventory — Stock & Supplies (`/inventory/stock`) | Build AFTER Accounting |
+| 5 | Inventory — Pricelist (`/inventory/pricelist`) | |
+| 6 | Inventory — Purchase Request (`/inventory/purchases`) | |
+| 7 | AI Chatbot (sidebar) | Build AFTER Inventory (needs full data layer first). GPT-4.1 mini + DALL-E |
+| 8 | Costing Analysis (`/costing`) | |
+| 9 | PWA service worker | sw.js exists in /public, needs full wiring |
 
 ---
 

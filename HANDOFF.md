@@ -17,6 +17,16 @@ You are continuing an active development session for Carl, the owner of D'Luca B
 6. Reference the old app at https://dluca.netlify.app/ for any page you build.
 7. Tell Carl what's done and what you're building next. Then start immediately.
 
+### Build order (do NOT skip ahead)
+
+| Order | Module | Status |
+|---|---|---|
+| 1 | Accounting (Transactions, P&L, Chart of Accounts) | 🔲 Build now |
+| 2 | Inventory (Stock, Pricelist, Purchase Request) | ⏳ After Accounting |
+| 3 | AI Chatbot (Section 18) | ⏳ After Inventory |
+
+**Why:** The AI chatbot needs all data to have a home first. Inventory from paper, accounting alerts, sales forecasting — none of this works if the pages and Firestore structures don't exist yet. Build the house before installing the smart assistant.
+
 ### What to build NEXT — **Accounting Module**
 
 Three sub-pages, build in order:
@@ -366,6 +376,7 @@ Flag row red, leave hours blank, admin enters manually. Until entered = 0 hours.
 | 9 | Inventory — Pricelist | `/inventory/pricelist` | ⏳ Later |
 | 10 | Inventory — Purchase Request | `/inventory/purchases` | ⏳ Later |
 | 11 | Costing Analysis | `/costing` | ⏳ Later |
+| 12 | AI Chatbot (sidebar) | N/A (overlay) | ⏳ After Inventory |
 
 **Removed:** Schedule Simulator (replaced by Payroll Estimator inside Payroll page), Content Calendar
 
@@ -509,10 +520,14 @@ npm run build && npx firebase deploy --only hosting --project dluca-v2
 
 Carl wants an AI chatbot sidebar powered by **GPT-4.1 mini** (OpenAI API) with DALL-E for image generation.
 
+### Build timing
+**Build Accounting first, then Inventory, then AI.** The AI needs all data to have a home (inventory, accounting, etc.) before it can be useful. Build the house before installing the smart assistant.
+
 ### Model decision
 - **GPT-4.1 mini** ($0.40/M in, $1.60/M out) — default for all text + vision tasks
 - **DALL-E** (~$0.04/image) — only when generating social media/ad images
 - Estimated cost: ₱25-50/month for ~100 messages
+- DeepSeek V4 Pro has stronger benchmarks but NO vision — can't read receipts/screenshots. Non-negotiable requirement.
 
 ### Capabilities
 1. **Data Analyst** — queries Firestore for sales, attendance, payroll trends and forecasting
