@@ -856,9 +856,9 @@ export default function Payroll() {
                   maxHeight: isExpanded ? '3000px' : '0px',
                   overflow: 'hidden',
                   transition: 'max-height 0.8s ease',
-                  borderTop: isExpanded ? `1px solid ${C.border}` : 'none',
+                  borderTop: `1px solid ${C.border}`,
                   background: C.glass2,
-                  padding: isExpanded ? '10px 12px 12px' : '0 12px',
+                  padding: '10px 12px 12px',
                 }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
