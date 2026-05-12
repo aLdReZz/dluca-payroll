@@ -435,13 +435,12 @@ export default function PayrollTest() {
       <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
       {/* ── Summary chips ──────────────────────────────────────── */}
-      <div style={{
+      <div className="hide-scrollbar" style={{
         padding: '14px 0',
         margin: '0 16px',
         overflowX: 'auto',
         WebkitOverflowScrolling: 'touch',
         display: 'flex', gap: 8,
-        scrollbarWidth: 'none',
         position: 'relative', zIndex: 1,
       }}>
         {[

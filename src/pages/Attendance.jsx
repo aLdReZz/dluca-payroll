@@ -503,7 +503,7 @@ export default function Attendance() {
           {viewMode === 'day' && (
             <>
               {/* Day tab selector */}
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 8, width: '100%', boxSizing: 'border-box' }}>
+              <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 8, width: '100%', boxSizing: 'border-box' }}>
                 {daysInWeek.map(day => {
                   const isActive = format(day, 'yyyy-MM-dd') === format(selectedDay, 'yyyy-MM-dd');
                   return (
