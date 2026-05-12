@@ -456,20 +456,20 @@ export default function PayrollTest() {
           return (
           <div key={label} style={{
             flexShrink: 0,
-            display: 'flex', flexDirection: 'column', gap: 4, justifyContent: 'center',
-            padding: '14px 16px',
+            display: 'flex', flexDirection: 'column', gap: 5, justifyContent: 'center',
+            padding: '17px 20px',
             ...glass(),
             borderRadius: C.radiusSm,
-            minWidth: 100,
+            minWidth: 120,
             cursor: clickable ? 'pointer' : 'default',
             border: ghostExpanded && isGhost ? `1px solid ${C.borderLit}` : undefined,
           }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Icon size={14} style={{ color }} />
-              <span style={{ fontSize: 10, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
-              {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ color: C.text3 }} /> : <ChevronRight size={10} style={{ color: C.text3 }} />)}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Icon size={17} style={{ color }} />
+              <span style={{ fontSize: 12, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
+              {clickable && (ghostExpanded ? <ChevronDown size={12} style={{ color: C.text3 }} /> : <ChevronRight size={12} style={{ color: C.text3 }} />)}
             </div>
-            <span style={{ fontSize: 18, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
+            <span style={{ fontSize: 22, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
           </div>
           );
         })}
