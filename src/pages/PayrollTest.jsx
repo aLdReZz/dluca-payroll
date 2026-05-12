@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Papa from 'papaparse';
 import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
-import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, FileSpreadsheet, MoreVertical, Printer, Mail, Download, Upload, Eye, X, Plus, Calendar } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
@@ -58,8 +58,6 @@ const C = {
   greenBg:   'rgba(61,214,140,0.12)',
   red:       '#f97066',
   redBg:     'rgba(249,112,102,0.12)',
-  yellow:    '#fbbf24',
-  yellowBg:  'rgba(251,191,36,0.12)',
   radius:    16,
   radiusSm:  12,
   shadowS:   '0 1px 2px rgba(0,0,0,0.4)',
@@ -81,75 +79,19 @@ const glass = (extraBump) => ({
 // ─── Status pill ────────────────────────────────────────────────────
 function StatusPill({ status }) {
   const cfg = {
-    PRESENT:    [C.green, C.greenBg],
-    ABSENT:     [C.red, C.redBg],
-    OFF:        [C.text3, 'rgba(255,255,255,0.04)'],
-    INCOMPLETE: [C.yellow, C.yellowBg],
+    PRESENT:    [C.green, C.greenBg, 'P'],
+    ABSENT:     [C.red, C.redBg, 'A'],
+    OFF:        [C.text3, 'rgba(255,255,255,0.04)', 'O'],
+    INCOMPLETE: [C.accent, C.accentBg, 'I'],
   };
-  const [c, bg] = cfg[status] || cfg.OFF;
+  const [c, bg, letter] = cfg[status] || cfg.OFF;
   return (
     <span style={{
-      display: 'inline-block', background: bg, color: c,
-      padding: '2px 8px', borderRadius: 20, fontSize: 9,
-      fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em',
-    }}>{status}</span>
-  );
-}
-
-// ─── FAB ────────────────────────────────────────────────────────────
-function FAB({ items }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
-
-  return (
-    <div ref={ref} style={{ position: 'fixed', bottom: 100, right: 20, zIndex: 100 }}>
-      {open && (
-        <div style={{
-          position: 'absolute', bottom: 64, right: 0,
-          minWidth: 200,
-          ...glass(true),
-          padding: 6,
-          boxShadow: C.shadowL,
-          display: 'flex', flexDirection: 'column', gap: 2,
-        }}>
-          {items.map((item, i) => (
-            <button key={i} onClick={() => { item.onClick(); setOpen(false); }}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 12,
-                width: '100%', padding: '12px 14px', border: 'none', borderRadius: C.radiusSm,
-                background: 'transparent', color: item.danger ? C.red : C.text1,
-                fontSize: 13, fontWeight: 500, cursor: 'pointer', textAlign: 'left',
-              }}
-              onMouseEnter={e => e.currentTarget.style.background = C.glass3}
-              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-            >
-              {item.icon} {item.label}
-            </button>
-          ))}
-        </div>
-      )}
-      <button
-        onClick={() => setOpen(o => !o)}
-        style={{
-          width: 52, height: 52, borderRadius: '50%',
-          background: open ? C.glass3 : `linear-gradient(135deg, ${C.accent}, #b8943e)`,
-          border: 'none', color: open ? C.text2 : '#1a1a1a',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          cursor: 'pointer',
-          boxShadow: open ? C.shadowM : `0 4px 16px rgba(212,175,94,0.25), ${C.shadowS}`,
-          transition: 'transform 0.2s, box-shadow 0.2s',
-          transform: open ? 'rotate(45deg)' : 'rotate(0deg)',
-        }}
-      >
-        <Plus size={24} strokeWidth={2} />
-      </button>
-    </div>
+      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+      background: bg, color: c,
+      width: 22, height: 22, borderRadius: '50%', fontSize: 10,
+      fontWeight: 800,
+    }}>{letter}</span>
   );
 }
 
@@ -171,6 +113,15 @@ export default function PayrollTest() {
   const customStart = sharedDateStart || _defaultFrom;
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
+  const [ghostExpanded, setGhostExpanded] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const h = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [menuOpen]);
   const [payslipModal, setPayslipModal] = useState(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [emailSending, setEmailSending] = useState(new Set());
@@ -370,7 +321,7 @@ export default function PayrollTest() {
     <div style={{
       background: C.bg, minHeight: '100vh',
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-      paddingBottom: 120,
+      paddingBottom: 32,
       position: 'relative',
     }}>
       {/* ── Ambient background glows ────────────────────────────── */}
@@ -393,18 +344,60 @@ export default function PayrollTest() {
             </h1>
             <p style={{ margin: '2px 0 0', fontSize: 12, color: C.text2 }}>{periodLabel}</p>
           </div>
-          <button
-            onClick={() => setActivityOpen(true)}
-            style={{
-              width: 38, height: 38, borderRadius: C.radiusSm,
-              background: C.glass2, border: `1px solid ${C.border}`,
-              color: C.text2, display: 'flex', alignItems: 'center', justifyContent: 'center',
-              cursor: 'pointer',
-              boxShadow: C.shadowS,
-            }}
-          >
-            <Clock size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div ref={menuRef} style={{ position: 'relative' }}>
+              <button
+                onClick={() => setMenuOpen(o => !o)}
+                style={{
+                  width: 38, height: 38, borderRadius: C.radiusSm,
+                  background: menuOpen ? C.glass3 : C.glass2, border: `1px solid ${C.border}`,
+                  color: C.text2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  cursor: 'pointer',
+                  boxShadow: C.shadowS,
+                }}
+              >
+                <MoreVertical size={16} />
+              </button>
+              {menuOpen && (
+                <div style={{
+                  position: 'absolute', top: 44, right: 0,
+                  minWidth: 200,
+                  ...glass(true),
+                  padding: 6,
+                  boxShadow: C.shadowL,
+                  display: 'flex', flexDirection: 'column', gap: 2,
+                  zIndex: 60,
+                }}>
+                  {fabItems.map((item, i) => (
+                    <button key={i} onClick={() => { item.onClick(); setMenuOpen(false); }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 12,
+                        width: '100%', padding: '12px 14px', border: 'none', borderRadius: C.radiusSm,
+                        background: 'transparent', color: item.danger ? C.red : C.text1,
+                        fontSize: 13, fontWeight: 500, cursor: 'pointer', textAlign: 'left',
+                      }}
+                      onMouseEnter={e => e.currentTarget.style.background = C.glass3}
+                      onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                    >
+                      {item.icon} {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => setActivityOpen(true)}
+              style={{
+                width: 38, height: 38, borderRadius: C.radiusSm,
+                background: C.glass2, border: `1px solid ${C.border}`,
+                color: C.text2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'pointer',
+                boxShadow: C.shadowS,
+              }}
+            >
+              <Clock size={16} />
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -461,32 +454,39 @@ export default function PayrollTest() {
           { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green, sub: totals.pendingOT > 0 ? `${minsToHr(totals.pendingOT)} pend` : null },
           { label: 'Late Ded', val: '-' + peso(totals.lateDed), icon: Clock, color: C.red },
           { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green },
-          { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2 },
+          { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2, clickable: true },
           { label: 'Net Pay', val: peso(totals.netSalary), icon: DollarSign, color: C.accent },
-        ].map(({ label, val, icon: Icon, color, sub }) => (
+        ].map(({ label, val, icon: Icon, color, sub, clickable }, i) => {
+          const isBig = i < 3;
+          const isGhost = label === 'Ghost SC';
+          return (
           <div key={label} style={{
             flexShrink: 0,
-            display: 'flex', flexDirection: 'column', gap: 2,
-            padding: '10px 14px',
+            display: 'flex', flexDirection: 'column', gap: isBig ? 4 : 2,
+            padding: isBig ? '14px 18px' : '10px 14px',
             ...glass(),
             borderRadius: C.radiusSm,
-            minWidth: 88,
-          }}>
+            minWidth: isBig ? 110 : 88,
+            cursor: clickable ? 'pointer' : 'default',
+            border: ghostExpanded && isGhost ? `1px solid ${C.borderLit}` : undefined,
+          }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Icon size={12} style={{ color }} />
-              <span style={{ fontSize: 9, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
+              <Icon size={isBig ? 14 : 12} style={{ color }} />
+              <span style={{ fontSize: isBig ? 10 : 9, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
+              {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ color: C.text3 }} /> : <ChevronRight size={10} style={{ color: C.text3 }} />)}
             </div>
-            <span style={{ fontSize: 16, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
+            <span style={{ fontSize: isBig ? 20 : 16, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
             {sub && <span style={{ fontSize: 9, color: C.text3, marginTop: 2 }}>{sub}</span>}
           </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* ── Ghost breakdown ────────────────────────────────────── */}
-      {ghostSC > 0 && (
+      {/* ── Ghost breakdown (shown when Ghost SC card clicked) ── */}
+      {ghostSC > 0 && ghostExpanded && (
         <div style={{
           margin: '0 16px 10px',
-          padding: '10px 14px',
+          padding: '12px 16px',
           ...glass(true),
           borderRadius: C.radiusSm,
           display: 'flex', gap: 16, justifyContent: 'space-around',
@@ -499,7 +499,7 @@ export default function PayrollTest() {
           ].map(([label, val]) => (
             <div key={label} style={{ textAlign: 'center' }}>
               <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>{label}</div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: C.text2 }}>{peso(val)}</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: C.text2 }}>{peso(val)}</div>
             </div>
           ))}
         </div>
@@ -568,25 +568,22 @@ export default function PayrollTest() {
 
               {/* Quick stats */}
               <div style={{
-                display: 'flex', gap: 4, padding: '0 14px 12px',
-                overflowX: 'auto', scrollbarWidth: 'none',
+                display: 'flex', gap: 8, padding: '0 14px 12px',
               }}>
                 {[
-                  { label: 'Paid', val: minsToHr(ep.regMinsTotal + ep.approvedOTMins), color: C.text1 },
-                  { label: 'OT', val: ep.approvedOTMins > 0 ? minsToHr(ep.approvedOTMins) : '-', color: ep.approvedOTMins > 0 ? C.green : C.text3 },
-                  { label: 'Late', val: ep.lateMinsTotal > 0 ? `${ep.lateMinsTotal}m` : '-', color: ep.lateMinsTotal > 0 ? C.red : C.text3 },
-                  { label: 'SC', val: ep.scTotal > 0 ? peso(ep.scTotal) : '-', color: ep.scTotal > 0 ? C.green : C.text3 },
+                  { label: 'Regular Pay', val: peso(ep.regPay), color: ep.regPay > 0 ? C.text1 : C.text3 },
+                  { label: 'Service Charge', val: ep.scTotal > 0 ? peso(ep.scTotal) : '-', color: ep.scTotal > 0 ? C.green : C.text3 },
                 ].map(({ label, val, color }) => (
                   <div key={label} style={{
                     flex: '1 1 0',
                     textAlign: 'center',
-                    padding: '6px 4px',
+                    padding: '8px 4px',
                     background: C.glass2,
                     borderRadius: 8,
                     border: `1px solid ${C.border}`,
                   }}>
-                    <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 1 }}>{label}</div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color }}>{val}</div>
+                    <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 2 }}>{label}</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color }}>{val}</div>
                   </div>
                 ))}
               </div>
@@ -602,45 +599,36 @@ export default function PayrollTest() {
                 }}>
                   {/* Column labels */}
                   <div style={{
-                    display: 'flex', alignItems: 'center', gap: 4,
+                    display: 'flex', alignItems: 'center', gap: 8,
                     padding: '0 4px 8px',
                     fontSize: 9, fontWeight: 700, color: C.text3,
                     textTransform: 'uppercase', letterSpacing: '0.05em',
                   }}>
-                    <span style={{ flex: 2 }}>Date</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>Status</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>Paid</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>OT</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>Late</span>
+                    <span style={{ flex: 2, textAlign: 'left' }}>Date</span>
+                    <span style={{ flex: '0 0 28px', textAlign: 'center' }}>St</span>
+                    <span style={{ flex: 1, textAlign: 'center' }}>Daily Reg Pay</span>
                     <span style={{ flex: 1, textAlign: 'right' }}>SC</span>
                   </div>
 
                   {ep.days.map(d => {
-                    const regPay = (d.reg / 60) * (ep.emp.rate || 0);
-                    const otPay = d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
+                    const dailyRegPay = d.reg > 0 ? (d.reg / 60) * (ep.emp.rate || 0) : 0;
                     const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));
                     const poolToday = scByDay[d.ds] || 0;
 
                     return (
                       <div key={d.ds} style={{
-                        display: 'flex', alignItems: 'center', gap: 4,
+                        display: 'flex', alignItems: 'center', gap: 8,
                         padding: '8px 4px',
                         borderBottom: `1px solid rgba(255,255,255,0.025)`,
                         fontSize: 11,
                       }}>
-                        <div style={{ flex: 2 }}>
+                        <div style={{ flex: 2, textAlign: 'left' }}>
                           <span style={{ fontWeight: 700, color: C.text1 }}>{d.date}</span>
                           <span style={{ marginLeft: 6, fontSize: 10, color: C.text3 }}>{d.dn}</span>
                         </div>
-                        <span style={{ flex: 1, textAlign: 'center' }}><StatusPill status={d.status} /></span>
-                        <span style={{ flex: 1, textAlign: 'center', color: d.reg > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
-                          {d.reg > 0 ? minsToHr(d.reg) : '-'}
-                        </span>
-                        <span style={{ flex: 1, textAlign: 'center', color: d.ot > 0 && d.otStatus === 'approved' ? C.green : C.text3, fontWeight: 600 }}>
-                          {d.ot > 0 && d.otStatus === 'approved' ? minsToHr(d.ot) : '-'}
-                        </span>
-                        <span style={{ flex: 1, textAlign: 'center', color: d.late > 0 ? C.red : C.text3, fontWeight: 600 }}>
-                          {d.late > 0 ? `${d.late}m` : '-'}
+                        <span style={{ flex: '0 0 28px', textAlign: 'center', display: 'flex', justifyContent: 'center' }}><StatusPill status={d.status} /></span>
+                        <span style={{ flex: 1, textAlign: 'center', color: dailyRegPay > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
+                          {dailyRegPay > 0 ? peso(dailyRegPay) : '-'}
                         </span>
                         <span style={{ flex: 1, textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
                           {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '-'}
@@ -717,37 +705,6 @@ export default function PayrollTest() {
         )}
       </div>
 
-      {/* ── Sticky bottom bar ──────────────────────────────────── */}
-      {hasData && (
-        <div style={{
-          position: 'fixed', bottom: 64, left: 0, right: 0, zIndex: 90,
-          padding: '10px 16px',
-          background: 'rgba(7,8,14,0.82)',
-          backdropFilter: 'blur(20px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-          borderTop: `1px solid ${C.borderLit}`,
-          boxShadow: '0 -4px 24px rgba(0,0,0,0.5)',
-          display: 'flex', alignItems: 'center', gap: 12,
-        }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 9, color: C.text3, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Grand Total
-            </div>
-            <div style={{ fontSize: 14, fontWeight: 800, color: C.accent }}>
-              {peso(totals.netSalary)}
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 16, fontSize: 11 }}>
-            <Mini label="Reg" val={peso(totals.regPay)} color={C.text1} />
-            <Mini label="OT" val={peso(totals.otPay)} color={C.green} />
-            <Mini label="Ded" val={'-' + peso(totals.lateDed)} color={C.red} />
-            <Mini label="SC" val={peso(totals.scTotal)} color={C.green} />
-          </div>
-        </div>
-      )}
-
-      {/* ── FAB ────────────────────────────────────────────────── */}
-      <FAB items={fabItems} />
 
       {/* ── Payslip modal ──────────────────────────────────────── */}
       {payslipModal && (
@@ -764,7 +721,7 @@ export default function PayrollTest() {
           position: 'fixed', bottom: 140, left: 16, right: 16, zIndex: 9999,
           padding: '12px 16px', borderRadius: C.radiusSm,
           background: emailToast.type === 'success' ? C.green
-            : emailToast.type === 'error' ? C.red : C.yellow,
+            : emailToast.type === 'error' ? C.red : C.accent,
           color: '#fff', fontSize: 13, fontWeight: 600,
           boxShadow: C.shadowL,
           cursor: 'pointer', textAlign: 'center',
@@ -778,7 +735,7 @@ export default function PayrollTest() {
           position: 'fixed', bottom: 140, left: 16, right: 16, zIndex: 9999,
           padding: '12px 16px', borderRadius: C.radiusSm,
           background: scCsvToast.type === 'success' ? C.green
-            : scCsvToast.type === 'error' ? C.red : C.yellow,
+            : scCsvToast.type === 'error' ? C.red : C.accent,
           color: '#fff', fontSize: 13, fontWeight: 600,
           boxShadow: C.shadowL,
           cursor: 'pointer', textAlign: 'center',
@@ -800,11 +757,3 @@ function TotRow({ label, val, color }) {
   );
 }
 
-function Mini({ label, val, color }) {
-  return (
-    <div style={{ textAlign: 'center' }}>
-      <div style={{ color: C.text3, fontSize: 9, marginBottom: 1 }}>{label}</div>
-      <div style={{ fontWeight: 700, color }}>{val}</div>
-    </div>
-  );
-}
