@@ -852,11 +852,15 @@ export default function Payroll() {
               </div>
 
                 <div style={{
-                  display: isExpanded ? 'block' : 'none',
-                  borderTop: `1px solid ${C.border}`,
-                  background: C.glass2,
-                  padding: '10px 12px 12px',
+                  maxHeight: isExpanded ? '3000px' : '0px',
+                  overflow: 'hidden',
+                  transition: 'max-height 0.8s ease',
                 }}>
+                  <div style={{
+                    borderTop: `1px solid ${C.border}`,
+                    background: C.glass2,
+                    padding: '10px 12px 12px',
+                  }}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
                     padding: '0 2px 8px',
@@ -950,6 +954,7 @@ export default function Payroll() {
                       </button>
                     </div>
                   </div>
+                </div>
                 </div>
             </div>
           );
