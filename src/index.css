@@ -90,7 +90,7 @@ button:active { transform: scale(0.97); }
 
 /* ─── Layout ─────────────────────────────────────────────── */
 #root { display: flex; min-height: 100vh; }
-.app-layout { display: flex; width: 100%; min-height: 100vh; }
+.app-layout { display: flex; width: 100%; min-height: 100vh; padding-top: env(safe-area-inset-top, 0px); }
 
 /* ─── Sidebar ────────────────────────────────────────────── */
 .sidebar {
