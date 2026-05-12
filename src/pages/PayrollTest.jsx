@@ -41,23 +41,23 @@ function getDailySC(transactions, dateStr) {
 
 // ─── Design tokens ──────────────────────────────────────────────────
 const C = {
-  bg:        '#07080e',
+  bg:        '#111116',
   glass:     'rgba(255,255,255,0.04)',
-  glass2:    'rgba(255,255,255,0.08)',
-  glass3:    'rgba(255,255,255,0.08)',
+  glass2:    'rgba(255,255,255,0.06)',
+  glass3:    'rgba(255,255,255,0.09)',
   glass4:    'rgba(255,255,255,0.12)',
-  border:    'rgba(255,255,255,0.07)',
+  border:    'rgba(255,255,255,0.08)',
   borderLit: 'rgba(255,255,255,0.14)',
-  text1:     '#eef0f6',
-  text2:     '#8b90a0',
-  text3:     '#555a6b',
-  accent:    '#d4cfc4',
-  accentBg:  'rgba(255,255,255,0.08)',
-  accentG:   'rgba(255,255,255,0.10)',
-  green:     '#3dd68c',
-  greenBg:   'rgba(61,214,140,0.12)',
-  red:       '#f97066',
-  redBg:     'rgba(249,112,102,0.12)',
+  text1:     'rgba(255,255,255,0.92)',
+  text2:     'rgba(255,255,255,0.50)',
+  text3:     'rgba(255,255,255,0.25)',
+  accent:    '#5b9cff',
+  accentBg:  'rgba(91,156,255,0.10)',
+  accentG:   'rgba(91,156,255,0.08)',
+  green:     '#6ee7a8',
+  greenBg:   'rgba(110,231,168,0.10)',
+  red:       '#f08080',
+  redBg:     'rgba(240,128,128,0.10)',
   radius:    16,
   radiusSm:  12,
   shadowS:   '0 1px 2px rgba(0,0,0,0.4)',
@@ -327,7 +327,7 @@ export default function PayrollTest() {
     }}>
       {/* ── Ambient background glows ────────────────────────────── */}
       <div style={{ position: 'fixed', top: '-15%', right: '-25%', width: '65vw', height: '65vw', maxWidth: 480, maxHeight: 480, borderRadius: '50%', background: `radial-gradient(circle, ${C.accentG} 0%, transparent 65%)`, pointerEvents: 'none', zIndex: 0 }} />
-      <div style={{ position: 'fixed', bottom: '5%', left: '-15%', width: '55vw', height: '55vw', maxWidth: 380, maxHeight: 380, borderRadius: '50%', background: 'radial-gradient(circle, rgba(61,214,140,0.07) 0%, transparent 65%)', pointerEvents: 'none', zIndex: 0 }} />
+      <div style={{ position: 'fixed', bottom: '5%', left: '-15%', width: '55vw', height: '55vw', maxWidth: 380, maxHeight: 380, borderRadius: '50%', background: 'radial-gradient(circle, rgba(110,231,168,0.07) 0%, transparent 65%)', pointerEvents: 'none', zIndex: 0 }} />
 
       {/* ── Header ─────────────────────────────────────────────── */}
       <div style={{
@@ -448,27 +448,25 @@ export default function PayrollTest() {
           { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green },
           { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2, clickable: true },
           { label: 'Net Pay', val: peso(totals.netSalary), icon: DollarSign, color: C.accent },
-        ].map(({ label, val, icon: Icon, color, sub, clickable }, i) => {
-          const isBig = i < 3;
+        ].map(({ label, val, icon: Icon, color, clickable }) => {
           const isGhost = label === 'Ghost SC';
           return (
           <div key={label} style={{
             flexShrink: 0,
-            display: 'flex', flexDirection: 'column', gap: isBig ? 4 : 2,
-            padding: isBig ? '14px 18px' : '10px 14px',
+            display: 'flex', flexDirection: 'column', gap: 4, justifyContent: 'center',
+            padding: '14px 16px',
             ...glass(),
             borderRadius: C.radiusSm,
-            minWidth: isBig ? 110 : 88,
+            minWidth: 100,
             cursor: clickable ? 'pointer' : 'default',
             border: ghostExpanded && isGhost ? `1px solid ${C.borderLit}` : undefined,
           }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Icon size={isBig ? 14 : 12} style={{ color }} />
-              <span style={{ fontSize: isBig ? 10 : 9, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
+              <Icon size={14} style={{ color }} />
+              <span style={{ fontSize: 10, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
               {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ color: C.text3 }} /> : <ChevronRight size={10} style={{ color: C.text3 }} />)}
             </div>
-            <span style={{ fontSize: isBig ? 20 : 16, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
-            {sub && <span style={{ fontSize: 9, color: C.text3, marginTop: 2 }}>{sub}</span>}
+            <span style={{ fontSize: 18, fontWeight: 800, color, lineHeight: 1.2 }}>{val}</span>
           </div>
           );
         })}
@@ -507,7 +505,6 @@ export default function PayrollTest() {
             <div key={ep.emp.id} style={{
               ...glass(),
               overflow: 'hidden',
-              transition: 'border-color 0.2s, box-shadow 0.2s',
               opacity: active ? 1 : 0.4,
               border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
               boxShadow: isExpanded
@@ -515,13 +512,13 @@ export default function PayrollTest() {
                 : `${C.shadowM}, ${C.shadowI}`,
             }}>
               {/* Card header */}
-              <button
+              <div
                 onClick={() => setExpandedEmp(isExpanded ? null : ep.emp.id)}
                 style={{
                   width: '100%', padding: '14px',
-                  background: 'transparent', border: 'none',
                   display: 'flex', alignItems: 'center', gap: 10,
                   cursor: 'pointer', textAlign: 'left', color: C.text1,
+                  userSelect: 'none',
                 }}
               >
                 {/* Avatar */}
@@ -556,11 +553,11 @@ export default function PayrollTest() {
                 <div style={{ color: C.text3, flexShrink: 0 }}>
                   {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
                 </div>
-              </button>
+              </div>
 
               {/* Quick stats */}
               <div style={{
-                display: 'flex', gap: 4, padding: '0 14px 12px', flexWrap: 'wrap',
+                display: 'flex', gap: 4, padding: '0 14px 12px',
               }}>
                 {[
                   { label: 'Reg Pay', val: peso(ep.regPay), color: C.text1, show: ep.regPay > 0 },
@@ -569,8 +566,9 @@ export default function PayrollTest() {
                   { label: 'SC', val: peso(ep.scTotal), color: C.green, show: ep.scTotal > 0 },
                 ].filter(s => s.show).map(({ label, val, color }) => (
                   <div key={label} style={{
+                    flex: '1 1 0',
                     textAlign: 'center',
-                    padding: '6px 2px',
+                    padding: '8px 4px',
                     background: C.glass2,
                     borderRadius: 8,
                     border: `1px solid ${C.border}`,
@@ -585,7 +583,7 @@ export default function PayrollTest() {
                 <div style={{
                   maxHeight: isExpanded ? '3000px' : '0px',
                   overflow: 'hidden',
-                  transition: 'max-height 0.4s ease',
+                  transition: 'max-height 0.6s ease',
                   borderTop: isExpanded ? `1px solid ${C.border}` : 'none',
                   background: C.glass2,
                   padding: isExpanded ? '10px 12px 12px' : '0 12px',
@@ -668,7 +666,7 @@ export default function PayrollTest() {
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={() => setPayslipModal({ ep, periodLabel })} style={{
                         flex: 1, padding: '10px 0',
-                        background: `linear-gradient(135deg, ${C.accent}, #b8b0a8)`,
+                        background: `linear-gradient(135deg, ${C.accent}, #bfa3ff)`,
                         border: 'none', borderRadius: C.radiusSm,
                         color: '#1a1a1a', fontSize: 12, fontWeight: 700, cursor: 'pointer',
                         boxShadow: `0 2px 8px ${C.accentG}`,
