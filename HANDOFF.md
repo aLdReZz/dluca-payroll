@@ -19,13 +19,14 @@ You are continuing an active development session for Carl, the owner of D'Luca B
 
 ### Build order (do NOT skip ahead)
 
-| Order | Module | Status |
+| Step | What | Status |
 |---|---|---|
-| 1 | Accounting (Transactions, P&L, Chart of Accounts) | 🔲 Build now |
-| 2 | Inventory (Stock, Pricelist, Purchase Request) | ⏳ After Accounting |
-| 3 | AI Chatbot (Section 18) | ⏳ After Inventory |
+| 1 | **Design polish** — Review all pages for visual quality, mobile responsiveness, consistency. Payroll page is priority. One session max. See Section 19. | 🔲 Do next |
+| 2 | Accounting (Transactions, P&L, Chart of Accounts) | 🔲 After polish |
+| 3 | Inventory (Stock, Pricelist, Purchase Request) | ⏳ After Accounting |
+| 4 | AI Chatbot (Section 18) | ⏳ After Inventory |
 
-**Why:** The AI chatbot needs all data to have a home first. Inventory from paper, accounting alerts, sales forecasting — none of this works if the pages and Firestore structures don't exist yet. Build the house before installing the smart assistant.
+**Why:** Polish now avoids re-polishing 10 pages later. Build the house before installing the smart assistant, but make sure the house looks good first.
 
 ### What to build NEXT — **Accounting Module**
 
@@ -558,5 +559,31 @@ Carl wants an AI chatbot sidebar powered by **GPT-4.1 mini** (OpenAI API) with D
 | GPT-4.1 mini | $0.40 | $1.60 | Yes | **Chosen** |
 | GPT-5.4 mini | $0.75 | $4.50 | Yes | Pricier alternative |
 | Gemini Flash | Pay-as-you-go | — | Yes | Backup option |
+
+---
+
+## 19. DESIGN POLISH — NEXT UP
+
+Carl wants a visual quality pass on all built pages before continuing to Accounting. Payroll page is the top priority — calculations are correct but the design doesn't meet his standards.
+
+### What to review (priority order)
+1. **Payroll** — payslip modal, OT/SC tables, estimator, mobile layout
+2. **Attendance** — weekly grid, employee cards, schedule editing
+3. **Sales Tracking** — transaction table, charts, mobile responsiveness
+4. **Dashboard** — metric cards, charts, spacing
+
+### What to fix
+- Inconsistencies in spacing, typography, card styles
+- Mobile responsiveness (test at 375px, 768px, 1024px)
+- Color usage — stick to the design system (Section 12)
+- Table readability on small screens
+- Modal/popup usability on mobile
+
+### Rules
+- **One session max.** Don't get stuck in polish loop.
+- **Do NOT change formulas, data logic, or Firestore writes.**
+- **Do NOT change the design system variables** — fix component usage of them, not the system itself.
+- If unsure whether something looks good, ask Carl.
+- After polish: commit, push, deploy, then proceed to Accounting.
 
 *End of handoff document.*
