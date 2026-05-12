@@ -51,9 +51,9 @@ const C = {
   text1:     'rgba(255,255,255,0.92)',
   text2:     'rgba(255,255,255,0.50)',
   text3:     'rgba(255,255,255,0.25)',
-  accent:    '#c8c0b8',
-  accentBg:  'rgba(200,192,184,0.10)',
-  accentG:   'rgba(200,192,184,0.08)',
+  accent:    '#5b9cff',
+  accentBg:  'rgba(91,156,255,0.10)',
+  accentG:   'rgba(91,156,255,0.08)',
   green:     '#6ee7a8',
   greenBg:   'rgba(110,231,168,0.10)',
   red:       '#f08080',
@@ -114,17 +114,6 @@ export default function PayrollTest() {
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
   const [ghostExpanded, setGhostExpanded] = useState(false);
-  const cardRefs = useRef(new Map());
-  useEffect(() => {
-    if (expandedEmp) {
-      const el = cardRefs.current.get(expandedEmp);
-      if (el) {
-        setTimeout(() => {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 700);
-      }
-    }
-  }, [expandedEmp]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   useEffect(() => {
@@ -514,11 +503,10 @@ export default function PayrollTest() {
           const active = ep.regMinsTotal > 0 || ep.scTotal > 0;
 
           return (
-            <div key={ep.emp.id} ref={el => { if (el) cardRefs.current.set(ep.emp.id, el); }} style={{
+            <div key={ep.emp.id} style={{
               ...glass(),
               overflow: 'hidden',
               opacity: active ? 1 : 0.4,
-              scrollMarginTop: 80,
               border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
               boxShadow: isExpanded
                 ? `0 0 0 1px rgba(255,255,255,0.06), ${C.shadowM}, ${C.shadowI}`
@@ -679,7 +667,7 @@ export default function PayrollTest() {
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={() => setPayslipModal({ ep, periodLabel })} style={{
                         flex: 1, padding: '10px 0',
-                        background: `linear-gradient(135deg, ${C.accent}, #a09888)`,
+                        background: `linear-gradient(135deg, ${C.accent}, #bfa3ff)`,
                         border: 'none', borderRadius: C.radiusSm,
                         color: '#1a1a1a', fontSize: 12, fontWeight: 700, cursor: 'pointer',
                         boxShadow: `0 2px 8px ${C.accentG}`,
