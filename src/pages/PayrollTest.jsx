@@ -39,29 +39,46 @@ function getDailySC(transactions, dateStr) {
   return pool;
 }
 
-// ─── Shared color tokens ──────────────────────────────────────────
+// ─── Design tokens ──────────────────────────────────────────────────
 const C = {
-  bg:        '#0b0d13',
-  surface:   '#131620',
-  surface2:  '#1a1d28',
-  surface3:  '#222632',
-  border:    'rgba(255,255,255,0.06)',
-  text1:     '#e8eaef',
-  text2:     '#9ca3af',
-  text3:     '#5b6270',
-  accent:    '#c5a050',
-  accentBg:  'rgba(197,160,80,0.1)',
-  green:     '#34d399',
-  greenBg:   'rgba(52,211,153,0.08)',
-  red:       '#f87171',
-  redBg:     'rgba(248,113,113,0.08)',
+  bg:        '#07080e',
+  glass:     'rgba(255,255,255,0.025)',
+  glass2:    'rgba(255,255,255,0.05)',
+  glass3:    'rgba(255,255,255,0.08)',
+  glass4:    'rgba(255,255,255,0.12)',
+  border:    'rgba(255,255,255,0.07)',
+  borderLit: 'rgba(255,255,255,0.14)',
+  text1:     '#eef0f6',
+  text2:     '#8b90a0',
+  text3:     '#555a6b',
+  accent:    '#d4af5e',
+  accentBg:  'rgba(212,175,94,0.12)',
+  accentG:   'rgba(212,175,94,0.18)',
+  green:     '#3dd68c',
+  greenBg:   'rgba(61,214,140,0.12)',
+  red:       '#f97066',
+  redBg:     'rgba(249,112,102,0.12)',
   yellow:    '#fbbf24',
-  yellowBg:  'rgba(251,191,36,0.08)',
-  radius:    14,
-  radiusSm:  10,
+  yellowBg:  'rgba(251,191,36,0.12)',
+  radius:    16,
+  radiusSm:  12,
+  shadowS:   '0 1px 2px rgba(0,0,0,0.4)',
+  shadowM:   '0 4px 20px rgba(0,0,0,0.5)',
+  shadowL:   '0 8px 32px rgba(0,0,0,0.6)',
+  shadowI:   'inset 0 1px 0 rgba(255,255,255,0.04)',
 };
 
-// ─── Mini status pill ─────────────────────────────────────────────
+// ─── Reusable glass surface style ──────────────────────────────────
+const glass = (extraBump) => ({
+  background: extraBump ? C.glass2 : C.glass,
+  backdropFilter: 'blur(16px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(16px) saturate(180%)',
+  borderRadius: C.radius,
+  border: `1px solid ${C.border}`,
+  boxShadow: `${C.shadowM}, ${C.shadowI}`,
+});
+
+// ─── Status pill ────────────────────────────────────────────────────
 function StatusPill({ status }) {
   const cfg = {
     PRESENT:    [C.green, C.greenBg],
@@ -79,7 +96,7 @@ function StatusPill({ status }) {
   );
 }
 
-// ─── FAB menu ─────────────────────────────────────────────────────
+// ─── FAB ────────────────────────────────────────────────────────────
 function FAB({ items }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -94,10 +111,11 @@ function FAB({ items }) {
     <div ref={ref} style={{ position: 'fixed', bottom: 100, right: 20, zIndex: 100 }}>
       {open && (
         <div style={{
-          position: 'absolute', bottom: 60, right: 0,
-          minWidth: 200, background: C.surface2, border: `1px solid ${C.border}`,
-          borderRadius: C.radius, padding: 6,
-          boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+          position: 'absolute', bottom: 64, right: 0,
+          minWidth: 200,
+          ...glass(true),
+          padding: 6,
+          boxShadow: C.shadowL,
           display: 'flex', flexDirection: 'column', gap: 2,
         }}>
           {items.map((item, i) => (
@@ -108,7 +126,7 @@ function FAB({ items }) {
                 background: 'transparent', color: item.danger ? C.red : C.text1,
                 fontSize: 13, fontWeight: 500, cursor: 'pointer', textAlign: 'left',
               }}
-              onMouseEnter={e => e.currentTarget.style.background = C.surface3}
+              onMouseEnter={e => e.currentTarget.style.background = C.glass3}
               onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
             >
               {item.icon} {item.label}
@@ -120,11 +138,12 @@ function FAB({ items }) {
         onClick={() => setOpen(o => !o)}
         style={{
           width: 52, height: 52, borderRadius: '50%',
-          background: open ? C.surface2 : C.accent,
+          background: open ? C.glass3 : `linear-gradient(135deg, ${C.accent}, #b8943e)`,
           border: 'none', color: open ? C.text2 : '#1a1a1a',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          cursor: 'pointer', boxShadow: '0 6px 24px rgba(0,0,0,0.4)',
-          transition: 'transform 0.2s, background 0.2s',
+          cursor: 'pointer',
+          boxShadow: open ? C.shadowM : `0 4px 16px rgba(212,175,94,0.25), ${C.shadowS}`,
+          transition: 'transform 0.2s, box-shadow 0.2s',
           transform: open ? 'rotate(45deg)' : 'rotate(0deg)',
         }}
       >
@@ -134,7 +153,7 @@ function FAB({ items }) {
   );
 }
 
-// ─── Main component ───────────────────────────────────────────────
+// ─── Main component ─────────────────────────────────────────────────
 export default function PayrollTest() {
   const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
 
@@ -177,7 +196,7 @@ export default function PayrollTest() {
   }, [customStart, customEnd]);
 
   const periodLabel = customStart && customEnd
-    ? `${format(new Date(customStart + 'T00:00:00'), 'MMM d')} – ${format(new Date(customEnd + 'T00:00:00'), 'MMM d, yyyy')}`
+    ? `${format(new Date(customStart + 'T00:00:00'), 'MMM d')} - ${format(new Date(customEnd + 'T00:00:00'), 'MMM d, yyyy')}`
     : 'Select a date range';
 
   const scByDay = useMemo(() => {
@@ -233,7 +252,7 @@ export default function PayrollTest() {
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
       scTotal += sc;
-      const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '—' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
+      const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
       days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc });
     }
     const r = emp.rate || 0;
@@ -288,7 +307,7 @@ export default function PayrollTest() {
       const resp = await fetch(FUNC_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${getEmployeeDisplayName(ep.emp)} – ${periodLabel}`, html, employeeName: getEmployeeDisplayName(ep.emp), periodLabel }),
+        body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} - Payslip - ${getEmployeeDisplayName(ep.emp)} - ${periodLabel}`, html, employeeName: getEmployeeDisplayName(ep.emp), periodLabel }),
       });
       if (!resp.ok) {
         const data = await resp.json().catch(() => ({}));
@@ -321,7 +340,7 @@ export default function PayrollTest() {
         const resp = await fetch(FUNC_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} – Payslip – ${getEmployeeDisplayName(ep.emp)} – ${periodLabel}`, html, employeeName: getEmployeeDisplayName(ep.emp), periodLabel }),
+          body: JSON.stringify({ to: ep.emp.email, subject: `D'Luca Payroll ${randomMoneyEmoji()} - Payslip - ${getEmployeeDisplayName(ep.emp)} - ${periodLabel}`, html, employeeName: getEmployeeDisplayName(ep.emp), periodLabel }),
         });
         if (!resp.ok) throw new Error('Request failed');
         sent++;
@@ -352,12 +371,19 @@ export default function PayrollTest() {
       background: C.bg, minHeight: '100vh',
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
       paddingBottom: 120,
+      position: 'relative',
     }}>
+      {/* ── Ambient background glows ────────────────────────────── */}
+      <div style={{ position: 'fixed', top: '-15%', right: '-25%', width: '65vw', height: '65vw', maxWidth: 480, maxHeight: 480, borderRadius: '50%', background: `radial-gradient(circle, ${C.accentG} 0%, transparent 65%)`, pointerEvents: 'none', zIndex: 0 }} />
+      <div style={{ position: 'fixed', bottom: '5%', left: '-15%', width: '55vw', height: '55vw', maxWidth: 380, maxHeight: 380, borderRadius: '50%', background: 'radial-gradient(circle, rgba(61,214,140,0.07) 0%, transparent 65%)', pointerEvents: 'none', zIndex: 0 }} />
+
       {/* ── Header ─────────────────────────────────────────────── */}
       <div style={{
         padding: '20px 16px 12px',
         position: 'sticky', top: 0, zIndex: 50,
-        background: C.bg,
+        background: 'rgba(7,8,14,0.72)',
+        backdropFilter: 'blur(20px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(20px) saturate(180%)',
         borderBottom: `1px solid ${C.border}`,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -371,16 +397,16 @@ export default function PayrollTest() {
             onClick={() => setActivityOpen(true)}
             style={{
               width: 38, height: 38, borderRadius: C.radiusSm,
-              background: C.surface2, border: `1px solid ${C.border}`,
+              background: C.glass2, border: `1px solid ${C.border}`,
               color: C.text2, display: 'flex', alignItems: 'center', justifyContent: 'center',
               cursor: 'pointer',
+              boxShadow: C.shadowS,
             }}
           >
             <Clock size={16} />
           </button>
         </div>
 
-        {/* Date picker + pay date */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
             onChange={(key, cs, ce) => { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); }} />
@@ -388,13 +414,13 @@ export default function PayrollTest() {
             <span style={{
               fontSize: 11, color: C.accent, fontWeight: 600,
               background: C.accentBg, padding: '4px 10px', borderRadius: 20,
+              border: `1px solid ${C.accentG}`,
             }}>
               Pay by {empPayroll[0].payDate}
             </span>
           )}
         </div>
 
-        {/* Hidden CSV input */}
         <input type="file" accept=".csv" style={{ display: 'none' }}
           ref={scCsvFileRef}
           onChange={e => {
@@ -420,31 +446,31 @@ export default function PayrollTest() {
 
       <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-      {/* ── Summary chips (horizontal scroll) ──────────────────── */}
+      {/* ── Summary chips ──────────────────────────────────────── */}
       <div style={{
-        padding: '12px 0',
+        padding: '14px 0',
         margin: '0 16px',
         overflowX: 'auto',
         WebkitOverflowScrolling: 'touch',
         display: 'flex', gap: 8,
         scrollbarWidth: 'none',
+        position: 'relative', zIndex: 1,
       }}>
         {[
-          { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.accent, bg: C.accentBg },
-          { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green, bg: C.greenBg, sub: totals.pendingOT > 0 ? `${minsToHr(totals.pendingOT)} pending` : null },
-          { label: 'Late Ded', val: '-' + peso(totals.lateDed), icon: Clock, color: C.red, bg: C.redBg },
-          { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green, bg: C.greenBg },
-          { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2, bg: C.surface3 },
-          { label: 'Net Pay', val: peso(totals.netSalary), icon: DollarSign, color: C.accent, bg: C.accentBg },
-        ].map(({ label, val, icon: Icon, color, bg, sub }) => (
+          { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.accent },
+          { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green, sub: totals.pendingOT > 0 ? `${minsToHr(totals.pendingOT)} pend` : null },
+          { label: 'Late Ded', val: '-' + peso(totals.lateDed), icon: Clock, color: C.red },
+          { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green },
+          { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2 },
+          { label: 'Net Pay', val: peso(totals.netSalary), icon: DollarSign, color: C.accent },
+        ].map(({ label, val, icon: Icon, color, sub }) => (
           <div key={label} style={{
             flexShrink: 0,
             display: 'flex', flexDirection: 'column', gap: 2,
             padding: '10px 14px',
-            background: bg,
+            ...glass(),
             borderRadius: C.radiusSm,
-            border: `1px solid ${C.border}`,
-            minWidth: 90,
+            minWidth: 88,
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Icon size={12} style={{ color }} />
@@ -456,47 +482,47 @@ export default function PayrollTest() {
         ))}
       </div>
 
-      {/* ── Ghost breakdown (collapsible) ──────────────────────── */}
+      {/* ── Ghost breakdown ────────────────────────────────────── */}
       {ghostSC > 0 && (
         <div style={{
-          margin: '0 16px 8px',
+          margin: '0 16px 10px',
           padding: '10px 14px',
-          background: C.surface,
+          ...glass(true),
           borderRadius: C.radiusSm,
-          border: `1px solid ${C.border}`,
           display: 'flex', gap: 16, justifyContent: 'space-around',
+          position: 'relative', zIndex: 1,
         }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>Ghost 1</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: C.text2 }}>{peso(ghostSC1)}</div>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>Ghost 2</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: C.text2 }}>{peso(ghostSC2)}</div>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>Ghost 3</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: C.text2 }}>{peso(ghostSC3)}</div>
-          </div>
+          {[
+            ['Ghost 1', ghostSC1],
+            ['Ghost 2', ghostSC2],
+            ['Ghost 3', ghostSC3],
+          ].map(([label, val]) => (
+            <div key={label} style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>{label}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: C.text2 }}>{peso(val)}</div>
+            </div>
+          ))}
         </div>
       )}
 
       {/* ── Employee cards ─────────────────────────────────────── */}
-      <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 10, position: 'relative', zIndex: 1 }}>
         {empPayroll.map(ep => {
           const isExpanded = expandedEmp === ep.emp.id;
           const active = ep.regMinsTotal > 0 || ep.scTotal > 0;
 
           return (
             <div key={ep.emp.id} style={{
-              background: C.surface,
-              borderRadius: C.radius,
-              border: `1px solid ${isExpanded ? C.accent : C.border}`,
+              ...glass(),
               overflow: 'hidden',
-              transition: 'border-color 0.2s',
-              opacity: active ? 1 : 0.45,
+              transition: 'border-color 0.2s, box-shadow 0.2s',
+              opacity: active ? 1 : 0.4,
+              border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
+              boxShadow: isExpanded
+                ? `0 0 0 1px rgba(212,175,94,0.12), ${C.shadowM}, ${C.shadowI}`
+                : `${C.shadowM}, ${C.shadowI}`,
             }}>
-              {/* ── Card header (always visible) ────────────────── */}
+              {/* Card header */}
               <button
                 onClick={() => setExpandedEmp(isExpanded ? null : ep.emp.id)}
                 style={{
@@ -509,26 +535,25 @@ export default function PayrollTest() {
                 {/* Avatar */}
                 <div style={{
                   width: 42, height: 42, borderRadius: '50%',
-                  background: active ? C.accentBg : C.surface3,
+                  background: active ? `linear-gradient(135deg, ${C.accentG}, ${C.accentBg})` : C.glass3,
                   border: `2px solid ${active ? C.accent : C.border}`,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontSize: 16, fontWeight: 800, color: active ? C.accent : C.text3,
                   flexShrink: 0,
+                  boxShadow: active ? `0 0 12px ${C.accentG}` : 'none',
                 }}>
                   {getEmployeeDisplayName(ep.emp)[0]}
                 </div>
 
-                {/* Name + Role */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 700, color: C.text1 }}>
                     {getEmployeeDisplayName(ep.emp)}
                   </div>
                   <div style={{ fontSize: 11, color: C.text2 }}>
-                    {ep.emp.role} · ₱{ep.emp.rate}/hr
+                    {ep.emp.role} &middot; {peso(ep.emp.rate)}/hr
                   </div>
                 </div>
 
-                {/* Net salary */}
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
                   <div style={{ fontSize: 10, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>Net</div>
                   <div style={{ fontSize: 16, fontWeight: 800, color: C.accent }}>
@@ -536,29 +561,29 @@ export default function PayrollTest() {
                   </div>
                 </div>
 
-                {/* Chevron */}
                 <div style={{ color: C.text3, flexShrink: 0 }}>
                   {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
                 </div>
               </button>
 
-              {/* ── Quick stats row (always visible) ────────────── */}
+              {/* Quick stats */}
               <div style={{
                 display: 'flex', gap: 4, padding: '0 14px 12px',
                 overflowX: 'auto', scrollbarWidth: 'none',
               }}>
                 {[
                   { label: 'Paid', val: minsToHr(ep.regMinsTotal + ep.approvedOTMins), color: C.text1 },
-                  { label: 'OT', val: ep.approvedOTMins > 0 ? minsToHr(ep.approvedOTMins) : '—', color: ep.approvedOTMins > 0 ? C.green : C.text3 },
-                  { label: 'Late', val: ep.lateMinsTotal > 0 ? `${ep.lateMinsTotal}m` : '—', color: ep.lateMinsTotal > 0 ? C.red : C.text3 },
-                  { label: 'SC', val: ep.scTotal > 0 ? peso(ep.scTotal) : '—', color: ep.scTotal > 0 ? C.green : C.text3 },
+                  { label: 'OT', val: ep.approvedOTMins > 0 ? minsToHr(ep.approvedOTMins) : '-', color: ep.approvedOTMins > 0 ? C.green : C.text3 },
+                  { label: 'Late', val: ep.lateMinsTotal > 0 ? `${ep.lateMinsTotal}m` : '-', color: ep.lateMinsTotal > 0 ? C.red : C.text3 },
+                  { label: 'SC', val: ep.scTotal > 0 ? peso(ep.scTotal) : '-', color: ep.scTotal > 0 ? C.green : C.text3 },
                 ].map(({ label, val, color }) => (
                   <div key={label} style={{
                     flex: '1 1 0',
                     textAlign: 'center',
                     padding: '6px 4px',
-                    background: C.surface2,
+                    background: C.glass2,
                     borderRadius: 8,
+                    border: `1px solid ${C.border}`,
                   }}>
                     <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 1 }}>{label}</div>
                     <div style={{ fontSize: 12, fontWeight: 700, color }}>{val}</div>
@@ -566,14 +591,16 @@ export default function PayrollTest() {
                 ))}
               </div>
 
-              {/* ── Expanded day-by-day ─────────────────────────── */}
+              {/* Expanded day-by-day */}
               {isExpanded && (
                 <div style={{
                   borderTop: `1px solid ${C.border}`,
-                  background: C.surface2,
+                  background: C.glass2,
                   padding: '10px 12px 12px',
+                  backdropFilter: 'blur(8px)',
+                  WebkitBackdropFilter: 'blur(8px)',
                 }}>
-                  {/* Day-by-day header */}
+                  {/* Column labels */}
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
                     padding: '0 4px 8px',
@@ -591,8 +618,6 @@ export default function PayrollTest() {
                   {ep.days.map(d => {
                     const regPay = (d.reg / 60) * (ep.emp.rate || 0);
                     const otPay = d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
-                    const lateDed = !d.forgiven ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
-                    const total = regPay + otPay;
                     const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));
                     const poolToday = scByDay[d.ds] || 0;
 
@@ -600,7 +625,7 @@ export default function PayrollTest() {
                       <div key={d.ds} style={{
                         display: 'flex', alignItems: 'center', gap: 4,
                         padding: '8px 4px',
-                        borderBottom: `1px solid rgba(255,255,255,0.03)`,
+                        borderBottom: `1px solid rgba(255,255,255,0.025)`,
                         fontSize: 11,
                       }}>
                         <div style={{ flex: 2 }}>
@@ -609,84 +634,63 @@ export default function PayrollTest() {
                         </div>
                         <span style={{ flex: 1, textAlign: 'center' }}><StatusPill status={d.status} /></span>
                         <span style={{ flex: 1, textAlign: 'center', color: d.reg > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
-                          {d.reg > 0 ? minsToHr(d.reg) : '—'}
+                          {d.reg > 0 ? minsToHr(d.reg) : '-'}
                         </span>
                         <span style={{ flex: 1, textAlign: 'center', color: d.ot > 0 && d.otStatus === 'approved' ? C.green : C.text3, fontWeight: 600 }}>
-                          {d.ot > 0 && d.otStatus === 'approved' ? minsToHr(d.ot) : '—'}
+                          {d.ot > 0 && d.otStatus === 'approved' ? minsToHr(d.ot) : '-'}
                         </span>
                         <span style={{ flex: 1, textAlign: 'center', color: d.late > 0 ? C.red : C.text3, fontWeight: 600 }}>
-                          {d.late > 0 ? `${d.late}m` : '—'}
+                          {d.late > 0 ? `${d.late}m` : '-'}
                         </span>
                         <span style={{ flex: 1, textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
-                          {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '—'}
+                          {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '-'}
                         </span>
                       </div>
                     );
                   })}
 
-                  {/* Employee totals + actions */}
+                  {/* Employee totals */}
                   <div style={{
                     marginTop: 8,
                     padding: '12px',
-                    background: C.surface,
+                    ...glass(true),
                     borderRadius: C.radiusSm,
-                    border: `1px solid ${C.border}`,
                   }}>
                     <div style={{
                       display: 'grid', gridTemplateColumns: '1fr 1fr',
                       gap: '6px 12px', marginBottom: 10,
                     }}>
-                      <div>
-                        <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>Reg Pay</span>
-                        <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color: C.text1 }}>{peso(ep.regPay)}</span>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>OT Pay</span>
-                        <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color: C.green }}>{ep.otPay > 0 ? peso(ep.otPay) : '—'}</span>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>Late Ded</span>
-                        <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color: C.red }}>{ep.lateDed > 0 ? '-' + peso(ep.lateDed) : '—'}</span>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>SC Share</span>
-                        <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color: C.green }}>{ep.scTotal > 0 ? peso(ep.scTotal) : '—'}</span>
-                      </div>
-                      {ep.adjIncome > 0 && (
-                        <div>
-                          <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>+Income</span>
-                          <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color: C.green }}>{peso(ep.adjIncome)}</span>
-                        </div>
-                      )}
-                      {ep.adjDed > 0 && (
-                        <div>
-                          <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>-Deduct</span>
-                          <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color: C.red }}>{'-' + peso(ep.adjDed)}</span>
-                        </div>
-                      )}
+                      <TotRow label="Reg Pay" val={peso(ep.regPay)} color={C.text1} />
+                      <TotRow label="OT Pay" val={ep.otPay > 0 ? peso(ep.otPay) : '-'} color={ep.otPay > 0 ? C.green : C.text3} />
+                      <TotRow label="Late Ded" val={ep.lateDed > 0 ? '-' + peso(ep.lateDed) : '-'} color={ep.lateDed > 0 ? C.red : C.text3} />
+                      <TotRow label="SC Share" val={ep.scTotal > 0 ? peso(ep.scTotal) : '-'} color={ep.scTotal > 0 ? C.green : C.text3} />
+                      {ep.adjIncome > 0 && <TotRow label="+Income" val={peso(ep.adjIncome)} color={C.green} />}
+                      {ep.adjDed > 0 && <TotRow label="-Deduct" val={'-' + peso(ep.adjDed)} color={C.red} />}
                       <div style={{ gridColumn: '1 / -1', borderTop: `1px solid ${C.border}`, paddingTop: 6, marginTop: 2 }}>
                         <span style={{ fontSize: 10, color: C.text3, textTransform: 'uppercase', fontWeight: 700 }}>Net Salary</span>
                         <span style={{ float: 'right', fontSize: 15, fontWeight: 800, color: C.accent }}>{peso(ep.netSalary)}</span>
                       </div>
                     </div>
 
-                    {/* Action buttons */}
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={() => setPayslipModal({ ep, periodLabel })} style={{
                         flex: 1, padding: '10px 0',
-                        background: C.accent, border: 'none', borderRadius: C.radiusSm,
+                        background: `linear-gradient(135deg, ${C.accent}, #b8943e)`,
+                        border: 'none', borderRadius: C.radiusSm,
                         color: '#1a1a1a', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                        boxShadow: `0 2px 8px ${C.accentG}`,
                       }}>
-                        🧾 Payslip
+                        Payslip
                       </button>
                       <button onClick={() => sendEmail(ep)} disabled={emailSending.has(ep.emp.id)} style={{
                         flex: 1, padding: '10px 0',
-                        background: emailSending.has(ep.emp.id) ? C.surface3 : C.green,
+                        background: emailSending.has(ep.emp.id) ? C.glass3 : C.green,
                         border: 'none', borderRadius: C.radiusSm,
                         color: '#fff', fontSize: 12, fontWeight: 700,
                         cursor: emailSending.has(ep.emp.id) ? 'default' : 'pointer',
+                        boxShadow: emailSending.has(ep.emp.id) ? 'none' : '0 2px 12px rgba(61,214,140,0.2)',
                       }}>
-                        ✉️ {emailSending.has(ep.emp.id) ? 'Sending...' : 'Email'}
+                        {emailSending.has(ep.emp.id) ? 'Sending...' : 'Email'}
                       </button>
                     </div>
                   </div>
@@ -696,14 +700,13 @@ export default function PayrollTest() {
           );
         })}
 
-        {/* ── Empty state ──────────────────────────────────────── */}
+        {/* Empty state */}
         {!hasData && (
           <div style={{
             textAlign: 'center', padding: '48px 24px',
-            background: C.surface, borderRadius: C.radius,
-            border: `1px solid ${C.border}`,
+            ...glass(),
           }}>
-            <div style={{ fontSize: 40, marginBottom: 12 }}>📋</div>
+            <div style={{ fontSize: 40, marginBottom: 12 }}>{'📋'}</div>
             <div style={{ fontSize: 15, fontWeight: 600, color: C.text1, marginBottom: 6 }}>
               No attendance data for this period
             </div>
@@ -719,9 +722,11 @@ export default function PayrollTest() {
         <div style={{
           position: 'fixed', bottom: 64, left: 0, right: 0, zIndex: 90,
           padding: '10px 16px',
-          background: 'rgba(19,22,32,0.95)',
-          backdropFilter: 'blur(12px)',
-          borderTop: `1px solid ${C.border}`,
+          background: 'rgba(7,8,14,0.82)',
+          backdropFilter: 'blur(20px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+          borderTop: `1px solid ${C.borderLit}`,
+          boxShadow: '0 -4px 24px rgba(0,0,0,0.5)',
           display: 'flex', alignItems: 'center', gap: 12,
         }}>
           <div style={{ flex: 1 }}>
@@ -733,22 +738,10 @@ export default function PayrollTest() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 16, fontSize: 11 }}>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ color: C.text3, fontSize: 9, marginBottom: 1 }}>Reg</div>
-              <div style={{ fontWeight: 700, color: C.text1 }}>{peso(totals.regPay)}</div>
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ color: C.text3, fontSize: 9, marginBottom: 1 }}>OT</div>
-              <div style={{ fontWeight: 700, color: C.green }}>{peso(totals.otPay)}</div>
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ color: C.text3, fontSize: 9, marginBottom: 1 }}>Ded</div>
-              <div style={{ fontWeight: 700, color: C.red }}>−{peso(totals.lateDed)}</div>
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ color: C.text3, fontSize: 9, marginBottom: 1 }}>SC</div>
-              <div style={{ fontWeight: 700, color: C.green }}>{peso(totals.scTotal)}</div>
-            </div>
+            <Mini label="Reg" val={peso(totals.regPay)} color={C.text1} />
+            <Mini label="OT" val={peso(totals.otPay)} color={C.green} />
+            <Mini label="Ded" val={'-' + peso(totals.lateDed)} color={C.red} />
+            <Mini label="SC" val={peso(totals.scTotal)} color={C.green} />
           </div>
         </div>
       )}
@@ -756,7 +749,7 @@ export default function PayrollTest() {
       {/* ── FAB ────────────────────────────────────────────────── */}
       <FAB items={fabItems} />
 
-      {/* ── Modals & Toasts ────────────────────────────────────── */}
+      {/* ── Payslip modal ──────────────────────────────────────── */}
       {payslipModal && (
         <PayslipModal
           ep={payslipModal.ep}
@@ -765,13 +758,15 @@ export default function PayrollTest() {
         />
       )}
 
+      {/* ── Toasts ─────────────────────────────────────────────── */}
       {emailToast && (
         <div style={{
           position: 'fixed', bottom: 140, left: 16, right: 16, zIndex: 9999,
           padding: '12px 16px', borderRadius: C.radiusSm,
-          background: emailToast.type === 'success' ? C.green : emailToast.type === 'error' ? C.red : C.yellow,
+          background: emailToast.type === 'success' ? C.green
+            : emailToast.type === 'error' ? C.red : C.yellow,
           color: '#fff', fontSize: 13, fontWeight: 600,
-          boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+          boxShadow: C.shadowL,
           cursor: 'pointer', textAlign: 'center',
         }} onClick={() => setEmailToast(null)}>
           {emailToast.text}
@@ -782,14 +777,34 @@ export default function PayrollTest() {
         <div style={{
           position: 'fixed', bottom: 140, left: 16, right: 16, zIndex: 9999,
           padding: '12px 16px', borderRadius: C.radiusSm,
-          background: scCsvToast.type === 'success' ? C.green : scCsvToast.type === 'error' ? C.red : C.yellow,
+          background: scCsvToast.type === 'success' ? C.green
+            : scCsvToast.type === 'error' ? C.red : C.yellow,
           color: '#fff', fontSize: 13, fontWeight: 600,
-          boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+          boxShadow: C.shadowL,
           cursor: 'pointer', textAlign: 'center',
         }} onClick={() => setScCsvToast(null)}>
           {scCsvToast.text}
         </div>
       )}
+    </div>
+  );
+}
+
+// ─── Tiny sub-components ───────────────────────────────────────────
+function TotRow({ label, val, color }) {
+  return (
+    <div>
+      <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>{label}</span>
+      <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color }}>{val}</span>
+    </div>
+  );
+}
+
+function Mini({ label, val, color }) {
+  return (
+    <div style={{ textAlign: 'center' }}>
+      <div style={{ color: C.text3, fontSize: 9, marginBottom: 1 }}>{label}</div>
+      <div style={{ fontWeight: 700, color }}>{val}</div>
     </div>
   );
 }
