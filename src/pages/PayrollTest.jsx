@@ -114,6 +114,17 @@ export default function PayrollTest() {
   const customEnd   = sharedDateEnd   || _defaultTo;
   const [expandedEmp, setExpandedEmp] = useState(null);
   const [ghostExpanded, setGhostExpanded] = useState(false);
+  const cardRefs = useRef(new Map());
+  useEffect(() => {
+    if (expandedEmp) {
+      const el = cardRefs.current.get(expandedEmp);
+      if (el) {
+        setTimeout(() => {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 100);
+      }
+    }
+  }, [expandedEmp]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   useEffect(() => {
@@ -472,11 +483,13 @@ export default function PayrollTest() {
         })}
       </div>
 
-      {/* ── Ghost breakdown (shown when Ghost SC card clicked) ── */}
-      {ghostSC > 0 && ghostExpanded && (
+      {/* ── Ghost breakdown (animated) ──────────────────────── */}
         <div style={{
-          margin: '0 16px 10px',
-          padding: '12px 16px',
+          maxHeight: ghostSC > 0 && ghostExpanded ? '120px' : '0px',
+          overflow: 'hidden',
+          transition: 'max-height 0.6s ease',
+          margin: ghostExpanded ? '0 16px 10px' : '0 16px',
+          padding: ghostExpanded ? '12px 16px' : '0 16px',
           ...glass(true),
           borderRadius: C.radiusSm,
           display: 'flex', gap: 16, justifyContent: 'space-around',
@@ -493,7 +506,6 @@ export default function PayrollTest() {
             </div>
           ))}
         </div>
-      )}
 
       {/* ── Employee cards ─────────────────────────────────────── */}
       <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 10, position: 'relative', zIndex: 1 }}>
@@ -502,13 +514,13 @@ export default function PayrollTest() {
           const active = ep.regMinsTotal > 0 || ep.scTotal > 0;
 
           return (
-            <div key={ep.emp.id} style={{
+            <div key={ep.emp.id} ref={el => { if (el) cardRefs.current.set(ep.emp.id, el); }} style={{
               ...glass(),
               overflow: 'hidden',
               opacity: active ? 1 : 0.4,
               border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
               boxShadow: isExpanded
-                ? `0 0 0 1px ${C.accentBg}, ${C.shadowM}, ${C.shadowI}`
+                ? `0 0 0 1px rgba(255,255,255,0.06), ${C.shadowM}, ${C.shadowI}`
                 : `${C.shadowM}, ${C.shadowI}`,
             }}>
               {/* Card header */}
