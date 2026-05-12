@@ -362,9 +362,13 @@ export default function PayrollTest() {
                 <div style={{
                   position: 'absolute', top: 44, right: 0,
                   minWidth: 200,
-                  ...glass(true),
+                  background: 'rgba(22,22,28,0.85)',
+                  backdropFilter: 'blur(24px) saturate(200%)',
+                  WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+                  borderRadius: C.radius,
+                  border: `1px solid ${C.borderLit}`,
                   padding: 6,
-                  boxShadow: C.shadowL,
+                  boxShadow: `0 8px 32px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.04)`,
                   display: 'flex', flexDirection: 'column', gap: 2,
                   zIndex: 60,
                 }}>
