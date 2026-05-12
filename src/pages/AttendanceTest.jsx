@@ -7,7 +7,7 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import EmployeeProfileModal from '../components/EmployeeProfileModal';
+import EmployeeProfileModalTest from '../components/EmployeeProfileModalTest';
 import DateRangePicker from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
 import { LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
@@ -873,7 +873,7 @@ export default function AttendanceTest() {
 
       {/* Employee Profile Modal */}
       {profileEmp && (
-        <EmployeeProfileModal employee={profileEmp} onClose={() => setProfileEmp(null)}
+        <EmployeeProfileModalTest employee={profileEmp} onClose={() => setProfileEmp(null)}
           dateRange={{ start: weekStart, end: weekEnd }} staffRecords={staffRecords} />
       )}
 
