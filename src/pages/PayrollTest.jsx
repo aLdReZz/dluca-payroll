@@ -51,9 +51,9 @@ const C = {
   text1:     'rgba(255,255,255,0.92)',
   text2:     'rgba(255,255,255,0.50)',
   text3:     'rgba(255,255,255,0.25)',
-  accent:    '#5b9cff',
-  accentBg:  'rgba(91,156,255,0.10)',
-  accentG:   'rgba(91,156,255,0.08)',
+  accent:    '#c8c0b8',
+  accentBg:  'rgba(200,192,184,0.10)',
+  accentG:   'rgba(200,192,184,0.08)',
   green:     '#6ee7a8',
   greenBg:   'rgba(110,231,168,0.10)',
   red:       '#f08080',
@@ -121,7 +121,7 @@ export default function PayrollTest() {
       if (el) {
         setTimeout(() => {
           el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 100);
+        }, 700);
       }
     }
   }, [expandedEmp]);
@@ -354,7 +354,6 @@ export default function PayrollTest() {
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: C.text1, letterSpacing: '-0.02em' }}>
               Payroll Page Test
             </h1>
-            <p style={{ margin: '2px 0 0', fontSize: 12, color: C.text2 }}>{periodLabel}</p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div ref={menuRef} style={{ position: 'relative' }}>
@@ -486,10 +485,11 @@ export default function PayrollTest() {
       {/* ── Ghost breakdown (animated) ──────────────────────── */}
         <div style={{
           maxHeight: ghostSC > 0 && ghostExpanded ? '120px' : '0px',
+          opacity: ghostSC > 0 && ghostExpanded ? 1 : 0,
           overflow: 'hidden',
-          transition: 'max-height 0.6s ease',
-          margin: ghostExpanded ? '0 16px 10px' : '0 16px',
-          padding: ghostExpanded ? '12px 16px' : '0 16px',
+          transition: 'max-height 0.6s ease, opacity 0.4s ease, margin 0.6s ease, padding 0.6s ease',
+          margin: ghostSC > 0 && ghostExpanded ? '0 16px 10px' : '0 16px',
+          padding: ghostSC > 0 && ghostExpanded ? '12px 16px' : '0 16px',
           ...glass(true),
           borderRadius: C.radiusSm,
           display: 'flex', gap: 16, justifyContent: 'space-around',
@@ -518,6 +518,7 @@ export default function PayrollTest() {
               ...glass(),
               overflow: 'hidden',
               opacity: active ? 1 : 0.4,
+              scrollMarginTop: 80,
               border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
               boxShadow: isExpanded
                 ? `0 0 0 1px rgba(255,255,255,0.06), ${C.shadowM}, ${C.shadowI}`
@@ -678,7 +679,7 @@ export default function PayrollTest() {
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={() => setPayslipModal({ ep, periodLabel })} style={{
                         flex: 1, padding: '10px 0',
-                        background: `linear-gradient(135deg, ${C.accent}, #bfa3ff)`,
+                        background: `linear-gradient(135deg, ${C.accent}, #a09888)`,
                         border: 'none', borderRadius: C.radiusSm,
                         color: '#1a1a1a', fontSize: 12, fontWeight: 700, cursor: 'pointer',
                         boxShadow: `0 2px 8px ${C.accentG}`,
