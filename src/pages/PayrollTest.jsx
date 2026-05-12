@@ -51,9 +51,9 @@ const C = {
   text1:     '#eef0f6',
   text2:     '#8b90a0',
   text3:     '#555a6b',
-  accent:    '#d4af5e',
-  accentBg:  'rgba(212,175,94,0.12)',
-  accentG:   'rgba(212,175,94,0.18)',
+  accent:    '#d4cfc4',
+  accentBg:  'rgba(255,255,255,0.08)',
+  accentG:   'rgba(255,255,255,0.10)',
   green:     '#3dd68c',
   greenBg:   'rgba(61,214,140,0.12)',
   red:       '#f97066',
@@ -404,15 +404,6 @@ export default function PayrollTest() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
             onChange={(key, cs, ce) => { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); }} />
-          {empPayroll[0]?.payDate && (
-            <span style={{
-              fontSize: 11, color: C.accent, fontWeight: 600,
-              background: C.accentBg, padding: '4px 10px', borderRadius: 20,
-              border: `1px solid ${C.accentG}`,
-            }}>
-              Pay by {empPayroll[0].payDate}
-            </span>
-          )}
         </div>
 
         <input type="file" accept=".csv" style={{ display: 'none' }}
@@ -453,7 +444,7 @@ export default function PayrollTest() {
         {[
           { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.accent },
           { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, color: C.green },
-          { label: 'Late Ded', val: '-' + peso(totals.lateDed), icon: Clock, color: C.red },
+          { label: 'Late Ded', val: peso(totals.lateDed), icon: Clock, color: C.red },
           { label: 'SC Share', val: peso(totals.scTotal), icon: Users, color: C.green },
           { label: 'Ghost SC', val: peso(ghostSC), icon: Shield, color: C.text2, clickable: true },
           { label: 'Net Pay', val: peso(totals.netSalary), icon: DollarSign, color: C.accent },
@@ -520,7 +511,7 @@ export default function PayrollTest() {
               opacity: active ? 1 : 0.4,
               border: `1px solid ${isExpanded ? C.borderLit : C.border}`,
               boxShadow: isExpanded
-                ? `0 0 0 1px rgba(212,175,94,0.12), ${C.shadowM}, ${C.shadowI}`
+                ? `0 0 0 1px ${C.accentBg}, ${C.shadowM}, ${C.shadowI}`
                 : `${C.shadowM}, ${C.shadowI}`,
             }}>
               {/* Card header */}
@@ -569,14 +560,14 @@ export default function PayrollTest() {
 
               {/* Quick stats */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 4, padding: '0 14px 12px',
+                display: 'flex', gap: 4, padding: '0 14px 12px', flexWrap: 'wrap',
               }}>
                 {[
-                  { label: 'Reg Pay', val: peso(ep.regPay), color: ep.regPay > 0 ? C.text1 : C.text3 },
-                  { label: 'OT Pay', val: ep.otPay > 0 ? peso(ep.otPay) : '-', color: ep.otPay > 0 ? C.green : C.text3 },
-                  { label: 'Deduction', val: ep.totalDed > 0 ? '-' + peso(ep.totalDed) : '-', color: ep.totalDed > 0 ? C.red : C.text3 },
-                  { label: 'SC', val: ep.scTotal > 0 ? peso(ep.scTotal) : '-', color: ep.scTotal > 0 ? C.green : C.text3 },
-                ].map(({ label, val, color }) => (
+                  { label: 'Reg Pay', val: peso(ep.regPay), color: C.text1, show: ep.regPay > 0 },
+                  { label: 'OT Pay', val: peso(ep.otPay), color: C.green, show: ep.otPay > 0 },
+                  { label: 'Deduction', val: peso(ep.totalDed), color: C.red, show: ep.totalDed > 0 },
+                  { label: 'SC', val: peso(ep.scTotal), color: C.green, show: ep.scTotal > 0 },
+                ].filter(s => s.show).map(({ label, val, color }) => (
                   <div key={label} style={{
                     textAlign: 'center',
                     padding: '6px 2px',
@@ -591,11 +582,13 @@ export default function PayrollTest() {
               </div>
 
               {/* Expanded day-by-day */}
-              {isExpanded && (
                 <div style={{
-                  borderTop: `1px solid ${C.border}`,
+                  maxHeight: isExpanded ? '3000px' : '0px',
+                  overflow: 'hidden',
+                  transition: 'max-height 0.4s ease',
+                  borderTop: isExpanded ? `1px solid ${C.border}` : 'none',
                   background: C.glass2,
-                  padding: '10px 12px 12px',
+                  padding: isExpanded ? '10px 12px 12px' : '0 12px',
                   backdropFilter: 'blur(8px)',
                   WebkitBackdropFilter: 'blur(8px)',
                 }}>
@@ -640,7 +633,7 @@ export default function PayrollTest() {
                           {dailyOTPay > 0 ? peso(dailyOTPay) : '-'}
                         </span>
                         <span style={{ flex: '0.8', textAlign: 'right', color: dailyDed > 0 ? C.red : C.text3, fontWeight: 600 }}>
-                          {dailyDed > 0 ? '-' + peso(dailyDed) : '-'}
+                          {dailyDed > 0 ? peso(dailyDed) : '-'}
                         </span>
                         <span style={{ flex: '0.8', textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
                           {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '-'}
@@ -661,11 +654,11 @@ export default function PayrollTest() {
                       gap: '6px 12px', marginBottom: 10,
                     }}>
                       <TotRow label="Reg Pay" val={peso(ep.regPay)} color={C.text1} />
-                      <TotRow label="OT Pay" val={ep.otPay > 0 ? peso(ep.otPay) : '-'} color={ep.otPay > 0 ? C.green : C.text3} />
-                      <TotRow label="Late Ded" val={ep.lateDed > 0 ? '-' + peso(ep.lateDed) : '-'} color={ep.lateDed > 0 ? C.red : C.text3} />
-                      <TotRow label="SC Share" val={ep.scTotal > 0 ? peso(ep.scTotal) : '-'} color={ep.scTotal > 0 ? C.green : C.text3} />
-                      {ep.adjIncome > 0 && <TotRow label="+Income" val={peso(ep.adjIncome)} color={C.green} />}
-                      {ep.adjDed > 0 && <TotRow label="-Deduct" val={'-' + peso(ep.adjDed)} color={C.red} />}
+                      <TotRow label="OT Pay" val={ep.otPay > 0 ? peso(ep.otPay) : '-'} color={ep.otPay > 0 ? C.green : C.text2} />
+                      <TotRow label="Late Ded" val={ep.lateDed > 0 ? peso(ep.lateDed) : '-'} color={ep.lateDed > 0 ? C.red : C.text2} />
+                      <TotRow label="SC Share" val={ep.scTotal > 0 ? peso(ep.scTotal) : '-'} color={ep.scTotal > 0 ? C.green : C.text2} />
+                      {ep.adjIncome > 0 && <TotRow label="Income" val={peso(ep.adjIncome)} color={C.green} />}
+                      {ep.adjDed > 0 && <TotRow label="Deduct" val={peso(ep.adjDed)} color={C.red} />}
                       <div style={{ gridColumn: '1 / -1', borderTop: `1px solid ${C.border}`, paddingTop: 6, marginTop: 2 }}>
                         <span style={{ fontSize: 10, color: C.text3, textTransform: 'uppercase', fontWeight: 700 }}>Net Salary</span>
                         <span style={{ float: 'right', fontSize: 15, fontWeight: 800, color: C.accent }}>{peso(ep.netSalary)}</span>
@@ -675,7 +668,7 @@ export default function PayrollTest() {
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={() => setPayslipModal({ ep, periodLabel })} style={{
                         flex: 1, padding: '10px 0',
-                        background: `linear-gradient(135deg, ${C.accent}, #b8943e)`,
+                        background: `linear-gradient(135deg, ${C.accent}, #b8b0a8)`,
                         border: 'none', borderRadius: C.radiusSm,
                         color: '#1a1a1a', fontSize: 12, fontWeight: 700, cursor: 'pointer',
                         boxShadow: `0 2px 8px ${C.accentG}`,
@@ -695,7 +688,6 @@ export default function PayrollTest() {
                     </div>
                   </div>
                 </div>
-              )}
             </div>
           );
         })}
@@ -764,7 +756,7 @@ export default function PayrollTest() {
 function TotRow({ label, val, color }) {
   return (
     <div>
-      <span style={{ fontSize: 9, color: C.text3, textTransform: 'uppercase', fontWeight: 600 }}>{label}</span>
+      <span style={{ fontSize: 10, color: C.text2, textTransform: 'uppercase', fontWeight: 600 }}>{label}</span>
       <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color }}>{val}</span>
     </div>
   );
