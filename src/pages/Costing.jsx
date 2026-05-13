@@ -563,7 +563,7 @@ export default function Costing() {
                         }}>
                           {/* Unified ingredient dropdown */}
                           <div style={{ minWidth: 0 }}>
-                            <select className="input"
+                            <select
                               value={ing.recipeId ? `rc:${ing.recipeId}` : ing.pricelistId ? `pl:${ing.pricelistId}` : ''}
                               onChange={e => {
                                 const val = e.target.value;
@@ -577,7 +577,13 @@ export default function Costing() {
                                   updateIng(idx, 'unit', 'serving');
                                 }
                               }}
-                              style={{ fontSize: 11, padding: '6px 6px' }}>
+                              style={{
+                                fontSize: 11, padding: '6px 6px',
+                                width: '100%', background: 'var(--surface)',
+                                border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
+                                color: 'var(--text-1)', outline: 'none',
+                                colorScheme: 'dark',
+                              }}>
                               <option value="">— Select ingredient —</option>
                               <optgroup label="Pricelist">
                                 {pricelist.map(p => (
