@@ -94,7 +94,7 @@ button:active { transform: scale(0.97); }
 
 /* ─── Layout ─────────────────────────────────────────────── */
 #root { display: flex; min-height: 100vh; }
-.app-layout { display: flex; width: 100%; min-height: 100vh; padding-top: env(safe-area-inset-top, 0px); }
+.app-layout { display: flex; width: 100%; height: 100vh; height: 100dvh; overflow: hidden; padding-top: env(safe-area-inset-top, 0px); }
 
 /* ─── Sidebar ────────────────────────────────────────────── */
 .sidebar {
@@ -175,9 +175,9 @@ button:active { transform: scale(0.97); }
 /* ─── Main Content ───────────────────────────────────────── */
 .main-content {
   flex: 1; margin-left: var(--sidebar-w);
-  min-height: 100vh; display: flex; flex-direction: column;
+  display: flex; flex-direction: column;
   transition: margin-left var(--transition);
-  overflow-x: hidden; max-width: 100%;
+  overflow-y: auto; overflow-x: hidden; max-width: 100%;
 }
 .main-content.sidebar-collapsed { margin-left: 64px; }
 

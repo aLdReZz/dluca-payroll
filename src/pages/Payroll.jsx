@@ -323,7 +323,7 @@ export default function Payroll() {
 
   return (
     <div style={{
-      background: C.bg, minHeight: '100vh',
+      background: C.bg,
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
       paddingBottom: 32,
       position: 'relative',
