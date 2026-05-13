@@ -162,7 +162,7 @@ export function AppProvider({ children }) {
           if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
           if (lfData?.length)     setLateForgivenKeys(lfData);
           if (plData?.length)     setPricelist(plData);
-          if (siData?.length)     setStockItems(siData);
+          if (siData?.length)     setStockItems(siData.map(s => ({ location: 'pantry', ...s })));
           if (slData?.length)     setStockLogs(slData);
         }
       } catch (err) {

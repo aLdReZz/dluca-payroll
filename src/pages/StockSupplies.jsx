@@ -1,14 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { peso, getPricePerBaseUnit, UNIT_OPTIONS } from '../lib/utils';
+import { UNIT_OPTIONS } from '../lib/utils';
 
 const CATEGORY_OPTS = ['Kitchen', 'Bar/Cafe', 'Bakery'];
-const CAT_FILTERS = [
-  { value: '', label: 'All' },
-  { value: 'Kitchen', label: 'Kitchen' },
-  { value: 'Bar/Cafe', label: 'Bar/Cafe' },
-  { value: 'Bakery', label: 'Bakery' },
+const LOCATIONS = [
+  { value: 'pantry', label: 'Pantry', icon: Warehouse, desc: 'Raw bulk stock' },
+  { value: 'production', label: 'Production', icon: Wrench, desc: 'Portioned & prepped' },
 ];
 const LOG_TYPES = [
   { value: 'in', label: 'Stock In', icon: ArrowDown, color: 'var(--green)' },
@@ -21,11 +19,12 @@ function parseCategories(raw) {
   return raw.split(',').map(s => s.trim()).filter(Boolean);
 }
 
-const emptyForm = { name: '', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
+const emptyForm = { name: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
 
 export default function StockSupplies() {
   const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist } = useApp();
-  const [filterCat, setFilterCat] = useState('');
+  const [locationTab, setLocationTab] = useState('pantry');
+  const [catFilter, setCatFilter] = useState({ pantry: '', production: '' });
   const [showForm, setShowForm] = useState(false);
   const [animateOut, setAnimateOut] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -41,29 +40,36 @@ export default function StockSupplies() {
   // History view
   const [historyItem, setHistoryItem] = useState(null);
 
-  const filtered = useMemo(() => {
-    if (!filterCat) return stockItems;
+  // Filter by location + category
+  const activeCat = catFilter[locationTab];
+  const itemsByLocation = useMemo(() => {
+    if (!activeCat) return stockItems.filter(s => s.location === locationTab);
     return stockItems.filter(s => {
-      const cats = parseCategories(s.category);
-      return cats.includes(filterCat);
+      return s.location === locationTab && parseCategories(s.category).includes(activeCat);
     });
-  }, [stockItems, filterCat]);
+  }, [stockItems, locationTab, activeCat]);
+
+  const lowStockCount = useMemo(() => {
+    return itemsByLocation.filter(s => s.lowStockThreshold > 0 && (s.currentStock || 0) <= s.lowStockThreshold).length;
+  }, [itemsByLocation]);
 
   const logsForItem = useMemo(() => {
     if (!historyItem) return [];
     return stockLogs.filter(l => l.stockItemId === historyItem.id);
   }, [stockLogs, historyItem]);
 
-  const lowStockItems = useMemo(() => {
-    return filtered.filter(s => s.lowStockThreshold > 0 && (s.currentStock || 0) <= s.lowStockThreshold);
-  }, [filtered]);
-
   const closeForm = () => { setAnimateOut(true); setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200); };
-  const openAdd = () => { setEditingId(null); setForm(emptyForm); setAnimateOut(false); setShowForm(true); };
+  const openAdd = (loc) => {
+    setEditingId(null);
+    setForm({ ...emptyForm, location: loc });
+    setAnimateOut(false);
+    setShowForm(true);
+  };
   const openEdit = (item) => {
     setEditingId(item.id);
     setForm({
       name: item.name || '',
+      location: item.location || 'pantry',
       categories: parseCategories(item.category),
       unit: item.unit || 'kg',
       currentStock: item.currentStock != null ? String(item.currentStock) : '0',
@@ -82,6 +88,7 @@ export default function StockSupplies() {
     e.preventDefault();
     const entry = {
       name: form.name.trim(),
+      location: form.location,
       category: form.categories.join(','),
       unit: form.pricelistId
         ? (pricelist.find(p => p.id === form.pricelistId)?.packageUnit || form.unit)
@@ -127,6 +134,11 @@ export default function StockSupplies() {
     return `${val} ${unit}`;
   };
 
+  const countByLoc = (loc) => stockItems.filter(s => s.location === loc).length;
+  const pantryCount = countByLoc('pantry');
+  const prodCount = countByLoc('production');
+
+  // ─── Render ──────────────────────────────────────────────────
   return (
     <div>
       {/* Header */}
@@ -135,62 +147,103 @@ export default function StockSupplies() {
           <div className="page-title">Stock &amp; Supplies</div>
           <div className="page-subtitle">
             {stockItems.length} item{stockItems.length !== 1 ? 's' : ''}
-            {lowStockItems.length > 0 && (
+            {lowStockCount > 0 && (
               <span style={{ color: 'var(--red)', marginLeft: 8, fontWeight: 600 }}>
-                · {lowStockItems.length} low stock
+                · {lowStockCount} low stock
               </span>
             )}
           </div>
         </div>
-        <button className="btn btn-ghost btn-sm" onClick={openAdd} style={{ color: 'var(--accent)' }}>
+        <button className="btn btn-ghost btn-sm" onClick={() => openAdd(locationTab)} style={{ color: 'var(--accent)' }}>
           <Plus size={14} /> Add Item
         </button>
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Location Tabs */}
+        <div style={{ display: 'flex', gap: 8 }}>
+          {LOCATIONS.map(loc => {
+            const Icon = loc.icon;
+            const isActive = locationTab === loc.value;
+            const count = countByLoc(loc.value);
+            return (
+              <button key={loc.value} onClick={() => setLocationTab(loc.value)} style={{
+                flex: 1, padding: '14px 16px', borderRadius: 14,
+                border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
+                background: isActive ? 'var(--accent-light)' : 'var(--surface)',
+                color: isActive ? 'var(--text-1)' : 'var(--text-2)',
+                cursor: 'pointer', transition: 'all 0.2s',
+                display: 'flex', alignItems: 'center', gap: 12,
+              }}>
+                <div style={{
+                  width: 40, height: 40, borderRadius: 12,
+                  background: isActive ? 'rgba(91,156,255,0.15)' : 'var(--surface-2)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  flexShrink: 0,
+                }}>
+                  <Icon size={20} color={isActive ? 'var(--accent)' : 'var(--text-3)'} />
+                </div>
+                <div style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>{loc.label}</div>
+                  <div style={{ fontSize: 11, color: isActive ? 'var(--text-2)' : 'var(--text-3)', marginTop: 1 }}>
+                    {loc.desc} · {count} item{count !== 1 ? 's' : ''}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Category filter chips */}
-        {stockItems.length > 0 && (
-          <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-            {CAT_FILTERS.map(cat => (
-              <button key={cat.value} onClick={() => setFilterCat(cat.value)} style={{
+        <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+          {[{ value: '', label: 'All' }, ...CATEGORY_OPTS.map(c => ({ value: c, label: c }))].map(cat => {
+            const isActive = activeCat === cat.value;
+            return (
+              <button key={cat.value} onClick={() => setCatFilter(f => ({ ...f, [locationTab]: isActive ? '' : cat.value }))} style={{
                 flexShrink: 0, padding: '6px 14px', borderRadius: 99,
-                border: `1px solid ${filterCat === cat.value ? 'var(--accent)' : 'var(--border)'}`,
-                background: filterCat === cat.value ? 'var(--accent-light)' : 'var(--surface)',
-                color: filterCat === cat.value ? 'var(--accent)' : 'var(--text-2)',
+                border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
+                background: isActive ? 'var(--accent-light)' : 'var(--surface)',
+                color: isActive ? 'var(--accent)' : 'var(--text-2)',
                 fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
               }}>{cat.label}</button>
-            ))}
-          </div>
-        )}
+            );
+          })}
+        </div>
 
-        {/* Low stock warning banner */}
-        {lowStockItems.length > 0 && (
+        {/* Low stock warning */}
+        {lowStockCount > 0 && (
           <div style={{ padding: '10px 14px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
             <AlertTriangle size={16} color="var(--red)" />
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--red)' }}>
-              {lowStockItems.length} item{lowStockItems.length !== 1 ? 's' : ''} below threshold — {lowStockItems.map(s => s.name).join(', ')}
+              {lowStockCount} item{lowStockCount !== 1 ? 's' : ''} below threshold: {itemsByLocation.filter(s => s.lowStockThreshold > 0 && (s.currentStock || 0) <= s.lowStockThreshold).map(s => s.name).join(', ')}
             </span>
           </div>
         )}
 
         {/* Empty state */}
-        {stockItems.length === 0 && (
+        {itemsByLocation.length === 0 && (
           <div className="card" style={{ textAlign: 'center', padding: 48 }}>
-            <div><Package size={40} color="var(--text-3)" style={{ marginBottom: 12 }} /></div>
-            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)', marginBottom: 6 }}>No stock items yet</div>
-            <div style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 16 }}>
-              Add ingredients and supplies to start tracking inventory.
+            <div style={{ marginBottom: 12 }}>
+              {LOCATIONS.find(l => l.value === locationTab)?.icon && (
+                (() => { const Icon = LOCATIONS.find(l => l.value === locationTab).icon; return <Icon size={40} color="var(--text-3)" />; })()
+              )}
             </div>
-            <button className="btn btn-sm" onClick={openAdd} style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
-              <Plus size={14} /> Add Item
+            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)', marginBottom: 6 }}>
+              No {locationTab} items{activeCat ? ` in ${activeCat}` : ''}
+            </div>
+            <div style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 16 }}>
+              Add your first {locationTab} stock item{activeCat ? ` for ${activeCat}` : ''}.
+            </div>
+            <button className="btn btn-sm" onClick={() => openAdd(locationTab)} style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
+              <Plus size={14} /> Add to {LOCATIONS.find(l => l.value === locationTab)?.label}
             </button>
           </div>
         )}
 
         {/* ── MOBILE: Card list ── */}
-        {filtered.length > 0 && (
+        {itemsByLocation.length > 0 && (
           <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {filtered.map(item => {
+            {itemsByLocation.map(item => {
               const isLow = item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold;
               return (
                 <div key={item.id} className="card" style={{
@@ -252,7 +305,7 @@ export default function StockSupplies() {
         )}
 
         {/* ── DESKTOP: Table ── */}
-        {filtered.length > 0 && (
+        {itemsByLocation.length > 0 && (
           <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
             <div className="table-wrapper">
               <table>
@@ -268,7 +321,7 @@ export default function StockSupplies() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map(item => {
+                  {itemsByLocation.map(item => {
                     const isLow = item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold;
                     return (
                       <tr key={item.id} style={{ background: isLow ? 'rgba(240,128,128,0.04)' : undefined }}>
@@ -348,10 +401,32 @@ export default function StockSupplies() {
             </div>
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Location toggle */}
+              <div>
+                <label className="input-label">Location</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {LOCATIONS.map(loc => {
+                    const Icon = loc.icon;
+                    const active = form.location === loc.value;
+                    return (
+                      <button key={loc.value} type="button" onClick={() => setForm(f => ({ ...f, location: loc.value }))} style={{
+                        flex: 1, padding: '10px 12px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8,
+                        border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                        background: active ? 'var(--accent-light)' : 'var(--surface)',
+                        color: active ? 'var(--text-1)' : 'var(--text-2)',
+                        cursor: 'pointer', transition: 'all 0.15s', fontSize: 12, fontWeight: 600,
+                      }}>
+                        <Icon size={16} /> {loc.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="input-label">Name *</label>
                 <input autoFocus className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="e.g. Arabica Coffee Beans" required />
+                  placeholder="e.g. Frozen Pork Belly Skin On" required />
               </div>
 
               <div>
@@ -505,7 +580,9 @@ export default function StockSupplies() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>{historyItem.name}</h2>
-                <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>Stock Log</div>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+                  {historyItem.location === 'pantry' ? 'Pantry' : 'Production'} · Stock Log
+                </div>
               </div>
               <button onClick={() => setHistoryItem(null)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
                 <X size={15} />
