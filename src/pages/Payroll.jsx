@@ -343,7 +343,7 @@ export default function Payroll() {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: C.text1, letterSpacing: '-0.02em' }}>
+            <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: C.text1, letterSpacing: '-0.3px' }}>
               Payroll
             </h1>
           </div>
@@ -503,7 +503,7 @@ export default function Payroll() {
             ['Ghost 3', ghostSC3],
           ].map(([label, val]) => (
             <div key={label} style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 9, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>{label}</div>
+              <div style={{ fontSize: 10, color: C.text3, fontWeight: 600, textTransform: 'uppercase' }}>{label}</div>
               <div style={{ fontSize: 14, fontWeight: 700, color: C.text2 }}>{peso(val)}</div>
             </div>
           ))}
@@ -587,8 +587,8 @@ export default function Payroll() {
                     borderRadius: 8,
                     border: `1px solid ${C.border}`,
                   }}>
-                    <div style={{ fontSize: 8, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 1 }}>{label}</div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color }}>{val}</div>
+                    <div style={{ fontSize: 10, color: C.text3, fontWeight: 600, textTransform: 'uppercase', marginBottom: 1 }}>{label}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color }}>{val}</div>
                   </div>
                 ))}
               </div>
@@ -608,7 +608,7 @@ export default function Payroll() {
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
                     padding: '0 2px 8px',
-                    fontSize: 8, fontWeight: 700, color: C.text3,
+                    fontSize: 10, fontWeight: 700, color: C.text3,
                     textTransform: 'uppercase', letterSpacing: '0.05em',
                   }}>
                     <span style={{ flex: '1.2', textAlign: 'left' }}>Date</span>
@@ -631,11 +631,11 @@ export default function Payroll() {
                         display: 'flex', alignItems: 'center', gap: 4,
                         padding: '6px 2px',
                         borderBottom: `1px solid rgba(255,255,255,0.025)`,
-                        fontSize: 10,
+                        fontSize: 11,
                       }}>
                         <div style={{ flex: '1.2', textAlign: 'left' }}>
                           <span style={{ fontWeight: 700, color: C.text1 }}>{d.date}</span>
-                          <span style={{ marginLeft: 3, fontSize: 9, color: C.text3 }}>{d.dn}</span>
+                          <span style={{ marginLeft: 3, fontSize: 10, color: C.text3 }}>{d.dn}</span>
                         </div>
                         <span style={{ flex: '0 0 32px', textAlign: 'center', display: 'flex', justifyContent: 'center' }}><StatusPill status={d.status} /></span>
                         <span style={{ flex: '1', textAlign: 'right', color: dailyRegPay > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
@@ -672,7 +672,7 @@ export default function Payroll() {
                       {ep.adjIncome > 0 && <TotRow label="Income" val={peso(ep.adjIncome)} color={C.green} />}
                       {ep.adjDed > 0 && <TotRow label="Deduct" val={peso(ep.adjDed)} color={C.red} />}
                       <div style={{ gridColumn: '1 / -1', borderTop: `1px solid ${C.border}`, paddingTop: 6, marginTop: 2 }}>
-                        <span style={{ fontSize: 10, color: C.text3, textTransform: 'uppercase', fontWeight: 700 }}>Net Salary</span>
+                        <span style={{ fontSize: 11, color: C.text3, textTransform: 'uppercase', fontWeight: 700 }}>Net Salary</span>
                         <span style={{ float: 'right', fontSize: 15, fontWeight: 800, color: C.accent }}>{peso(ep.netSalary)}</span>
                       </div>
                     </div>
@@ -768,7 +768,7 @@ export default function Payroll() {
 function TotRow({ label, val, color }) {
   return (
     <div>
-      <span style={{ fontSize: 10, color: C.text2, textTransform: 'uppercase', fontWeight: 600 }}>{label}</span>
+      <span style={{ fontSize: 11, color: C.text2, textTransform: 'uppercase', fontWeight: 600 }}>{label}</span>
       <span style={{ float: 'right', fontSize: 13, fontWeight: 700, color }}>{val}</span>
     </div>
   );
