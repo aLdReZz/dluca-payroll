@@ -476,7 +476,7 @@ export default function Costing() {
           <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${animateOut ? ' pricelist-modal-content-out' : ''}`} style={{
             background: '#121212', border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
-            width: '100%', maxWidth: 900, maxHeight: '90vh',
+            width: '100%', maxWidth: 1100, maxHeight: '95vh',
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
             boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
           }}>
@@ -531,7 +531,7 @@ export default function Costing() {
                     <h3 style={{ fontSize: 13, fontWeight: 600, color: '#fff', margin: '0 0 4px' }}>Ingredients</h3>
 
                     {/* Column labels */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px 80px', gap: 8, padding: '0 4px 6px', fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.3)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 80px 100px', gap: 10, padding: '0 4px 6px', fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.3)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                       <span>Ingredient Name</span>
                       <span style={{ textAlign: 'center' }}>Qty</span>
                       <span style={{ textAlign: 'center' }}>Unit</span>
@@ -556,7 +556,7 @@ export default function Costing() {
                         }
                         return (
                         <div key={idx} style={{
-                          display: 'grid', gridTemplateColumns: '1fr 70px 70px 80px', gap: 8,
+                          display: 'grid', gridTemplateColumns: '1fr 80px 80px 100px', gap: 10,
                           alignItems: 'center', padding: '8px 10px',
                           background: '#1a1a1a', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
                           position: 'relative', fontSize: 12,
@@ -654,7 +654,7 @@ export default function Costing() {
                 </div>
 
                 {/* Right Column — Selling Price + Mark Up */}
-                <div style={{ width: 260, borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '24px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
+                <div style={{ width: 280, borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '24px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Selling Price (₱) *</label>
                     <input type="number" className="input no-spinner" step="0.01" min="0" value={form.sellingPrice}
@@ -699,7 +699,7 @@ export default function Costing() {
 
               {/* Footer Bar */}
               <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', padding: '16px 24px', background: '#0c0c0c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, flexWrap: 'wrap', gap: 16 }}>
-                <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
                   {[
                     { label: 'Ingredient Cost', value: peso(ingredientCost), color: '#fff' },
                     { label: 'Total w/ Mark Up', value: peso(markups.totalWithMarkup), color: '#fff' },

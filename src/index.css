@@ -350,7 +350,6 @@ input[type="time"]::-webkit-calendar-picker-indicator:hover {
   }
   .pricelist-modal-content {
     border-radius: var(--radius-lg) !important;
-    max-width: 480px !important;
     margin: auto;
   }
 }
