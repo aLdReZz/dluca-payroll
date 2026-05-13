@@ -32,10 +32,18 @@ export default function StockSupplies() {
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   // Stock update modal
+  const [showUpdate, setShowUpdate] = useState(false);
   const [updateItem, setUpdateItem] = useState(null);
   const [logType, setLogType] = useState('in');
   const [logQty, setLogQty] = useState('');
   const [logNote, setLogNote] = useState('');
+  const [itemSearch, setItemSearch] = useState('');
+
+  const searchedItems = useMemo(() => {
+    if (!itemSearch.trim()) return stockItems.filter(s => s.location === locationTab);
+    const q = itemSearch.toLowerCase();
+    return stockItems.filter(s => s.location === locationTab && s.name.toLowerCase().includes(q));
+  }, [stockItems, locationTab, itemSearch]);
 
   // History view
   const [historyItem, setHistoryItem] = useState(null);
@@ -105,19 +113,12 @@ export default function StockSupplies() {
 
   const handleDelete = (id) => { deleteStockItem(id); setConfirmDelete(null); };
 
-  const openUpdate = (item) => {
-    setUpdateItem(item);
-    setLogType('in');
-    setLogQty('');
-    setLogNote('');
-  };
-
   const handleLogSubmit = (e) => {
     e.preventDefault();
     const qty = parseFloat(logQty);
     if (!qty || qty <= 0) return;
     addStockLog({ stockItemId: updateItem.id, type: logType, quantity: qty, note: logNote.trim() });
-    setUpdateItem(null);
+    setShowUpdate(false);
   };
 
   const getUnitLabel = (item) => {
@@ -154,9 +155,16 @@ export default function StockSupplies() {
             )}
           </div>
         </div>
-        <button className="btn btn-ghost btn-sm" onClick={() => openAdd(locationTab)} style={{ color: 'var(--accent)' }}>
-          <Plus size={14} /> Add Item
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn btn-sm" onClick={() => {
+            setUpdateItem(null); setLogType('in'); setLogQty(''); setLogNote(''); setItemSearch(''); setShowUpdate(true);
+          }} style={{ background: 'var(--accent)', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <ArrowDown size={14} /> Update Stock
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => openAdd(locationTab)} style={{ color: 'var(--accent)' }}>
+            <Plus size={14} /> Add Item
+          </button>
+        </div>
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -288,9 +296,6 @@ export default function StockSupplies() {
                     <button onClick={() => setHistoryItem(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <History size={12} /> Log
                     </button>
-                    <button onClick={() => openUpdate(item)} style={{ padding: '6px 10px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600 }}>
-                      Update
-                    </button>
                     <button onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <Edit2 size={12} />
                     </button>
@@ -352,9 +357,6 @@ export default function StockSupplies() {
                           <div style={{ display: 'flex', gap: 4 }}>
                             <button onClick={() => setHistoryItem(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <History size={11} />
-                            </button>
-                            <button onClick={() => openUpdate(item)} style={{ padding: '4px 10px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', fontSize: 10, fontWeight: 600 }}>
-                              Update
                             </button>
                             <button onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <Edit2 size={11} />
@@ -494,13 +496,13 @@ export default function StockSupplies() {
         </div>
       )}
 
-      {/* ── Update Stock Modal ── */}
-      {updateItem && (
+      {/* ── Update Stock Modal (item-first) ── */}
+      {showUpdate && (
         <div className="pricelist-modal" style={{
           position: 'fixed', inset: 0, zIndex: 9999,
           display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
           background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '16px',
-        }} onClick={() => setUpdateItem(null)}>
+        }} onClick={() => setShowUpdate(false)}>
           <div onClick={e => e.stopPropagation()} className="pricelist-modal-content" style={{
             background: 'var(--bg-2)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
@@ -508,30 +510,29 @@ export default function StockSupplies() {
             maxHeight: '85vh', overflowY: 'auto',
             boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>Update Stock</h2>
-              <button onClick={() => setUpdateItem(null)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+              <button onClick={() => setShowUpdate(false)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
                 <X size={15} />
               </button>
             </div>
-            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 16 }}>
-              {updateItem.name} · Current: <strong style={{ color: 'var(--text-1)' }}>{formatStock(updateItem)}</strong>
-            </div>
 
             <form onSubmit={handleLogSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Step 1: Type */}
               <div>
-                <label className="input-label">Type</label>
+                <label className="input-label">What are you doing?</label>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {LOG_TYPES.map(t => {
                     const Icon = t.icon;
                     return (
-                      <button key={t.value} type="button" onClick={() => setLogType(t.value)} style={{
-                        flex: 1, padding: '10px 8px', borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-                        border: `1px solid ${logType === t.value ? t.color : 'var(--border)'}`,
-                        background: logType === t.value ? 'var(--surface-2)' : 'var(--surface)',
-                        color: logType === t.value ? t.color : 'var(--text-2)',
-                        cursor: 'pointer', transition: 'all 0.15s', fontSize: 11, fontWeight: 600,
-                      }}>
+                      <button key={t.value} type="button" onClick={() => { setLogType(t.value); setUpdateItem(null); setLogQty(''); }}
+                        style={{
+                          flex: 1, padding: '10px 8px', borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+                          border: `1px solid ${logType === t.value ? t.color : 'var(--border)'}`,
+                          background: logType === t.value ? 'var(--surface-2)' : 'var(--surface)',
+                          color: logType === t.value ? t.color : 'var(--text-2)',
+                          cursor: 'pointer', transition: 'all 0.15s', fontSize: 11, fontWeight: 600,
+                        }}>
                         <Icon size={16} /> {t.label}
                       </button>
                     );
@@ -539,25 +540,69 @@ export default function StockSupplies() {
                 </div>
               </div>
 
+              {/* Step 2: Choose item */}
               <div>
-                <label className="input-label">
-                  {logType === 'adjust' ? 'Set count to' : 'Quantity'} ({getUnitLabel(updateItem)})
-                </label>
-                <input autoFocus type="number" className="input no-spinner" step="any" min="0"
-                  value={logQty} onChange={e => setLogQty(e.target.value)}
-                  placeholder={logType === 'adjust' ? 'Exact count' : 'Amount'} required />
+                <label className="input-label">Which item?</label>
+                {!updateItem ? (
+                  <>
+                    <input autoFocus className="input" value={itemSearch} onChange={e => setItemSearch(e.target.value)}
+                      placeholder={`Search ${locationTab} items...`} />
+                    <div style={{ maxHeight: 180, overflowY: 'auto', marginTop: 6, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      {searchedItems.length === 0 ? (
+                        <div style={{ padding: '12px', textAlign: 'center', fontSize: 12, color: 'var(--text-3)' }}>No matching items in {locationTab}.</div>
+                      ) : (
+                        searchedItems.map(item => (
+                          <button key={item.id} type="button" onClick={() => { setUpdateItem(item); setItemSearch(''); }}
+                            style={{
+                              width: '100%', padding: '10px 12px', borderRadius: 8, textAlign: 'left',
+                              background: 'var(--surface)', border: '1px solid var(--border)',
+                              color: 'var(--text-1)', fontSize: 13, cursor: 'pointer',
+                              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            }}>
+                            <span>{item.name}</span>
+                            <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{formatStock(item)}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: 'var(--surface)', borderRadius: 8, border: '1px solid var(--accent)' }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{updateItem.name}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-3)' }}>Current: {formatStock(updateItem)}</div>
+                    </div>
+                    <button type="button" onClick={() => setUpdateItem(null)} style={{ color: 'var(--text-3)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11 }}>
+                      Change
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div>
-                <label className="input-label">Note (optional)</label>
-                <input className="input" value={logNote} onChange={e => setLogNote(e.target.value)}
-                  placeholder={logType === 'in' ? 'e.g. Weekly delivery' : logType === 'out' ? 'e.g. Morning prep' : 'e.g. End-of-day count'} />
-              </div>
+              {/* Step 3: Quantity + Note (only when item selected) */}
+              {updateItem && (
+                <>
+                  <div>
+                    <label className="input-label">
+                      {logType === 'adjust' ? 'Set count to' : 'Quantity'} ({getUnitLabel(updateItem)})
+                    </label>
+                    <input autoFocus type="number" className="input no-spinner" step="any" min="0"
+                      value={logQty} onChange={e => setLogQty(e.target.value)}
+                      placeholder={logType === 'adjust' ? 'Exact count' : 'Amount'} required />
+                  </div>
 
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                <button type="button" onClick={() => setUpdateItem(null)} className="btn btn-ghost btn-sm">Cancel</button>
-                <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>Update</button>
-              </div>
+                  <div>
+                    <label className="input-label">Note (optional)</label>
+                    <input className="input" value={logNote} onChange={e => setLogNote(e.target.value)}
+                      placeholder={logType === 'in' ? 'e.g. Weekly delivery' : logType === 'out' ? 'e.g. Morning prep' : 'e.g. End-of-day count'} />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                    <button type="button" onClick={() => setShowUpdate(false)} className="btn btn-ghost btn-sm">Cancel</button>
+                    <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>Update</button>
+                  </div>
+                </>
+              )}
             </form>
           </div>
         </div>
