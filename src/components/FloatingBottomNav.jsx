@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 
 const CIRCLE_SIZE = 52;
 const CUTOUT_R = CIRCLE_SIZE / 2 + 2;
@@ -8,7 +8,6 @@ export default function FloatingBottomNav({ items }) {
   const navRef = useRef(null);
   const [navWidth, setNavWidth] = useState(0);
   const location = useLocation();
-  const navigate = useNavigate();
 
   useEffect(() => {
     const el = navRef.current;
@@ -22,6 +21,7 @@ export default function FloatingBottomNav({ items }) {
     return () => ro.disconnect();
   }, []);
 
+  // Compute cutout X from index math — happens during render, no double render
   const cutoutX = useMemo(() => {
     if (navWidth <= 0) return null;
     const idx = items.findIndex(item => {
@@ -31,12 +31,6 @@ export default function FloatingBottomNav({ items }) {
     if (idx < 0) return null;
     return (idx + 0.5) * (navWidth / items.length);
   }, [navWidth, location.pathname, items]);
-
-  // Use pointerDown to trigger navigation on first contact — faster than click
-  const go = (to) => (e) => {
-    e.preventDefault();
-    if (location.pathname !== to) navigate(to);
-  };
 
   return (
     <nav
@@ -51,22 +45,20 @@ export default function FloatingBottomNav({ items }) {
       }
     >
       <div className="floating-nav-items">
-        {items.map(item => {
-          const active = location.pathname === item.to
-            || (item.to !== '/' && location.pathname.startsWith(item.to));
-          return (
-            <button
-              key={item.to}
-              onPointerDown={go(item.to)}
-              className={`floating-nav-item${active ? ' active' : ''}`}
-            >
-              <span className="floating-nav-icon">
-                <item.icon size={22} strokeWidth={1.5} />
-              </span>
-              <span className="floating-nav-label">{item.label}</span>
-            </button>
-          );
-        })}
+        {items.map(item => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            className={({ isActive }) =>
+              `floating-nav-item${isActive ? ' active' : ''}`
+            }
+          >
+            <span className="floating-nav-icon">
+              <item.icon size={22} strokeWidth={1.5} />
+            </span>
+            <span className="floating-nav-label">{item.label}</span>
+          </NavLink>
+        ))}
       </div>
 
       {cutoutX != null && (
