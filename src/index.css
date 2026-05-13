@@ -544,9 +544,16 @@ tbody tr:hover { background: var(--surface); }
 }
 .input:focus { border-color: var(--accent); }
 .input::placeholder { color: var(--text-3); }
-select.input option {
+select.input option, select.input optgroup {
   background: #1a1a24;
   color: var(--text-1);
+}
+select.input optgroup {
+  color: var(--text-3);
+  font-weight: 600;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 .input-label { display: block; font-size: 11px; font-weight: 500; color: var(--text-2); margin-bottom: 5px; }
 
