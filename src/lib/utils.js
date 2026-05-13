@@ -6,6 +6,45 @@ export function peso(n) {
   return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// ─── Unit conversion for pricelist / costing ──────────────────
+const UNIT_CONVERSION = {
+  kg:    { label: 'per g',    factor: 1000 },
+  L:     { label: 'per ml',   factor: 1000 },
+  g:     { label: 'per g',    factor: 1 },
+  ml:    { label: 'per ml',   factor: 1 },
+  pc:    { label: 'per pc',   factor: 1 },
+  pack:  { label: 'per pack', factor: 1 },
+  bag:   { label: 'per bag',  factor: 1 },
+  box:   { label: 'per box',  factor: 1 },
+  dozen: { label: 'per pc',   factor: 12 },
+};
+
+const UNIT_OPTIONS = [
+  { value: 'kg',    label: 'Kilogram (kg)' },
+  { value: 'g',     label: 'Gram (g)' },
+  { value: 'L',     label: 'Liter (L)' },
+  { value: 'ml',    label: 'Milliliter (ml)' },
+  { value: 'pc',    label: 'Piece (pc)' },
+  { value: 'pack',  label: 'Pack' },
+  { value: 'bag',   label: 'Bag' },
+  { value: 'box',   label: 'Box' },
+  { value: 'dozen', label: 'Dozen' },
+];
+
+export function getPricePerBaseUnit(qty, unit, price) {
+  const conv = UNIT_CONVERSION[unit];
+  if (!conv) return { price: 0, label: 'per unit' };
+  const totalBaseUnits = (qty || 0) * conv.factor;
+  if (totalBaseUnits <= 0) return { price: 0, label: conv.label };
+  return { price: price / totalBaseUnits, label: conv.label };
+}
+
+export function getUnitLabel(unit) {
+  return UNIT_CONVERSION[unit]?.label || 'per unit';
+}
+
+export { UNIT_CONVERSION, UNIT_OPTIONS };
+
 // ─── Employee name helpers ─────────────────────────────────────
 /** Returns a display-friendly full name: "firstName lastName" */
 export function getEmployeeDisplayName(emp) {

@@ -34,6 +34,7 @@ export function AppProvider({ children }) {
   const [incomeEntries, setIncomeEntries]       = useState([]);
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
+  const [pricelist, setPricelist]               = useState([]);
   const [loading, setLoading]                   = useState(true);
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
@@ -49,6 +50,7 @@ export function AppProvider({ children }) {
   const incomeEntriesRef   = useRef(incomeEntries);   incomeEntriesRef.current = incomeEntries;
   const otApprovalsRef     = useRef(otApprovals);     otApprovalsRef.current = otApprovals;
   const lateForgivenRef    = useRef(lateForgivenKeys); lateForgivenRef.current = lateForgivenKeys;
+  const pricelistRef       = useRef(pricelist);       pricelistRef.current = pricelist;
 
   const { user } = useAuth();
   const { isStaff, isOwner, employeeId } = useUserRole();
@@ -135,7 +137,7 @@ export function AppProvider({ children }) {
           setEmployees(migratedEmp);
 
           // Load everything else in parallel
-          const [staffData, txData, liData, expData, incData, otData, lfData] = await Promise.all([
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData] = await Promise.all([
             getFromFirestore('staffRecords'),
             getFromFirestore('transactions'),
             getFromFirestore('lineItems'),
@@ -143,6 +145,7 @@ export function AppProvider({ children }) {
             getFromFirestore('incomeEntries'),
             getFromFirestore('otApprovals'),
             getFromFirestore('lateForgivenKeys'),
+            getFromFirestore('pricelist'),
           ]);
 
           if (staffData?.length)  setStaffRecords(staffData);
@@ -152,6 +155,7 @@ export function AppProvider({ children }) {
           if (incData?.length)    setIncomeEntries(incData);
           if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
           if (lfData?.length)     setLateForgivenKeys(lfData);
+          if (plData?.length)     setPricelist(plData);
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -175,6 +179,7 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -460,6 +465,24 @@ export function AppProvider({ children }) {
     if (user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
   }
 
+  // ─── Pricelist ─────────────────────────────────────────────
+  function addPricelistItem(entry) {
+    const item = { ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() };
+    setPricelist(prev => [...prev, item]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_add', entry.name || '', { id: item.id });
+  }
+
+  function updatePricelistItem(id, updates) {
+    setPricelist(prev => prev.map(p => p.id === id ? { ...p, ...updates } : p));
+    if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_edit', updates.name || '', { id });
+  }
+
+  function deletePricelistItem(id) {
+    const item = pricelistRef.current.find(p => p.id === id);
+    setPricelist(prev => prev.filter(p => p.id !== id));
+    if (user && item) logAction(user.uid, user.email, user.displayName, 'pricelist_delete', item.name || '', { id });
+  }
+
   function addAdjustment(empId, adjustment) {
     const emp = employees.find(e => e.id === empId);
     setEmployees(prev => prev.map(e => {
@@ -572,6 +595,10 @@ export function AppProvider({ children }) {
       updateEmployeeRate: guard(updateEmployeeRate),
       saveWeekSchedule: guard(saveWeekSchedule),
       getWeekSchedule,
+      pricelist,
+      addPricelistItem: guard(addPricelistItem),
+      updatePricelistItem: guard(updatePricelistItem),
+      deletePricelistItem: guard(deletePricelistItem),
       addExpense: guard(addExpense),
       deleteExpense: guard(deleteExpense),
       addIncomeEntry: guard(addIncomeEntry),

@@ -342,6 +342,16 @@ input[type="time"]::-webkit-calendar-picker-indicator:hover {
 @media (min-width: 640px) {
   .modal-overlay { align-items: center; }
   .modal-content { border-radius: var(--radius-lg); max-height: 85vh; }
+
+  /* Pricelist modal — centered on desktop */
+  .pricelist-modal {
+    align-items: center !important;
+  }
+  .pricelist-modal > div {
+    border-radius: var(--radius-lg) !important;
+    max-width: 480px !important;
+    margin: auto;
+  }
 }
 
 /* Employee Profile Modal Responsive Layout */
