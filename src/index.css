@@ -646,6 +646,22 @@ tbody tr:hover { background: var(--surface); }
 }
 .bottom-nav-item.active { color: var(--accent-soft); }
 
+/* ─── Page transition loading ────────────────────────────── */
+.page-loading {
+  display: flex; align-items: center; justify-content: center;
+  padding: 80px 0;
+}
+.page-loading-bar {
+  width: 40px; height: 3px;
+  border-radius: 2px;
+  background: var(--glass-border);
+  animation: pageLoadingPulse 0.8s ease-in-out infinite;
+}
+@keyframes pageLoadingPulse {
+  0%, 100% { opacity: 0.3; transform: scaleX(1); }
+  50%      { opacity: 1;   transform: scaleX(2); }
+}
+
 /* ─── Utilities ──────────────────────────────────────────── */
 .flex { display: flex; } .flex-col { flex-direction: column; }
 .items-center { align-items: center; } .justify-between { justify-content: space-between; }

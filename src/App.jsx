@@ -1,22 +1,31 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import FloatingBottomNav from './components/FloatingBottomNav';
 import NotAuthorizedScreen from './components/NotAuthorizedScreen';
-import Dashboard from './pages/Dashboard';
-import SalesTracking from './pages/SalesTracking';
-import Attendance from './pages/Attendance';
-import AttendanceTest from './pages/AttendanceTest';
-import Payroll from './pages/Payroll';
-import Login from './pages/Login';
-import MyAttendance from './pages/MyAttendance';
-import MyPayslips from './pages/MyPayslips';
-import MyProfile from './pages/MyProfile';
-import UserManagement from './pages/UserManagement';
 import { useAuth } from './context/AuthContext';
 import { useApp } from './context/AppContext';
 import { useUserRole } from './context/UserRoleContext';
+
+// Lazy-loaded pages — code split per route for faster navigation
+const Dashboard       = React.lazy(() => import('./pages/Dashboard'));
+const SalesTracking   = React.lazy(() => import('./pages/SalesTracking'));
+const Attendance      = React.lazy(() => import('./pages/Attendance'));
+const AttendanceTest  = React.lazy(() => import('./pages/AttendanceTest'));
+const Payroll         = React.lazy(() => import('./pages/Payroll'));
+const Login           = React.lazy(() => import('./pages/Login'));
+const MyAttendance    = React.lazy(() => import('./pages/MyAttendance'));
+const MyPayslips      = React.lazy(() => import('./pages/MyPayslips'));
+const MyProfile       = React.lazy(() => import('./pages/MyProfile'));
+const UserManagement  = React.lazy(() => import('./pages/UserManagement'));
+
+// Subtle inline skeleton for page transitions
+const PageLoading = () => (
+  <div className="page-loading">
+    <div className="page-loading-bar" />
+  </div>
+);
 
 // ─── Error Boundary — prevents blank page on render crash ────
 class ErrorBoundary extends React.Component {
@@ -167,8 +176,9 @@ const STAFF_BOTTOM_NAV = [
 
 function OwnerRoutes() {
   return (
-    <Routes>
-      <Route path="/"                          element={<Dashboard />} />
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        <Route path="/"                          element={<Dashboard />} />
       <Route path="/sales"                     element={<SalesTracking />} />
       <Route path="/inventory/stock"           element={<Placeholder name="Stock & Supplies" />} />
       <Route path="/inventory/pricelist"       element={<Placeholder name="Pricelist" />} />
@@ -182,18 +192,21 @@ function OwnerRoutes() {
       <Route path="/payroll"                   element={<Payroll />} />
 	            <Route path="/settings/users"            element={<UserManagement />} />
       <Route path="*"                          element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }
 
 function StaffRoutes() {
   return (
-    <Routes>
-      <Route path="/my-attendance" element={<MyAttendance />} />
-      <Route path="/my-payslips"   element={<MyPayslips />} />
-      <Route path="/my-profile"    element={<MyProfile />} />
-      <Route path="*"              element={<Navigate to="/my-attendance" replace />} />
-    </Routes>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        <Route path="/my-attendance" element={<MyAttendance />} />
+        <Route path="/my-payslips"   element={<MyPayslips />} />
+        <Route path="/my-profile"    element={<MyProfile />} />
+        <Route path="*"              element={<Navigate to="/my-attendance" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
