@@ -608,7 +608,7 @@ tbody tr:hover { background: var(--surface); }
 }
 
 .floating-nav-item.active .floating-nav-icon {
-  transform: translateY(-18px);
+  transform: translateY(-17px);
   z-index: 3;
   color: #fff;
 }
