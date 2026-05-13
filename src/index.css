@@ -581,12 +581,16 @@ tbody tr:hover { background: var(--surface); }
   flex: 1;
   min-width: 0;
   color: #7A7A80;
-  text-decoration: none;
   font-size: 10px;
   font-weight: 500;
+  font-family: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
   transition: color 0.2s ease, transform 0.2s ease;
   z-index: 2;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .floating-nav-icon {
