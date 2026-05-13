@@ -1,0 +1,578 @@
+import React, { useState, useMemo } from 'react';
+import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { peso, getPricePerBaseUnit, UNIT_OPTIONS } from '../lib/utils';
+
+const CATEGORY_OPTS = ['Kitchen', 'Bar/Cafe', 'Bakery'];
+const CAT_FILTERS = [
+  { value: '', label: 'All' },
+  { value: 'Kitchen', label: 'Kitchen' },
+  { value: 'Bar/Cafe', label: 'Bar/Cafe' },
+  { value: 'Bakery', label: 'Bakery' },
+];
+const LOG_TYPES = [
+  { value: 'in', label: 'Stock In', icon: ArrowDown, color: 'var(--green)' },
+  { value: 'out', label: 'Stock Out', icon: ArrowUp, color: 'var(--red)' },
+  { value: 'adjust', label: 'Set Count', icon: RotateCcw, color: 'var(--accent)' },
+];
+
+function parseCategories(raw) {
+  if (!raw) return [];
+  return raw.split(',').map(s => s.trim()).filter(Boolean);
+}
+
+const emptyForm = { name: '', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
+
+export default function StockSupplies() {
+  const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist } = useApp();
+  const [filterCat, setFilterCat] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [animateOut, setAnimateOut] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  // Stock update modal
+  const [updateItem, setUpdateItem] = useState(null);
+  const [logType, setLogType] = useState('in');
+  const [logQty, setLogQty] = useState('');
+  const [logNote, setLogNote] = useState('');
+
+  // History view
+  const [historyItem, setHistoryItem] = useState(null);
+
+  const filtered = useMemo(() => {
+    if (!filterCat) return stockItems;
+    return stockItems.filter(s => {
+      const cats = parseCategories(s.category);
+      return cats.includes(filterCat);
+    });
+  }, [stockItems, filterCat]);
+
+  const logsForItem = useMemo(() => {
+    if (!historyItem) return [];
+    return stockLogs.filter(l => l.stockItemId === historyItem.id);
+  }, [stockLogs, historyItem]);
+
+  const lowStockItems = useMemo(() => {
+    return filtered.filter(s => s.lowStockThreshold > 0 && (s.currentStock || 0) <= s.lowStockThreshold);
+  }, [filtered]);
+
+  const closeForm = () => { setAnimateOut(true); setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200); };
+  const openAdd = () => { setEditingId(null); setForm(emptyForm); setAnimateOut(false); setShowForm(true); };
+  const openEdit = (item) => {
+    setEditingId(item.id);
+    setForm({
+      name: item.name || '',
+      categories: parseCategories(item.category),
+      unit: item.unit || 'kg',
+      currentStock: item.currentStock != null ? String(item.currentStock) : '0',
+      lowStockThreshold: item.lowStockThreshold ? String(item.lowStockThreshold) : '',
+      pricelistId: item.pricelistId || '',
+    });
+    setAnimateOut(false);
+    setShowForm(true);
+  };
+
+  const toggleCat = (cat) => {
+    setForm(f => ({ ...f, categories: f.categories.includes(cat) ? f.categories.filter(c => c !== cat) : [...f.categories, cat] }));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const entry = {
+      name: form.name.trim(),
+      category: form.categories.join(','),
+      unit: form.pricelistId
+        ? (pricelist.find(p => p.id === form.pricelistId)?.packageUnit || form.unit)
+        : form.unit,
+      currentStock: parseFloat(form.currentStock) || 0,
+      lowStockThreshold: form.lowStockThreshold ? parseFloat(form.lowStockThreshold) : 0,
+      pricelistId: form.pricelistId || '',
+    };
+    if (!entry.name) return;
+    if (editingId) { updateStockItem(editingId, entry); }
+    else { addStockItem(entry); }
+    closeForm();
+  };
+
+  const handleDelete = (id) => { deleteStockItem(id); setConfirmDelete(null); };
+
+  const openUpdate = (item) => {
+    setUpdateItem(item);
+    setLogType('in');
+    setLogQty('');
+    setLogNote('');
+  };
+
+  const handleLogSubmit = (e) => {
+    e.preventDefault();
+    const qty = parseFloat(logQty);
+    if (!qty || qty <= 0) return;
+    addStockLog({ stockItemId: updateItem.id, type: logType, quantity: qty, note: logNote.trim() });
+    setUpdateItem(null);
+  };
+
+  const getUnitLabel = (item) => {
+    const conv = { kg: 'g', L: 'ml', g: 'g', ml: 'ml' };
+    return conv[item.unit] || item.unit || '';
+  };
+
+  const formatStock = (item) => {
+    const unit = getUnitLabel(item);
+    const val = (item.currentStock || 0);
+    if (item.unit === 'kg' || item.unit === 'L') {
+      return `${val.toLocaleString('en-PH')} ${unit}`;
+    }
+    return `${val} ${unit}`;
+  };
+
+  return (
+    <div>
+      {/* Header */}
+      <div className="page-header">
+        <div>
+          <div className="page-title">Stock &amp; Supplies</div>
+          <div className="page-subtitle">
+            {stockItems.length} item{stockItems.length !== 1 ? 's' : ''}
+            {lowStockItems.length > 0 && (
+              <span style={{ color: 'var(--red)', marginLeft: 8, fontWeight: 600 }}>
+                · {lowStockItems.length} low stock
+              </span>
+            )}
+          </div>
+        </div>
+        <button className="btn btn-ghost btn-sm" onClick={openAdd} style={{ color: 'var(--accent)' }}>
+          <Plus size={14} /> Add Item
+        </button>
+      </div>
+
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Category filter chips */}
+        {stockItems.length > 0 && (
+          <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+            {CAT_FILTERS.map(cat => (
+              <button key={cat.value} onClick={() => setFilterCat(cat.value)} style={{
+                flexShrink: 0, padding: '6px 14px', borderRadius: 99,
+                border: `1px solid ${filterCat === cat.value ? 'var(--accent)' : 'var(--border)'}`,
+                background: filterCat === cat.value ? 'var(--accent-light)' : 'var(--surface)',
+                color: filterCat === cat.value ? 'var(--accent)' : 'var(--text-2)',
+                fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
+              }}>{cat.label}</button>
+            ))}
+          </div>
+        )}
+
+        {/* Low stock warning banner */}
+        {lowStockItems.length > 0 && (
+          <div style={{ padding: '10px 14px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={16} color="var(--red)" />
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--red)' }}>
+              {lowStockItems.length} item{lowStockItems.length !== 1 ? 's' : ''} below threshold — {lowStockItems.map(s => s.name).join(', ')}
+            </span>
+          </div>
+        )}
+
+        {/* Empty state */}
+        {stockItems.length === 0 && (
+          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+            <div><Package size={40} color="var(--text-3)" style={{ marginBottom: 12 }} /></div>
+            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)', marginBottom: 6 }}>No stock items yet</div>
+            <div style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 16 }}>
+              Add ingredients and supplies to start tracking inventory.
+            </div>
+            <button className="btn btn-sm" onClick={openAdd} style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
+              <Plus size={14} /> Add Item
+            </button>
+          </div>
+        )}
+
+        {/* ── MOBILE: Card list ── */}
+        {filtered.length > 0 && (
+          <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filtered.map(item => {
+              const isLow = item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold;
+              return (
+                <div key={item.id} className="card" style={{
+                  padding: 12, display: 'flex', flexDirection: 'column', gap: 8,
+                  borderColor: isLow ? 'rgba(240,128,128,0.3)' : undefined,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-1)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {item.name}
+                        {isLow && <AlertTriangle size={14} color="var(--red)" />}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{formatStock(item)}</div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: isLow ? 'var(--red)' : 'var(--accent)' }}>
+                        {(item.currentStock || 0).toLocaleString('en-PH')}
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{getUnitLabel(item)}</div>
+                    </div>
+                  </div>
+
+                  {/* Stock level bar */}
+                  <div style={{ height: 4, borderRadius: 2, background: 'var(--surface-2)', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', borderRadius: 2, transition: 'width 0.3s',
+                      background: isLow ? 'var(--red)' : 'var(--accent)',
+                      width: item.lowStockThreshold > 0
+                        ? `${Math.min(100, ((item.currentStock || 0) / (item.lowStockThreshold * 3)) * 100)}%`
+                        : `${Math.min(100, (item.currentStock || 0) / 10)}%`
+                    }} />
+                  </div>
+
+                  {parseCategories(item.category).length > 0 && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {parseCategories(item.category).map(cat => (
+                        <span key={cat} style={{ padding: '2px 8px', borderRadius: 99, background: 'var(--accent-light)', color: 'var(--accent)', fontSize: 10, fontWeight: 600 }}>{cat}</span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                    <button onClick={() => setHistoryItem(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                      <History size={12} /> Log
+                    </button>
+                    <button onClick={() => openUpdate(item)} style={{ padding: '6px 10px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600 }}>
+                      Update
+                    </button>
+                    <button onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                      <Edit2 size={12} />
+                    </button>
+                    <button onClick={() => setConfirmDelete(item.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ── DESKTOP: Table ── */}
+        {filtered.length > 0 && (
+          <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Category</th>
+                    <th>Unit</th>
+                    <th>Current Stock</th>
+                    <th>Threshold</th>
+                    <th>Status</th>
+                    <th style={{ width: 160 }}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map(item => {
+                    const isLow = item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold;
+                    return (
+                      <tr key={item.id} style={{ background: isLow ? 'rgba(240,128,128,0.04)' : undefined }}>
+                        <td style={{ fontWeight: 600, color: 'var(--text-1)' }}>
+                          {item.name}
+                          {isLow && <AlertTriangle size={13} color="var(--red)" style={{ marginLeft: 6, verticalAlign: 'middle' }} />}
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                            {parseCategories(item.category).map(cat => (
+                              <span key={cat} style={{ padding: '2px 8px', borderRadius: 99, background: 'var(--accent-light)', color: 'var(--accent)', fontSize: 10, fontWeight: 600 }}>{cat}</span>
+                            ))}
+                          </div>
+                        </td>
+                        <td style={{ color: 'var(--text-2)' }}>{getUnitLabel(item)}</td>
+                        <td style={{ fontWeight: 700, color: isLow ? 'var(--red)' : 'var(--text-1)' }}>
+                          {(item.currentStock || 0).toLocaleString('en-PH')}
+                        </td>
+                        <td style={{ color: 'var(--text-2)' }}>
+                          {item.lowStockThreshold ? item.lowStockThreshold.toLocaleString('en-PH') : '—'}
+                        </td>
+                        <td>
+                          {isLow ? (
+                            <span className="badge badge-red">Low Stock</span>
+                          ) : <span className="badge badge-green">OK</span>}
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <button onClick={() => setHistoryItem(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                              <History size={11} />
+                            </button>
+                            <button onClick={() => openUpdate(item)} style={{ padding: '4px 10px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', fontSize: 10, fontWeight: 600 }}>
+                              Update
+                            </button>
+                            <button onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                              <Edit2 size={11} />
+                            </button>
+                            <button onClick={() => setConfirmDelete(item.id)} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Add / Edit Stock Item Modal ── */}
+      {showForm && (
+        <div className={`pricelist-modal${animateOut ? ' pricelist-modal-out' : ''}`} style={{
+          position: 'fixed', inset: 0, zIndex: 9999,
+          display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+          background: animateOut ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.6)',
+          backdropFilter: 'blur(4px)',
+          padding: '16px',
+          transition: 'background 0.2s ease',
+        }} onClick={closeForm}>
+          <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${animateOut ? ' pricelist-modal-content-out' : ''}`} style={{
+            background: 'var(--bg-2)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
+            padding: '24px 20px 32px', width: '100%', maxWidth: 480,
+            maxHeight: '85vh', overflowY: 'auto',
+            boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
+                {editingId ? 'Edit Item' : 'Add Stock Item'}
+              </h2>
+              <button onClick={closeForm} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+                <X size={15} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label className="input-label">Name *</label>
+                <input autoFocus className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g. Arabica Coffee Beans" required />
+              </div>
+
+              <div>
+                <label className="input-label">Link to Pricelist (optional)</label>
+                <select className="input" value={form.pricelistId} onChange={e => {
+                  const pl = pricelist.find(p => p.id === e.target.value);
+                  setForm(f => ({ ...f, pricelistId: e.target.value, unit: pl ? pl.packageUnit : f.unit }));
+                }}>
+                  <option value="">— None —</option>
+                  {pricelist.map(p => (
+                    <option key={p.id} value={p.id}>{p.name} ({p.packageQty} {p.packageUnit})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="input-label">Category</label>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {CATEGORY_OPTS.map(cat => {
+                    const active = form.categories.includes(cat);
+                    return (
+                      <button key={cat} type="button" onClick={() => toggleCat(cat)} style={{
+                        padding: '7px 14px', borderRadius: 99, fontSize: 12, fontWeight: 600,
+                        cursor: 'pointer', transition: 'all 0.15s',
+                        border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                        background: active ? 'var(--accent-light)' : 'var(--surface)',
+                        color: active ? 'var(--accent)' : 'var(--text-2)',
+                      }}>{cat}</button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="input-label">Unit</label>
+                  <select className="input" value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}>
+                    {UNIT_OPTIONS.map(u => (
+                      <option key={u.value} value={u.value}>{u.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="input-label">Initial Stock</label>
+                  <input type="number" className="input no-spinner" step="any" min="0" value={form.currentStock}
+                    onChange={e => setForm(f => ({ ...f, currentStock: e.target.value }))} placeholder="0" />
+                </div>
+              </div>
+
+              <div>
+                <label className="input-label">Low Stock Threshold</label>
+                <input type="number" className="input no-spinner" step="any" min="0" value={form.lowStockThreshold}
+                  onChange={e => setForm(f => ({ ...f, lowStockThreshold: e.target.value }))}
+                  placeholder="Alert when stock drops below this amount" />
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm">Cancel</button>
+                <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
+                  {editingId ? 'Save Changes' : 'Add Item'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Update Stock Modal ── */}
+      {updateItem && (
+        <div className="pricelist-modal" style={{
+          position: 'fixed', inset: 0, zIndex: 9999,
+          display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+          background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '16px',
+        }} onClick={() => setUpdateItem(null)}>
+          <div onClick={e => e.stopPropagation()} className="pricelist-modal-content" style={{
+            background: 'var(--bg-2)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
+            padding: '24px 20px 32px', width: '100%', maxWidth: 420,
+            maxHeight: '85vh', overflowY: 'auto',
+            boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>Update Stock</h2>
+              <button onClick={() => setUpdateItem(null)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 16 }}>
+              {updateItem.name} · Current: <strong style={{ color: 'var(--text-1)' }}>{formatStock(updateItem)}</strong>
+            </div>
+
+            <form onSubmit={handleLogSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label className="input-label">Type</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {LOG_TYPES.map(t => {
+                    const Icon = t.icon;
+                    return (
+                      <button key={t.value} type="button" onClick={() => setLogType(t.value)} style={{
+                        flex: 1, padding: '10px 8px', borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+                        border: `1px solid ${logType === t.value ? t.color : 'var(--border)'}`,
+                        background: logType === t.value ? 'var(--surface-2)' : 'var(--surface)',
+                        color: logType === t.value ? t.color : 'var(--text-2)',
+                        cursor: 'pointer', transition: 'all 0.15s', fontSize: 11, fontWeight: 600,
+                      }}>
+                        <Icon size={16} /> {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="input-label">
+                  {logType === 'adjust' ? 'Set count to' : 'Quantity'} ({getUnitLabel(updateItem)})
+                </label>
+                <input autoFocus type="number" className="input no-spinner" step="any" min="0"
+                  value={logQty} onChange={e => setLogQty(e.target.value)}
+                  placeholder={logType === 'adjust' ? 'Exact count' : 'Amount'} required />
+              </div>
+
+              <div>
+                <label className="input-label">Note (optional)</label>
+                <input className="input" value={logNote} onChange={e => setLogNote(e.target.value)}
+                  placeholder={logType === 'in' ? 'e.g. Weekly delivery' : logType === 'out' ? 'e.g. Morning prep' : 'e.g. End-of-day count'} />
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button type="button" onClick={() => setUpdateItem(null)} className="btn btn-ghost btn-sm">Cancel</button>
+                <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>Update</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── History / Log Panel ── */}
+      {historyItem && (
+        <div className="pricelist-modal" style={{
+          position: 'fixed', inset: 0, zIndex: 9999,
+          display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+          background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '16px',
+        }} onClick={() => setHistoryItem(null)}>
+          <div onClick={e => e.stopPropagation()} className="pricelist-modal-content" style={{
+            background: 'var(--bg-2)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
+            padding: '24px 20px 32px', width: '100%', maxWidth: 480,
+            maxHeight: '75vh', overflowY: 'auto',
+            boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>{historyItem.name}</h2>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>Stock Log</div>
+              </div>
+              <button onClick={() => setHistoryItem(null)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+                <X size={15} />
+              </button>
+            </div>
+
+            {logsForItem.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-3)', fontSize: 13 }}>No log entries yet.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {logsForItem.map(log => {
+                  const typeCfg = LOG_TYPES.find(t => t.value === log.type);
+                  const Icon = typeCfg?.icon || RotateCcw;
+                  return (
+                    <div key={log.id} style={{
+                      display: 'flex', alignItems: 'center', gap: 10,
+                      padding: '10px 12px', background: 'var(--surface)', borderRadius: 10,
+                      border: '1px solid var(--border)',
+                    }}>
+                      <div style={{ width: 30, height: 30, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface-2)', color: typeCfg?.color || 'var(--text-2)', flexShrink: 0 }}>
+                        <Icon size={14} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)' }}>
+                          {log.type === 'in' ? '+' : log.type === 'out' ? '−' : '='}{log.quantity} {getUnitLabel(historyItem)}
+                        </div>
+                        {log.note && <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 1 }}>{log.note}</div>}
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{new Date(log.createdAt).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</div>
+                        <div style={{ fontSize: 9, color: 'var(--text-3)' }}>{log.createdBy}</div>
+                      </div>
+                      <button onClick={() => deleteStockLog(log.id)} style={{ padding: '4px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', borderRadius: 4, flexShrink: 0 }}
+                        onMouseEnter={e => { e.currentTarget.style.color = 'var(--red)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-3)'; }}>
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Delete Confirmation ── */}
+      {confirmDelete && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 9999,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: 16,
+        }} onClick={() => setConfirmDelete(null)}>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: 'var(--bg-2)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius)', padding: '24px', maxWidth: 360, width: '100%',
+            boxShadow: '0 16px 48px rgba(0,0,0,0.6)', textAlign: 'center',
+          }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)', marginBottom: 8 }}>Delete this item?</div>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 16 }}>This cannot be undone.</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+              <button onClick={() => setConfirmDelete(null)} className="btn btn-ghost btn-sm">Cancel</button>
+              <button onClick={() => handleDelete(confirmDelete)} className="btn btn-sm" style={{ background: 'var(--red)', color: '#fff', border: 'none' }}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

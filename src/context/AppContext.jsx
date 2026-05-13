@@ -35,6 +35,8 @@ export function AppProvider({ children }) {
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
   const [pricelist, setPricelist]               = useState([]);
+  const [stockItems, setStockItems]             = useState([]);
+  const [stockLogs, setStockLogs]               = useState([]);
   const [loading, setLoading]                   = useState(true);
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
@@ -51,6 +53,8 @@ export function AppProvider({ children }) {
   const otApprovalsRef     = useRef(otApprovals);     otApprovalsRef.current = otApprovals;
   const lateForgivenRef    = useRef(lateForgivenKeys); lateForgivenRef.current = lateForgivenKeys;
   const pricelistRef       = useRef(pricelist);       pricelistRef.current = pricelist;
+  const stockItemsRef      = useRef(stockItems);      stockItemsRef.current = stockItems;
+  const stockLogsRef       = useRef(stockLogs);       stockLogsRef.current = stockLogs;
 
   const { user } = useAuth();
   const { isStaff, isOwner, employeeId } = useUserRole();
@@ -137,7 +141,7 @@ export function AppProvider({ children }) {
           setEmployees(migratedEmp);
 
           // Load everything else in parallel
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData] = await Promise.all([
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData] = await Promise.all([
             getFromFirestore('staffRecords'),
             getFromFirestore('transactions'),
             getFromFirestore('lineItems'),
@@ -146,6 +150,8 @@ export function AppProvider({ children }) {
             getFromFirestore('otApprovals'),
             getFromFirestore('lateForgivenKeys'),
             getFromFirestore('pricelist'),
+            getFromFirestore('stockItems'),
+            getFromFirestore('stockLogs'),
           ]);
 
           if (staffData?.length)  setStaffRecords(staffData);
@@ -156,6 +162,8 @@ export function AppProvider({ children }) {
           if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
           if (lfData?.length)     setLateForgivenKeys(lfData);
           if (plData?.length)     setPricelist(plData);
+          if (siData?.length)     setStockItems(siData);
+          if (slData?.length)     setStockLogs(slData);
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -180,6 +188,8 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -483,6 +493,55 @@ export function AppProvider({ children }) {
     if (user && item) logAction(user.uid, user.email, user.displayName, 'pricelist_delete', item.name || '', { id });
   }
 
+  // ─── Stock Items ──────────────────────────────────────────
+  function addStockItem(entry) {
+    const item = { ...entry, id: Date.now().toString(), currentStock: entry.currentStock || 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    setStockItems(prev => [...prev, item]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_add', entry.name || '', { id: item.id });
+  }
+
+  function updateStockItem(id, updates) {
+    setStockItems(prev => prev.map(s => s.id === id ? { ...s, ...updates, updatedAt: new Date().toISOString() } : s));
+    if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_edit', updates.name || '', { id });
+  }
+
+  function deleteStockItem(id) {
+    const item = stockItemsRef.current.find(s => s.id === id);
+    setStockItems(prev => prev.filter(s => s.id !== id));
+    if (user && item) logAction(user.uid, user.email, user.displayName, 'stock_item_delete', item.name || '', { id });
+  }
+
+  // ─── Stock Logs ───────────────────────────────────────────
+  function addStockLog(entry) {
+    const log = { ...entry, id: Date.now().toString(), createdBy: user?.displayName || user?.email || 'Unknown', createdAt: new Date().toISOString() };
+    setStockLogs(prev => [log, ...prev]);
+    // Auto-update the stock item's currentStock
+    const qty = entry.quantity || 0;
+    if (entry.type === 'in') {
+      setStockItems(prev => prev.map(s => s.id === entry.stockItemId ? { ...s, currentStock: (s.currentStock || 0) + qty, updatedAt: new Date().toISOString() } : s));
+    } else if (entry.type === 'out') {
+      setStockItems(prev => prev.map(s => s.id === entry.stockItemId ? { ...s, currentStock: Math.max(0, (s.currentStock || 0) - qty), updatedAt: new Date().toISOString() } : s));
+    } else if (entry.type === 'adjust') {
+      setStockItems(prev => prev.map(s => s.id === entry.stockItemId ? { ...s, currentStock: qty, updatedAt: new Date().toISOString() } : s));
+    }
+    if (user) logAction(user.uid, user.email, user.displayName, 'stock_log_add', `${entry.type} ${entry.quantity}`, { stockItemId: entry.stockItemId });
+  }
+
+  function deleteStockLog(id) {
+    const log = stockLogsRef.current.find(l => l.id === id);
+    if (log) {
+      // Reverse the stock change
+      const qty = log.quantity || 0;
+      if (log.type === 'in') {
+        setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: Math.max(0, (s.currentStock || 0) - qty), updatedAt: new Date().toISOString() } : s));
+      } else if (log.type === 'out') {
+        setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: (s.currentStock || 0) + qty, updatedAt: new Date().toISOString() } : s));
+      }
+    }
+    setStockLogs(prev => prev.filter(l => l.id !== id));
+    if (user && log) logAction(user.uid, user.email, user.displayName, 'stock_log_delete', '', { id, stockItemId: log.stockItemId });
+  }
+
   function addAdjustment(empId, adjustment) {
     const emp = employees.find(e => e.id === empId);
     setEmployees(prev => prev.map(e => {
@@ -599,6 +658,12 @@ export function AppProvider({ children }) {
       addPricelistItem: guard(addPricelistItem),
       updatePricelistItem: guard(updatePricelistItem),
       deletePricelistItem: guard(deletePricelistItem),
+      stockItems, stockLogs,
+      addStockItem: guard(addStockItem),
+      updateStockItem: guard(updateStockItem),
+      deleteStockItem: guard(deleteStockItem),
+      addStockLog, // staff can log stock changes
+      deleteStockLog: guard(deleteStockLog),
       addExpense: guard(addExpense),
       deleteExpense: guard(deleteExpense),
       addIncomeEntry: guard(addIncomeEntry),
