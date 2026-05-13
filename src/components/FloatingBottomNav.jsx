@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
 const CIRCLE_SIZE = 52;
@@ -6,34 +6,41 @@ const CUTOUT_R = CIRCLE_SIZE / 2 + 2;
 
 export default function FloatingBottomNav({ items }) {
   const navRef = useRef(null);
-  const [cutoutX, setCutoutX] = useState(null);
+  const [navWidth, setNavWidth] = useState(0);
   const location = useLocation();
 
-  const measure = useCallback(() => {
-    const el = navRef.current?.querySelector('.floating-nav-item.active');
-    if (el && navRef.current) {
-      const navRect = navRef.current.getBoundingClientRect();
-      const itemRect = el.getBoundingClientRect();
-      setCutoutX(itemRect.left + itemRect.width / 2 - navRect.left);
+  // Keep track of navbar pixel width via ResizeObserver
+  const refCallback = useCallback(node => {
+    if (node) {
+      navRef.current = node;
+      setNavWidth(node.offsetWidth);
     }
   }, []);
 
   useEffect(() => {
-    // Measure after paint so layout is settled
-    const raf = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(raf);
-  }, [location.pathname, items, measure]);
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(entries => {
+      setNavWidth(entries[0].contentRect.width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-  // Also measure on resize
-  useEffect(() => {
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [measure]);
+  // Compute cutout position from active index — no DOM measurement needed
+  const activeIndex = items.findIndex(item => {
+    const path = location.pathname;
+    return path === item.to || (item.to !== '/' && path.startsWith(item.to));
+  });
+
+  const cutoutX = navWidth > 0 && activeIndex >= 0
+    ? (activeIndex + 0.5) * (navWidth / items.length)
+    : null;
 
   return (
     <nav
       className="floating-bottom-nav"
-      ref={navRef}
+      ref={refCallback}
       style={
         cutoutX != null
           ? {
@@ -59,7 +66,6 @@ export default function FloatingBottomNav({ items }) {
         ))}
       </div>
 
-      {/* Elevated active circle — sits in the cutout and extends above */}
       {cutoutX != null && (
         <span
           className="floating-nav-circle"
