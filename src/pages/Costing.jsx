@@ -474,19 +474,19 @@ export default function Costing() {
           transition: 'background 0.2s ease',
         }} onClick={closeForm}>
           <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${animateOut ? ' pricelist-modal-content-out' : ''}`} style={{
-            background: '#121212', border: '1px solid rgba(255,255,255,0.08)',
+            background: 'var(--bg-2)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
             width: '100%', maxWidth: 1100, maxHeight: '95vh',
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
             boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
           }}>
             {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px', borderBottom: '1px solid rgba(255,255,255,0.05)', flexShrink: 0 }}>
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: '#fff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
                 {editingId ? 'Edit Recipe Costing' : 'New Recipe Costing'}
               </h2>
-              <button onClick={closeForm} style={{ color: 'rgba(255,255,255,0.5)', background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X size={20} />
+              <button onClick={closeForm} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+                <X size={15} />
               </button>
             </div>
 
@@ -497,12 +497,12 @@ export default function Costing() {
                 <div style={{ flex: '1 1 0', padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <div>
-                      <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Recipe Name *</label>
+                      <label className="input-label">Recipe Name *</label>
                       <input autoFocus className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                         placeholder="e.g. Carbonara" required />
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Department</label>
+                      <label className="input-label">Department</label>
                       <select className="input" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
                         {CATEGORY_OPTS.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
@@ -513,12 +513,12 @@ export default function Costing() {
                   {form.type === 'batch' && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                       <div>
-                        <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Yield (pcs per batch)</label>
+                        <label className="input-label">Yield (pcs per batch)</label>
                         <input type="number" className="input no-spinner" step="1" min="1" value={form.yield}
                           onChange={e => setForm(f => ({ ...f, yield: e.target.value }))} placeholder="24" />
                       </div>
                       <div>
-                        <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Type</label>
+                        <label className="input-label">Type</label>
                         <select className="input" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
                           {TYPE_OPTS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                         </select>
@@ -528,10 +528,10 @@ export default function Costing() {
 
                   {/* Ingredients section */}
                   <div>
-                    <h3 style={{ fontSize: 13, fontWeight: 600, color: '#fff', margin: '0 0 4px' }}>Ingredients</h3>
+                    <h3 style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', margin: '0 0 4px' }}>Ingredients</h3>
 
                     {/* Column labels */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 80px 100px', gap: 10, padding: '0 4px 6px', fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.3)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 80px 100px', gap: 10, padding: '0 4px 6px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                       <span>Ingredient Name</span>
                       <span style={{ textAlign: 'center' }}>Qty</span>
                       <span style={{ textAlign: 'center' }}>Unit</span>
@@ -558,7 +558,7 @@ export default function Costing() {
                         <div key={idx} style={{
                           display: 'grid', gridTemplateColumns: '1fr 80px 80px 100px', gap: 10,
                           alignItems: 'center', padding: '8px 10px',
-                          background: '#1a1a1a', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
+                          background: 'var(--surface)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)',
                           position: 'relative', fontSize: 12,
                         }}>
                           {/* Unified ingredient dropdown */}
@@ -607,8 +607,8 @@ export default function Costing() {
 
                           <button type="button" onClick={() => removeIng(idx)} style={{
                             position: 'absolute', top: -6, right: -6,
-                            width: 18, height: 18, borderRadius: '50%', background: '#333',
-                            border: 'none', cursor: 'pointer', color: '#999', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            width: 18, height: 18, borderRadius: '50%', background: 'var(--surface-2)',
+                            border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                             fontSize: 10, lineHeight: 1,
                           }}><X size={10} /></button>
                         </div>
@@ -617,7 +617,7 @@ export default function Costing() {
 
                       {/* Empty state for ingredients */}
                       {form.ingredients.length === 0 && (
-                        <div style={{ padding: '16px', textAlign: 'center', color: 'rgba(255,255,255,0.2)', fontSize: 12, fontStyle: 'italic', border: '1px dashed rgba(255,255,255,0.08)', borderRadius: 8 }}>
+                        <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-3)', fontSize: 12, fontStyle: 'italic', border: '1px dashed var(--border)', borderRadius: 'var(--radius-sm)' }}>
                           Search and add ingredients to start building your recipe.
                         </div>
                       )}
@@ -626,42 +626,42 @@ export default function Costing() {
                     {/* Add button */}
                     <div style={{ marginTop: 12 }}>
                       <button type="button" onClick={addIng} style={{
-                        display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px',
-                        background: 'transparent', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8,
-                        color: '#5b9cff', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: 6, padding: '9px 14px',
+                        background: 'transparent', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
+                        color: 'var(--accent)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
                       }}><Plus size={14} /> Add Ingredient</button>
                     </div>
                   </div>
                 </div>
 
                 {/* Right Column — Selling Price + Mark Up */}
-                <div style={{ width: 280, borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '24px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
+                <div style={{ width: 280, borderLeft: '1px solid var(--border)', padding: '24px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Selling Price (₱) *</label>
+                    <label className="input-label">Selling Price (₱) *</label>
                     <input type="number" className="input no-spinner" step="0.01" min="0" value={form.sellingPrice}
                       onChange={e => setForm(f => ({ ...f, sellingPrice: e.target.value }))}
-                      placeholder="0.00" style={{ textAlign: 'right', fontFamily: 'monospace' }} />
+                      placeholder="0.00" style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
                   </div>
 
                   {/* Mark Up Summary Box */}
-                  <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 12, padding: '16px' }}>
-                    <h4 style={{ margin: '0 0 12px', fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.6)' }}>Mark Up Summary</h4>
+                  <div style={{ background: 'var(--surface)', borderRadius: 'var(--radius)', padding: '16px' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-2)' }}>Mark Up Summary</h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11 }}>
                       {markups.items.map(({ label, pct, amount }) => (
                         <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ color: 'rgba(255,255,255,0.4)' }}>{label}</span>
+                          <span style={{ color: 'var(--text-2)' }}>{label}</span>
                           <div style={{ display: 'flex', gap: 8 }}>
-                            <span style={{ fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>{peso(amount)}</span>
-                            <span style={{ color: 'rgba(255,255,255,0.25)', minWidth: 36, textAlign: 'right' }}>({pct}%)</span>
+                            <span style={{ fontWeight: 600, color: 'var(--text-1)' }}>{peso(amount)}</span>
+                            <span style={{ color: 'var(--text-3)', minWidth: 36, textAlign: 'right' }}>({pct}%)</span>
                           </div>
                         </div>
                       ))}
                     </div>
-                    <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', marginTop: 12, paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: '#fff' }}>Total Markup</span>
+                    <div style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-1)' }}>Total Markup</span>
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: '#fff' }}>{peso(markups.totalMarkup)}</span>
-                        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.25)', minWidth: 36, textAlign: 'right' }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-1)' }}>{peso(markups.totalMarkup)}</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-3)', minWidth: 36, textAlign: 'right' }}>
                           ({markups.totalMarkup > 0 && ingredientCost > 0 ? (markups.totalMarkup / ingredientCost * 100).toFixed(0) : 0}%)
                         </span>
                       </div>
@@ -670,7 +670,7 @@ export default function Costing() {
 
                   {/* Type selector (compact) */}
                   <div>
-                    <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Recipe Type</label>
+                    <label className="input-label">Recipe Type</label>
                     <select className="input" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
                       {TYPE_OPTS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                     </select>
@@ -679,31 +679,24 @@ export default function Costing() {
               </div>
 
               {/* Footer Bar */}
-              <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', padding: '16px 24px', background: '#0c0c0c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, flexWrap: 'wrap', gap: 16 }}>
+              <div style={{ borderTop: '1px solid var(--border)', padding: '16px 24px', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, flexWrap: 'wrap', gap: 16 }}>
                 <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
                   {[
-                    { label: 'Ingredient Cost', value: peso(ingredientCost), color: '#fff' },
-                    { label: 'Total w/ Mark Up', value: peso(markups.totalWithMarkup), color: '#fff' },
-                    { label: 'Selling Price', value: peso(sp), color: '#fff' },
+                    { label: 'Ingredient Cost', value: peso(ingredientCost), color: 'var(--text-1)' },
+                    { label: 'Total w/ Mark Up', value: peso(markups.totalWithMarkup), color: 'var(--text-1)' },
+                    { label: 'Selling Price', value: peso(sp), color: 'var(--text-1)' },
                     { label: 'Profit', value: peso(profit), color: profit >= 0 ? 'var(--green)' : 'var(--red)' },
                     { label: 'Profit %', value: ingredientCost > 0 && sp > 0 ? `${profitPct.toFixed(0)}%` : '—', color: profitPct >= 0 ? 'var(--blue)' : 'var(--red)' },
                   ].map(({ label, value, color }) => (
                     <div key={label} style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: 8, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'rgba(255,255,255,0.35)', fontWeight: 700, marginBottom: 2 }}>{label}</div>
+                      <div style={{ fontSize: 8, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-3)', fontWeight: 700, marginBottom: 2 }}>{label}</div>
                       <div style={{ fontSize: 13, fontWeight: 700, color }}>{value}</div>
                     </div>
                   ))}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" onClick={closeForm} style={{
-                    padding: '10px 28px', borderRadius: 8, background: '#222',
-                    border: 'none', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                  }}>Cancel</button>
-                  <button type="submit" style={{
-                    padding: '10px 28px', borderRadius: 8, background: '#0084ff',
-                    border: 'none', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                    boxShadow: '0 0 12px rgba(0,132,255,0.2)',
-                  }}>Save Recipe</button>
+                  <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm" style={{ padding: '10px 28px' }}>Cancel</button>
+                  <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none', padding: '10px 28px' }}>Save Recipe</button>
                 </div>
               </div>
             </form>
