@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -116,7 +116,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees } = useApp();
   const { user } = useAuth();
   const userEmail = user?.email || '';
 
@@ -167,6 +167,10 @@ export default function Attendance() {
   // View mode toggle
   const [viewMode, setViewMode] = useState('day'); // 'day' | 'employee'
   const [selectedEmp, setSelectedEmp] = useState(null);
+
+  // ─── Drag and drop employee reorder ───────────────────────────
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
   const showToast = (msg, type) => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
@@ -742,22 +746,64 @@ export default function Attendance() {
                 </tr>
               </thead>
               <tbody>
-                {employees.map(emp => {
+                {employees.map((emp, idx) => {
                   let weeklyPaidMins = 0;
                   let weeklySchedMins = 0;
+                  const isDragging = dragIndex === idx;
+                  const isDragOver = dragOverIndex === idx && dragIndex !== idx;
                   return (
-                    <tr key={emp.id}>
+                    <tr key={emp.id}
+                      draggable
+                      onDragStart={e => {
+                        setDragIndex(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', idx.toString());
+                        e.currentTarget.style.opacity = '0.4';
+                      }}
+                      onDragOver={e => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        setDragOverIndex(idx);
+                      }}
+                      onDragLeave={() => setDragOverIndex(null)}
+                      onDrop={e => {
+                        e.preventDefault();
+                        if (dragIndex !== null && dragIndex !== idx) {
+                          reorderEmployees(dragIndex, idx);
+                        }
+                        setDragIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      onDragEnd={e => {
+                        e.currentTarget.style.opacity = '1';
+                        setDragIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      style={{
+                        opacity: isDragging ? 0.4 : 1,
+                        borderTop: isDragOver ? '2px solid var(--accent)' : '1px solid transparent',
+                        transition: 'opacity 0.15s',
+                      }}
+                    >
                       <td style={{ position: 'sticky', left: 0, background: '#111116', zIndex: 2, borderRight: '1px solid var(--border)', padding: '12px 14px', width: 160, minWidth: 160 }}>
-                        <div 
-                          style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
-                          onClick={() => setProfileEmp(emp)}
-                        >
-                          <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)' }}>
-                            {getEmployeeDisplayName(emp)[0]}
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
-                            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.role || 'Staff'}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            style={{ cursor: 'grab', color: 'var(--text-3)', display: 'flex', alignItems: 'center', flexShrink: 0 }}
+                            onMouseDown={e => e.stopPropagation()}
+                          >
+                            <GripVertical size={14} />
+                          </span>
+                          <div
+                            style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+                            onClick={() => setProfileEmp(emp)}
+                          >
+                            <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: 'var(--accent)' }}>
+                              {getEmployeeDisplayName(emp)[0]}
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
+                              <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.role || 'Staff'}</div>
+                            </div>
                           </div>
                         </div>
                       </td>

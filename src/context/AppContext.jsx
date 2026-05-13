@@ -398,6 +398,15 @@ export function AppProvider({ children }) {
     if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', getEmployeeDisplayName(emp), { id: emp.id });
   }
 
+  function reorderEmployees(fromIndex, toIndex) {
+    setEmployees(prev => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  }
+
   function updateEmployeeSchedule(id, schedule) {
     setEmployees(prev => prev.map(e => e.id === id ? { ...e, schedule } : e));
   }
@@ -557,6 +566,7 @@ export function AppProvider({ children }) {
       importStaff: guard(importStaff),
       updateStaffRecord: guardedUpdateStaffRecord,
       upsertEmployee: guardedUpsertEmployee,
+      reorderEmployees: guard(reorderEmployees),
       deleteEmployee: guard(deleteEmployee),
       updateEmployeeSchedule: guard(updateEmployeeSchedule),
       updateEmployeeRate: guard(updateEmployeeRate),
