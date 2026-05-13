@@ -215,6 +215,22 @@ function ProtectedApp() {
   const { role, roleLoading, isStaff } = useUserRole();
   const [collapsed, setCollapsed] = useState(false);
 
+  // Preload all page chunks silently after app is ready, so navigation is instant
+  useEffect(() => {
+    const id = setTimeout(() => {
+      import('./pages/Dashboard');
+      import('./pages/SalesTracking');
+      import('./pages/Attendance');
+      import('./pages/AttendanceTest');
+      import('./pages/Payroll');
+      import('./pages/UserManagement');
+      import('./pages/MyAttendance');
+      import('./pages/MyPayslips');
+      import('./pages/MyProfile');
+    }, 1000);
+    return () => clearTimeout(id);
+  }, []);
+
   if (!user) return <Navigate to="/login" replace />;
   if (roleLoading) return <SplashScreen />;
   if (!role) return <NotAuthorizedScreen />;
