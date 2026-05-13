@@ -1,20 +1,28 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X, Package } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { peso, getPricePerBaseUnit, getUnitLabel, UNIT_OPTIONS } from '../lib/utils';
+import { peso, getPricePerBaseUnit, UNIT_OPTIONS } from '../lib/utils';
 
-const CATEGORIES = [
+const CATEGORY_OPTS = ['Kitchen', 'Bar/Cafe', 'Bakery'];
+const CAT_FILTERS = [
   { value: '', label: 'All' },
   { value: 'Kitchen', label: 'Kitchen' },
   { value: 'Bar/Cafe', label: 'Bar/Cafe' },
   { value: 'Bakery', label: 'Bakery' },
 ];
 
-const emptyForm = { name: '', category: '', supplier: '', packageQty: '', packageUnit: 'kg', packagePrice: '' };
+// Parse "Kitchen,Bar/Cafe" → ['Kitchen','Bar/Cafe']
+function parseCategories(raw) {
+  if (!raw) return [];
+  return raw.split(',').map(s => s.trim()).filter(Boolean);
+}
+
+const emptyForm = { name: '', categories: [], supplier: '', packageQty: '', packageUnit: 'kg', packagePrice: '' };
 
 export default function Pricelist() {
   const { pricelist, addPricelistItem, updatePricelistItem, deletePricelistItem } = useApp();
   const [showForm, setShowForm] = useState(false);
+  const [animateOut, setAnimateOut] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -22,28 +30,46 @@ export default function Pricelist() {
 
   const filtered = useMemo(() => {
     if (!filterCat) return pricelist;
-    return pricelist.filter(p => p.category === filterCat);
+    return pricelist.filter(p => {
+      const cats = parseCategories(p.category);
+      return cats.includes(filterCat);
+    });
   }, [pricelist, filterCat]);
 
-  const openAdd = () => { setEditingId(null); setForm(emptyForm); setShowForm(true); };
+  const closeForm = () => {
+    setAnimateOut(true);
+    setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200);
+  };
+
+  const openAdd = () => { setEditingId(null); setForm(emptyForm); setAnimateOut(false); setShowForm(true); };
   const openEdit = (item) => {
     setEditingId(item.id);
     setForm({
       name: item.name || '',
-      category: item.category || '',
+      categories: parseCategories(item.category),
       supplier: item.supplier || '',
       packageQty: item.packageQty != null ? String(item.packageQty) : '',
       packageUnit: item.packageUnit || 'kg',
       packagePrice: item.packagePrice != null ? String(item.packagePrice) : '',
     });
+    setAnimateOut(false);
     setShowForm(true);
+  };
+
+  const toggleCat = (cat) => {
+    setForm(f => ({
+      ...f,
+      categories: f.categories.includes(cat)
+        ? f.categories.filter(c => c !== cat)
+        : [...f.categories, cat],
+    }));
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const entry = {
       name: form.name.trim(),
-      category: form.category,
+      category: form.categories.join(','),
       supplier: form.supplier.trim(),
       packageQty: parseFloat(form.packageQty) || 0,
       packageUnit: form.packageUnit,
@@ -56,19 +82,12 @@ export default function Pricelist() {
     } else {
       addPricelistItem(entry);
     }
-    setShowForm(false);
+    closeForm();
   };
 
   const handleDelete = (id) => {
     deletePricelistItem(id);
     setConfirmDelete(null);
-  };
-
-  const inputS = {
-    width: '100%', padding: '10px 12px', borderRadius: 10,
-    background: 'var(--surface)', border: '1px solid var(--border)',
-    color: 'var(--text-1)', fontSize: 13, outline: 'none',
-    boxSizing: 'border-box',
   };
 
   // ─── Render ──────────────────────────────────────────────────
@@ -89,7 +108,7 @@ export default function Pricelist() {
         {/* Category filter chips */}
         {pricelist.length > 0 && (
           <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-            {CATEGORIES.map(cat => (
+            {CAT_FILTERS.map(cat => (
               <button key={cat.value} onClick={() => setFilterCat(cat.value)} style={{
                 flexShrink: 0, padding: '6px 14px', borderRadius: 99,
                 border: `1px solid ${filterCat === cat.value ? 'var(--accent)' : 'var(--border)'}`,
@@ -120,6 +139,7 @@ export default function Pricelist() {
           <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {filtered.map(item => {
               const { price: unitPrice, label: unitLabel } = getPricePerBaseUnit(item.packageQty, item.packageUnit, item.packagePrice);
+              const cats = parseCategories(item.category);
               return (
                 <div key={item.id} className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
@@ -127,12 +147,17 @@ export default function Pricelist() {
                       <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-1)' }}>{item.name}</div>
                       {item.supplier && <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{item.supplier}</div>}
                     </div>
-                    {item.category && (
-                      <span style={{ flexShrink: 0, padding: '3px 8px', borderRadius: 99, background: 'var(--accent-light)', color: 'var(--accent)', fontSize: 10, fontWeight: 600 }}>
-                        {item.category}
-                      </span>
-                    )}
                   </div>
+
+                  {cats.length > 0 && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {cats.map(cat => (
+                        <span key={cat} style={{ padding: '2px 8px', borderRadius: 99, background: 'var(--accent-light)', color: 'var(--accent)', fontSize: 10, fontWeight: 600 }}>
+                          {cat}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
@@ -176,15 +201,18 @@ export default function Pricelist() {
                 <tbody>
                   {filtered.map(item => {
                     const { price: unitPrice, label: unitLabel } = getPricePerBaseUnit(item.packageQty, item.packageUnit, item.packagePrice);
+                    const cats = parseCategories(item.category);
                     return (
                       <tr key={item.id}>
                         <td style={{ fontWeight: 600, color: 'var(--text-1)' }}>{item.name}</td>
                         <td>
-                          {item.category && (
-                            <span style={{ padding: '2px 8px', borderRadius: 99, background: 'var(--accent-light)', color: 'var(--accent)', fontSize: 10, fontWeight: 600 }}>
-                              {item.category}
-                            </span>
-                          )}
+                          <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                            {cats.map(cat => (
+                              <span key={cat} style={{ padding: '2px 8px', borderRadius: 99, background: 'var(--accent-light)', color: 'var(--accent)', fontSize: 10, fontWeight: 600 }}>
+                                {cat}
+                              </span>
+                            ))}
+                          </div>
                         </td>
                         <td style={{ color: 'var(--text-2)' }}>{item.supplier || '—'}</td>
                         <td style={{ color: 'var(--text-2)' }}>{item.packageQty} {item.packageUnit}</td>
@@ -214,14 +242,15 @@ export default function Pricelist() {
 
       {/* ── Add / Edit Modal ── */}
       {showForm && (
-        <div className="pricelist-modal" style={{
+        <div className={`pricelist-modal${animateOut ? ' pricelist-modal-out' : ''}`} style={{
           position: 'fixed', inset: 0, zIndex: 9999,
           display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-          background: 'rgba(0,0,0,0.6)',
+          background: animateOut ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.6)',
           backdropFilter: 'blur(4px)',
           padding: '16px',
-        }} onClick={() => setShowForm(false)}>
-          <div onClick={e => e.stopPropagation()} style={{
+          transition: 'background 0.2s ease',
+        }} onClick={closeForm}>
+          <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${animateOut ? ' pricelist-modal-content-out' : ''}`} style={{
             background: 'var(--bg-2)',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
@@ -234,45 +263,53 @@ export default function Pricelist() {
               <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
                 {editingId ? 'Edit Item' : 'Add Item'}
               </h2>
-              <button onClick={() => setShowForm(false)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+              <button onClick={closeForm} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
                 <X size={15} />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Name *</label>
-                <input autoFocus value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  style={inputS} placeholder="e.g. Arabica Coffee Beans" required />
+                <label className="input-label">Name *</label>
+                <input autoFocus className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g. Arabica Coffee Beans" required />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Category</label>
-                <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-                  style={{ ...inputS, appearance: 'none', WebkitAppearance: 'none' }}>
-                  <option value="">— None —</option>
-                  <option value="Kitchen">Kitchen</option>
-                  <option value="Bar/Cafe">Bar/Cafe</option>
-                  <option value="Bakery">Bakery</option>
-                </select>
+                <label className="input-label">Category</label>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {CATEGORY_OPTS.map(cat => {
+                    const active = form.categories.includes(cat);
+                    return (
+                      <button key={cat} type="button" onClick={() => toggleCat(cat)} style={{
+                        padding: '7px 14px', borderRadius: 99, fontSize: 12, fontWeight: 600,
+                        cursor: 'pointer', transition: 'all 0.15s',
+                        border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                        background: active ? 'var(--accent-light)' : 'var(--surface)',
+                        color: active ? 'var(--accent)' : 'var(--text-2)',
+                      }}>{cat}</button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Supplier</label>
-                <input value={form.supplier} onChange={e => setForm(f => ({ ...f, supplier: e.target.value }))}
-                  style={inputS} placeholder="e.g. Coffee World Inc." />
+                <label className="input-label">Supplier</label>
+                <input className="input" value={form.supplier} onChange={e => setForm(f => ({ ...f, supplier: e.target.value }))}
+                  placeholder="e.g. Coffee World Inc." />
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Package Qty *</label>
-                  <input type="number" step="any" min="0" value={form.packageQty} onChange={e => setForm(f => ({ ...f, packageQty: e.target.value }))}
-                    style={inputS} placeholder="5" required />
+                  <label className="input-label">Package Qty *</label>
+                  <input type="number" className="input no-spinner" step="any" min="0" value={form.packageQty}
+                    onChange={e => setForm(f => ({ ...f, packageQty: e.target.value }))}
+                    placeholder="5" required />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Unit</label>
-                  <select value={form.packageUnit} onChange={e => setForm(f => ({ ...f, packageUnit: e.target.value }))}
-                    style={{ ...inputS, appearance: 'none', WebkitAppearance: 'none' }}>
+                  <label className="input-label">Unit</label>
+                  <select className="input" value={form.packageUnit}
+                    onChange={e => setForm(f => ({ ...f, packageUnit: e.target.value }))}>
                     {UNIT_OPTIONS.map(u => (
                       <option key={u.value} value={u.value}>{u.label}</option>
                     ))}
@@ -281,9 +318,10 @@ export default function Pricelist() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Package Price (₱) *</label>
-                <input type="number" step="0.01" min="0" value={form.packagePrice} onChange={e => setForm(f => ({ ...f, packagePrice: e.target.value }))}
-                  style={inputS} placeholder="1,200.00" required />
+                <label className="input-label">Package Price (₱) *</label>
+                <input type="number" className="input no-spinner" step="0.01" min="0" value={form.packagePrice}
+                  onChange={e => setForm(f => ({ ...f, packagePrice: e.target.value }))}
+                  placeholder="1,200.00" required />
               </div>
 
               {/* Live preview */}
@@ -300,7 +338,7 @@ export default function Pricelist() {
               )}
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                <button type="button" onClick={() => setShowForm(false)} className="btn btn-ghost btn-sm">Cancel</button>
+                <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm">Cancel</button>
                 <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
                   {editingId ? 'Save Changes' : 'Add Item'}
                 </button>

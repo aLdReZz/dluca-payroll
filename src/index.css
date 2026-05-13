@@ -347,10 +347,36 @@ input[type="time"]::-webkit-calendar-picker-indicator:hover {
   .pricelist-modal {
     align-items: center !important;
   }
-  .pricelist-modal > div {
+  .pricelist-modal-content {
     border-radius: var(--radius-lg) !important;
     max-width: 480px !important;
     margin: auto;
+  }
+}
+
+/* ─── Pricelist modal slide animation ──────────────────────── */
+@keyframes pricelistSlideUp {
+  from { transform: translateY(100%); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+@keyframes pricelistSlideDown {
+  from { transform: translateY(0);    opacity: 1; }
+  to   { transform: translateY(100%); opacity: 0; }
+}
+
+.pricelist-modal-content {
+  animation: pricelistSlideUp 0.25s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+.pricelist-modal-content-out {
+  animation: pricelistSlideDown 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@media (min-width: 640px) {
+  .pricelist-modal-content {
+    animation: pricelistSlideUp 0.25s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  }
+  .pricelist-modal-content-out {
+    animation: pricelistSlideDown 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
   }
 }
 
