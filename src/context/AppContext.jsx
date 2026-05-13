@@ -37,6 +37,7 @@ export function AppProvider({ children }) {
   const [pricelist, setPricelist]               = useState([]);
   const [stockItems, setStockItems]             = useState([]);
   const [stockLogs, setStockLogs]               = useState([]);
+  const [recipes, setRecipes]                   = useState([]);
   const [loading, setLoading]                   = useState(true);
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
@@ -55,6 +56,7 @@ export function AppProvider({ children }) {
   const pricelistRef       = useRef(pricelist);       pricelistRef.current = pricelist;
   const stockItemsRef      = useRef(stockItems);      stockItemsRef.current = stockItems;
   const stockLogsRef       = useRef(stockLogs);       stockLogsRef.current = stockLogs;
+  const recipesRef         = useRef(recipes);         recipesRef.current = recipes;
 
   const { user } = useAuth();
   const { isStaff, isOwner, employeeId } = useUserRole();
@@ -141,7 +143,7 @@ export function AppProvider({ children }) {
           setEmployees(migratedEmp);
 
           // Load everything else in parallel
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData] = await Promise.all([
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData] = await Promise.all([
             getFromFirestore('staffRecords'),
             getFromFirestore('transactions'),
             getFromFirestore('lineItems'),
@@ -152,6 +154,7 @@ export function AppProvider({ children }) {
             getFromFirestore('pricelist'),
             getFromFirestore('stockItems'),
             getFromFirestore('stockLogs'),
+            getFromFirestore('recipes'),
           ]);
 
           if (staffData?.length)  setStaffRecords(staffData);
@@ -164,6 +167,7 @@ export function AppProvider({ children }) {
           if (plData?.length)     setPricelist(plData);
           if (siData?.length)     setStockItems(siData.map(s => ({ location: 'pantry', ...s })));
           if (slData?.length)     setStockLogs(slData);
+          if (rcData?.length)     setRecipes(rcData);
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -190,6 +194,7 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -542,6 +547,22 @@ export function AppProvider({ children }) {
     if (user && log) logAction(user.uid, user.email, user.displayName, 'stock_log_delete', '', { id, stockItemId: log.stockItemId });
   }
 
+  // ─── Recipes / Costing ──────────────────────────────────
+  function addRecipe(entry) {
+    const item = { ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() };
+    setRecipes(prev => [...prev, item]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'recipe_add', entry.name || '', { id: item.id });
+  }
+  function updateRecipe(id, updates) {
+    setRecipes(prev => prev.map(r => r.id === id ? { ...r, ...updates } : r));
+    if (user) logAction(user.uid, user.email, user.displayName, 'recipe_edit', updates.name || '', { id });
+  }
+  function deleteRecipe(id) {
+    const item = recipesRef.current.find(r => r.id === id);
+    setRecipes(prev => prev.filter(r => r.id !== id));
+    if (user && item) logAction(user.uid, user.email, user.displayName, 'recipe_delete', item.name || '', { id });
+  }
+
   function addAdjustment(empId, adjustment) {
     const emp = employees.find(e => e.id === empId);
     setEmployees(prev => prev.map(e => {
@@ -664,6 +685,10 @@ export function AppProvider({ children }) {
       deleteStockItem: guard(deleteStockItem),
       addStockLog, // staff can log stock changes
       deleteStockLog: guard(deleteStockLog),
+      recipes,
+      addRecipe: guard(addRecipe),
+      updateRecipe: guard(updateRecipe),
+      deleteRecipe: guard(deleteRecipe),
       addExpense: guard(addExpense),
       deleteExpense: guard(deleteExpense),
       addIncomeEntry: guard(addIncomeEntry),

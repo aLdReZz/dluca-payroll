@@ -21,6 +21,7 @@ const MyProfile       = React.lazy(() => import('./pages/MyProfile'));
 const UserManagement  = React.lazy(() => import('./pages/UserManagement'));
 const Pricelist       = React.lazy(() => import('./pages/Pricelist'));
 const StockSupplies   = React.lazy(() => import('./pages/StockSupplies'));
+const Costing          = React.lazy(() => import('./pages/Costing'));
 
 // Subtle inline skeleton for page transitions
 const PageLoading = () => (
@@ -185,7 +186,7 @@ function OwnerRoutes() {
       <Route path="/inventory/stock"           element={<StockSupplies />} />
       <Route path="/inventory/pricelist"       element={<Pricelist />} />
       <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
-      <Route path="/costing"                   element={<Placeholder name="Costing Analysis" />} />
+      <Route path="/costing"                   element={<Costing />} />
       <Route path="/accounting/transactions"   element={<Placeholder name="Transactions" />} />
       <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
       <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
@@ -228,6 +229,7 @@ function ProtectedApp() {
       import('./pages/UserManagement');
       import('./pages/Pricelist');
       import('./pages/StockSupplies');
+      import('./pages/Costing');
       import('./pages/MyAttendance');
       import('./pages/MyPayslips');
       import('./pages/MyProfile');
