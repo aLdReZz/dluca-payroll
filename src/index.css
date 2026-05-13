@@ -308,6 +308,7 @@ button:active { transform: scale(0.97); }
 }
 .input-group { display: flex; flex-direction: column; gap: 6px; }
 .input[type="time"] { color-scheme: dark; }
+select.input { color-scheme: dark; }
 .no-spinner::-webkit-inner-spin-button,
 .no-spinner::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .no-spinner { -moz-appearance: textfield; }
@@ -544,6 +545,10 @@ tbody tr:hover { background: var(--surface); }
 }
 .input:focus { border-color: var(--accent); }
 .input::placeholder { color: var(--text-3); }
+select.input option {
+  background: #1a1a24;
+  color: var(--text-1);
+}
 .input-label { display: block; font-size: 11px; font-weight: 500; color: var(--text-2); margin-bottom: 5px; }
 
 /* ─── Upload Drop Zone ───────────────────────────────────── */
