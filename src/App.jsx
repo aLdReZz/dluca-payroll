@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle } from 'lucide-react';
 import Sidebar from './components/Sidebar';
+import FloatingBottomNav from './components/FloatingBottomNav';
 import NotAuthorizedScreen from './components/NotAuthorizedScreen';
 import Dashboard from './pages/Dashboard';
 import SalesTracking from './pages/SalesTracking';
@@ -215,18 +216,7 @@ function ProtectedApp() {
         {isStaff ? <StaffRoutes /> : <OwnerRoutes />}
       </main>
 
-      <nav className="bottom-nav">
-        <div className="bottom-nav-items">
-          {bottomNav.map(item => (
-            <NavLink key={item.to} to={item.to}
-              className={({ isActive }) => `bottom-nav-item ${isActive ? 'active' : ''}`}
-            >
-              <item.icon size={20} />
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
-        </div>
-      </nav>
+      <FloatingBottomNav items={bottomNav} />
     </div>
   );
 }
