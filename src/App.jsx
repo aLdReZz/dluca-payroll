@@ -1,5 +1,5 @@
-﻿import React, { useState, useEffect, Suspense } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, Suspense } from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import FloatingBottomNav from './components/FloatingBottomNav';
@@ -8,7 +8,7 @@ import { useAuth } from './context/AuthContext';
 import { useApp } from './context/AppContext';
 import { useUserRole } from './context/UserRoleContext';
 
-// Lazy-loaded pages â€” code split per route for faster navigation
+// Lazy-loaded pages — code split per route for faster navigation
 const Dashboard       = React.lazy(() => import('./pages/Dashboard'));
 const SalesTracking   = React.lazy(() => import('./pages/SalesTracking'));
 const Attendance      = React.lazy(() => import('./pages/Attendance'));
@@ -27,7 +27,7 @@ const PageLoading = () => (
   </div>
 );
 
-// â”€â”€â”€ Error Boundary â€” prevents blank page on render crash â”€â”€â”€â”€
+// ─── Error Boundary — prevents blank page on render crash ────
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -51,7 +51,7 @@ class ErrorBoundary extends React.Component {
             background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 20, padding: '36px 40px', maxWidth: 420, textAlign: 'center',
           }}>
-            <div style={{ fontSize: 40, marginBottom: 16 }}>âš ï¸</div>
+            <div style={{ fontSize: 40, marginBottom: 16 }}>⚠️</div>
             <div style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Something went wrong</div>
             <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginBottom: 24, lineHeight: 1.6 }}>
               {this.state.error?.message || 'An unexpected error occurred.'}
@@ -74,12 +74,12 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-// â”€â”€â”€ Splash / Loading Screen â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Splash / Loading Screen ──────────────────────────────────
 function SplashScreen() {
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    // Animate the progress bar from 0 â†’ 85% while Firebase resolves
+    // Animate the progress bar from 0 → 85% while Firebase resolves
     const timer = setInterval(() => {
       setProgress(p => {
         if (p >= 85) { clearInterval(timer); return 85; }
@@ -152,7 +152,7 @@ const Placeholder = ({ name }) => (
     </div>
     <div className="page-body">
       <div className="card" style={{ textAlign: 'center', padding: 64 }}>
-        <div style={{ fontSize: 40, marginBottom: 12 }}>ðŸš§</div>
+        <div style={{ fontSize: 40, marginBottom: 12 }}>🚧</div>
         <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>{name}</div>
         <div style={{ color: 'var(--text-2)', fontSize: 13 }}>This page is coming soon.</div>
       </div>
@@ -174,55 +174,39 @@ const STAFF_BOTTOM_NAV = [
   { label: 'Profile',    icon: UserCircle,    to: '/my-profile' },
 ];
 
-// Tab pages kept mounted after first visit â€” switching is CSS only, instant
-function TabPage({ show, children }) {
-  const [mounted, setMounted] = useState(show);
-  useEffect(() => { if (show && !mounted) setMounted(true); }, [show, mounted]);
-  return mounted ? <div style={{ display: show ? 'block' : 'none' }}>{children}</div> : null;
-}
-
 function OwnerRoutes() {
-  const location = useLocation();
-  const p = location.pathname;
-  const isSub = /^\/(inventory|costing|accounting\/(pnl|accounts)|attendance-test|settings)/.test(p);
   return (
-    <>
-      <TabPage show={p === '/'}><Dashboard /></TabPage>
-      <Suspense fallback={null}><TabPage show={p === '/sales'}><SalesTracking /></TabPage></Suspense>
-      <Suspense fallback={null}><TabPage show={p === '/attendance'}><Attendance /></TabPage></Suspense>
-      <Suspense fallback={null}><TabPage show={p === '/payroll'}><Payroll /></TabPage></Suspense>
-      <Suspense fallback={null}><TabPage show={p === '/accounting/transactions'}><Placeholder name="Transactions" /></TabPage></Suspense>
-      <div style={{ display: isSub ? 'block' : 'none' }}>
-        <Routes>
-          <Route path="/inventory/stock"           element={<Placeholder name="Stock & Supplies" />} />
-          <Route path="/inventory/pricelist"       element={<Placeholder name="Pricelist" />} />
-          <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
-          <Route path="/costing"                   element={<Placeholder name="Costing Analysis" />} />
-          <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
-          <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
-          <Route path="/attendance-test"           element={<AttendanceTest />} />
-          <Route path="/settings/users"            element={<UserManagement />} />
-          <Route path="*"                          element={<Navigate to="/" replace />} />
-        </Routes>
-      </div>
-    </>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        <Route path="/"                          element={<Dashboard />} />
+      <Route path="/sales"                     element={<SalesTracking />} />
+      <Route path="/inventory/stock"           element={<Placeholder name="Stock & Supplies" />} />
+      <Route path="/inventory/pricelist"       element={<Placeholder name="Pricelist" />} />
+      <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
+      <Route path="/costing"                   element={<Placeholder name="Costing Analysis" />} />
+      <Route path="/accounting/transactions"   element={<Placeholder name="Transactions" />} />
+      <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
+      <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
+      <Route path="/attendance"                element={<Attendance />} />
+      <Route path="/attendance-test"           element={<AttendanceTest />} />
+      <Route path="/payroll"                   element={<Payroll />} />
+	            <Route path="/settings/users"            element={<UserManagement />} />
+      <Route path="*"                          element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
 function StaffRoutes() {
-  const location = useLocation();
-  const p = location.pathname;
   return (
-    <>
-      <TabPage show={p === '/my-attendance'}><MyAttendance /></TabPage>
-      <Suspense fallback={null}><TabPage show={p === '/my-payslips'}><MyPayslips /></TabPage></Suspense>
-      <Suspense fallback={null}><TabPage show={p === '/my-profile'}><MyProfile /></TabPage></Suspense>
-      <div style={{ display: p.startsWith('/my-') ? 'none' : 'block' }}>
-        <Routes>
-          <Route path="*" element={<Navigate to="/my-attendance" replace />} />
-        </Routes>
-      </div>
-    </>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        <Route path="/my-attendance" element={<MyAttendance />} />
+        <Route path="/my-payslips"   element={<MyPayslips />} />
+        <Route path="/my-profile"    element={<MyProfile />} />
+        <Route path="*"              element={<Navigate to="/my-attendance" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
