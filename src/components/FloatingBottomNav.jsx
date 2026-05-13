@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useMemo } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
 const CIRCLE_SIZE = 52;
@@ -6,31 +6,26 @@ const CUTOUT_R = CIRCLE_SIZE / 2 + 2;
 
 export default function FloatingBottomNav({ items }) {
   const navRef = useRef(null);
-  const [navWidth, setNavWidth] = useState(0);
+  const [cutoutX, setCutoutX] = useState(null);
   const location = useLocation();
 
-  useEffect(() => {
-    const el = navRef.current;
-    if (!el) return;
-    setNavWidth(el.offsetWidth);
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(entries => {
-      setNavWidth(entries[0].contentRect.width);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
+  const measure = useCallback(() => {
+    const el = navRef.current?.querySelector('.floating-nav-item.active');
+    if (el && navRef.current) {
+      const navRect = navRef.current.getBoundingClientRect();
+      const itemRect = el.getBoundingClientRect();
+      setCutoutX(itemRect.left + itemRect.width / 2 - navRect.left);
+    }
   }, []);
 
-  // Compute cutout X from index math — happens during render, no double render
-  const cutoutX = useMemo(() => {
-    if (navWidth <= 0) return null;
-    const idx = items.findIndex(item => {
-      const path = location.pathname;
-      return path === item.to || (item.to !== '/' && path.startsWith(item.to));
-    });
-    if (idx < 0) return null;
-    return (idx + 0.5) * (navWidth / items.length);
-  }, [navWidth, location.pathname, items]);
+  useLayoutEffect(() => {
+    measure();
+  }, [location.pathname, items, measure]);
+
+  useEffect(() => {
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
 
   return (
     <nav
