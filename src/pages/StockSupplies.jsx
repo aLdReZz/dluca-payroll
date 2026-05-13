@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { UNIT_OPTIONS } from '../lib/utils';
@@ -33,6 +33,7 @@ export default function StockSupplies() {
 
   // Stock update modal
   const [showUpdate, setShowUpdate] = useState(false);
+  const [updateAnimateOut, setUpdateAnimateOut] = useState(false);
   const [updateItem, setUpdateItem] = useState(null);
   const [logType, setLogType] = useState('in');
   const [logQty, setLogQty] = useState('');
@@ -47,6 +48,23 @@ export default function StockSupplies() {
 
   // History view
   const [historyItem, setHistoryItem] = useState(null);
+  const [historyAnimateOut, setHistoryAnimateOut] = useState(false);
+
+  const closeUpdate = () => { setUpdateAnimateOut(true); setTimeout(() => { setShowUpdate(false); setUpdateAnimateOut(false); }, 200); };
+  const closeHistory = () => { setHistoryAnimateOut(true); setTimeout(() => { setHistoryItem(null); setHistoryAnimateOut(false); }, 200); };
+
+  // ESC key closes innermost modal
+  useEffect(() => {
+    function handleEsc(e) {
+      if (e.key !== 'Escape') return;
+      if (confirmDelete) { setConfirmDelete(null); return; }
+      if (showUpdate) { closeUpdate(); return; }
+      if (historyItem) { closeHistory(); return; }
+      if (showForm) { closeForm(); return; }
+    }
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [showForm, showUpdate, historyItem, confirmDelete]);
 
   // Filter by location + category
   const activeCat = catFilter[locationTab];
@@ -118,7 +136,7 @@ export default function StockSupplies() {
     const qty = parseFloat(logQty);
     if (!qty || qty <= 0) return;
     addStockLog({ stockItemId: updateItem.id, type: logType, quantity: qty, note: logNote.trim() });
-    setShowUpdate(false);
+    closeUpdate();
   };
 
   const getUnitLabel = (item) => {
@@ -157,7 +175,7 @@ export default function StockSupplies() {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-sm" onClick={() => {
-            setUpdateItem(null); setLogType('in'); setLogQty(''); setLogNote(''); setItemSearch(''); setShowUpdate(true);
+            setUpdateItem(null); setLogType('in'); setLogQty(''); setLogNote(''); setItemSearch(''); setUpdateAnimateOut(false); setShowUpdate(true);
           }} style={{ background: 'var(--accent)', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
             <ArrowDown size={14} /> Update Stock
           </button>
@@ -293,7 +311,7 @@ export default function StockSupplies() {
                   )}
 
                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                    <button onClick={() => setHistoryItem(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                    <button onClick={() => { setHistoryAnimateOut(false); setHistoryItem(item); }} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <History size={12} /> Log
                     </button>
                     <button onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
@@ -355,7 +373,7 @@ export default function StockSupplies() {
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 4 }}>
-                            <button onClick={() => setHistoryItem(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                            <button onClick={() => { setHistoryAnimateOut(false); setHistoryItem(item); }} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <History size={11} />
                             </button>
                             <button onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
@@ -498,12 +516,14 @@ export default function StockSupplies() {
 
       {/* ── Update Stock Modal (item-first) ── */}
       {showUpdate && (
-        <div className="pricelist-modal" style={{
+        <div className={`pricelist-modal${updateAnimateOut ? ' pricelist-modal-out' : ''}`} style={{
           position: 'fixed', inset: 0, zIndex: 9999,
           display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-          background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '16px',
-        }} onClick={() => setShowUpdate(false)}>
-          <div onClick={e => e.stopPropagation()} className="pricelist-modal-content" style={{
+          background: updateAnimateOut ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.6)',
+          backdropFilter: 'blur(4px)', padding: '16px',
+          transition: 'background 0.2s ease',
+        }} onClick={closeUpdate}>
+          <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${updateAnimateOut ? ' pricelist-modal-content-out' : ''}`} style={{
             background: 'var(--bg-2)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
             padding: '24px 20px 32px', width: '100%', maxWidth: 420,
@@ -512,7 +532,7 @@ export default function StockSupplies() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>Update Stock</h2>
-              <button onClick={() => setShowUpdate(false)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+              <button onClick={closeUpdate} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
                 <X size={15} />
               </button>
             </div>
@@ -598,7 +618,7 @@ export default function StockSupplies() {
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                    <button type="button" onClick={() => setShowUpdate(false)} className="btn btn-ghost btn-sm">Cancel</button>
+                    <button type="button" onClick={closeUpdate} className="btn btn-ghost btn-sm">Cancel</button>
                     <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>Update</button>
                   </div>
                 </>
@@ -610,12 +630,14 @@ export default function StockSupplies() {
 
       {/* ── History / Log Panel ── */}
       {historyItem && (
-        <div className="pricelist-modal" style={{
+        <div className={`pricelist-modal${historyAnimateOut ? ' pricelist-modal-out' : ''}`} style={{
           position: 'fixed', inset: 0, zIndex: 9999,
           display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-          background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '16px',
-        }} onClick={() => setHistoryItem(null)}>
-          <div onClick={e => e.stopPropagation()} className="pricelist-modal-content" style={{
+          background: historyAnimateOut ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.6)',
+          backdropFilter: 'blur(4px)', padding: '16px',
+          transition: 'background 0.2s ease',
+        }} onClick={closeHistory}>
+          <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${historyAnimateOut ? ' pricelist-modal-content-out' : ''}`} style={{
             background: 'var(--bg-2)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
             padding: '24px 20px 32px', width: '100%', maxWidth: 480,
@@ -629,7 +651,7 @@ export default function StockSupplies() {
                   {historyItem.location === 'pantry' ? 'Pantry' : 'Production'} · Stock Log
                 </div>
               </div>
-              <button onClick={() => setHistoryItem(null)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+              <button onClick={closeHistory} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
                 <X size={15} />
               </button>
             </div>
