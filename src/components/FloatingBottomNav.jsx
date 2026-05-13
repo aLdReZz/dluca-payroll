@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
 const CIRCLE_SIZE = 52;
@@ -18,10 +18,8 @@ export default function FloatingBottomNav({ items }) {
     }
   }, []);
 
-  useEffect(() => {
-    // Measure after paint so layout is settled
-    const raf = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(raf);
+  useLayoutEffect(() => {
+    measure();
   }, [location.pathname, items, measure]);
 
   // Also measure on resize
