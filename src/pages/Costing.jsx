@@ -561,42 +561,35 @@ export default function Costing() {
                           background: '#1a1a1a', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
                           position: 'relative', fontSize: 12,
                         }}>
-                          {/* Source toggle + name */}
-                          <div style={{ display: 'flex', gap: 4, minWidth: 0 }}>
-                            <button type="button" onClick={() => updateIng(idx, 'pricelistId', ing.pricelistId ? '' : (ing.recipeId ? '' : '_'))}
-                              style={{
-                                flexShrink: 0, padding: '2px 6px', borderRadius: 4, fontSize: 9, fontWeight: 600, cursor: 'pointer',
-                                border: `1px solid ${ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent)' : 'rgba(255,255,255,0.08)'}`,
-                                background: ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent-light)' : 'transparent',
-                                color: ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent)' : 'rgba(255,255,255,0.3)',
-                              }}>P</button>
-                            <button type="button" onClick={() => updateIng(idx, 'recipeId', ing.recipeId ? '' : (ing.pricelistId ? '' : '_'))}
-                              style={{
-                                flexShrink: 0, padding: '2px 6px', borderRadius: 4, fontSize: 9, fontWeight: 600, cursor: 'pointer',
-                                border: `1px solid ${ing.recipeId ? 'var(--accent)' : 'rgba(255,255,255,0.08)'}`,
-                                background: ing.recipeId ? 'var(--accent-light)' : 'transparent',
-                                color: ing.recipeId ? 'var(--accent)' : 'rgba(255,255,255,0.3)',
-                              }}>R</button>
-
-                            {ing.recipeId ? (
-                              <select className="input" value={ing.recipeId} onChange={e => updateIng(idx, 'recipeId', e.target.value)}
-                                style={{ fontSize: 11, padding: '4px 6px', flex: 1, minWidth: 0 }}>
-                                <option value="">Select...</option>
-                                {recipes.filter(r => r.id !== editingId).map(r => (
-                                  <option key={r.id} value={r.id}>{r.name}</option>
-                                ))}
-                              </select>
-                            ) : ing.pricelistId ? (
-                              <select className="input" value={ing.pricelistId} onChange={e => updateIng(idx, 'pricelistId', e.target.value)}
-                                style={{ fontSize: 11, padding: '4px 6px', flex: 1, minWidth: 0 }}>
-                                <option value="">Select...</option>
+                          {/* Unified ingredient dropdown */}
+                          <div style={{ minWidth: 0 }}>
+                            <select className="input"
+                              value={ing.recipeId ? `rc:${ing.recipeId}` : ing.pricelistId ? `pl:${ing.pricelistId}` : ''}
+                              onChange={e => {
+                                const val = e.target.value;
+                                if (val.startsWith('pl:')) {
+                                  updateIng(idx, 'pricelistId', val.slice(3));
+                                  updateIng(idx, 'recipeId', '');
+                                  updateIng(idx, 'unit', 'g');
+                                } else if (val.startsWith('rc:')) {
+                                  updateIng(idx, 'recipeId', val.slice(3));
+                                  updateIng(idx, 'pricelistId', '');
+                                  updateIng(idx, 'unit', 'serving');
+                                }
+                              }}
+                              style={{ fontSize: 11, padding: '6px 6px' }}>
+                              <option value="">— Select ingredient —</option>
+                              <optgroup label="Pricelist">
                                 {pricelist.map(p => (
-                                  <option key={p.id} value={p.id}>{p.name}</option>
+                                  <option key={`pl:${p.id}`} value={`pl:${p.id}`}>{p.name}</option>
                                 ))}
-                              </select>
-                            ) : (
-                              <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.2)', fontStyle: 'italic', padding: '4px 8px' }}>Pick source</span>
-                            )}
+                              </optgroup>
+                              <optgroup label="Recipes">
+                                {recipes.filter(r => r.id !== editingId).map(r => (
+                                  <option key={`rc:${r.id}`} value={`rc:${r.id}`}>{r.name}</option>
+                                ))}
+                              </optgroup>
+                            </select>
                           </div>
 
                           <input type="number" className="input no-spinner" step="any" min="0" value={ing.qty}
@@ -605,11 +598,7 @@ export default function Costing() {
 
                           <select className="input" value={ing.unit} onChange={e => updateIng(idx, 'unit', e.target.value)}
                             style={{ fontSize: 11, padding: '6px 4px' }}>
-                            {ing.recipeId ? (
-                              <option value="serving">serv</option>
-                            ) : (
-                              ['g','ml','pc','kg','L'].map(u => <option key={u} value={u}>{u}</option>)
-                            )}
+                            {[...(ing.recipeId ? ['serving'] : []), 'g','ml','pc','kg','L'].map(u => <option key={u} value={u}>{u}</option>)}
                           </select>
 
                           <span style={{ textAlign: 'right', fontSize: 11, fontWeight: 600, color: ingCost > 0 ? 'var(--text-1)' : 'var(--text-3)' }}>
@@ -634,21 +623,13 @@ export default function Costing() {
                       )}
                     </div>
 
-                    {/* Add buttons */}
-                    <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                    {/* Add button */}
+                    <div style={{ marginTop: 12 }}>
                       <button type="button" onClick={addIng} style={{
                         display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px',
                         background: 'transparent', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8,
                         color: '#5b9cff', fontSize: 12, fontWeight: 600, cursor: 'pointer',
                       }}><Plus size={14} /> Add Ingredient</button>
-                      <button type="button" onClick={() => {
-                        const ing = { ...emptyIng, recipeId: '_' }; // preset as sub-recipe
-                        setForm(f => ({ ...f, ingredients: [...f.ingredients, ing] }));
-                      }} style={{
-                        display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px',
-                        background: '#1a1a1a', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8,
-                        color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: 500, cursor: 'pointer',
-                      }}><Plus size={14} color="rgba(255,255,255,0.4)" /> Add Component</button>
                     </div>
                   </div>
                 </div>
