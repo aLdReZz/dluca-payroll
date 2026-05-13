@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -116,7 +116,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee } = useApp();
   const { user } = useAuth();
   const userEmail = user?.email || '';
 
@@ -167,6 +167,10 @@ export default function Attendance() {
   // View mode toggle
   const [viewMode, setViewMode] = useState('day'); // 'day' | 'employee'
   const [selectedEmp, setSelectedEmp] = useState(null);
+
+  // ─── Add Employee modal ──────────────────────────────────────
+  const [showAddEmp, setShowAddEmp] = useState(false);
+  const [newEmp, setNewEmp] = useState({ firstName: '', lastName: '', role: 'Barista', rate: '' });
   const showToast = (msg, type) => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
@@ -411,6 +415,14 @@ export default function Attendance() {
           >
             <FileSpreadsheet size={14} />
             <span className="desktop-only">Upload CSV</span>
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => { setNewEmp({ firstName: '', lastName: '', role: 'Barista', rate: '' }); setShowAddEmp(true); }}
+            style={{ color: 'var(--green)' }}
+          >
+            <UserPlus size={14} />
+            <span className="desktop-only">Add Employee</span>
           </button>
           <input type="file" accept=".csv" style={{ display: 'none' }} ref={legacyFileRef} onChange={e => { handleLegacyUpload(e.target.files[0]); e.target.value = ''; }} />
           <button
@@ -1211,12 +1223,117 @@ export default function Attendance() {
 
       {/* Employee Profile Modal */}
       {profileEmp && (
-        <EmployeeProfileModal 
-          employee={profileEmp} 
-          onClose={() => setProfileEmp(null)} 
-          dateRange={{ start: weekStart, end: weekEnd }} 
-          staffRecords={staffRecords} 
+        <EmployeeProfileModal
+          employee={profileEmp}
+          onClose={() => setProfileEmp(null)}
+          dateRange={{ start: weekStart, end: weekEnd }}
+          staffRecords={staffRecords}
         />
+      )}
+
+      {/* Add Employee Modal */}
+      {showAddEmp && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 9999,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'rgba(0,0,0,0.6)',
+          backdropFilter: 'blur(4px)',
+        }} onClick={() => setShowAddEmp(false)}>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: 'var(--bg-2)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius)',
+            padding: '24px',
+            width: '100%', maxWidth: 400,
+            boxShadow: '0 16px 48px rgba(0,0,0,0.6)',
+          }}>
+            <h2 style={{ margin: '0 0 20px', fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
+              Add Employee
+            </h2>
+            <form onSubmit={e => {
+              e.preventDefault();
+              if (!newEmp.firstName.trim() || !newEmp.role || !newEmp.rate) return;
+              upsertEmployee({
+                id: Date.now().toString(),
+                firstName: newEmp.firstName.trim(),
+                lastName: newEmp.lastName.trim(),
+                role: newEmp.role,
+                rate: parseFloat(newEmp.rate),
+                schedule: {
+                  Mon: { isOff: true, in: '', out: '' }, Tue: { isOff: true, in: '', out: '' },
+                  Wed: { isOff: true, in: '', out: '' }, Thu: { isOff: true, in: '', out: '' },
+                  Fri: { isOff: true, in: '', out: '' }, Sat: { isOff: true, in: '', out: '' },
+                  Sun: { isOff: true, in: '', out: '' },
+                },
+                rateHistory: [{ rate: parseFloat(newEmp.rate), effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }],
+                email: '',
+                scEnabled: true,
+                scStartDate: '',
+              });
+              setShowAddEmp(false);
+            }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>First Name</label>
+                <input autoFocus value={newEmp.firstName} onChange={e => setNewEmp(p => ({ ...p, firstName: e.target.value }))}
+                  style={{
+                    width: '100%', padding: '10px 12px', borderRadius: 'var(--radius)',
+                    background: 'var(--surface)', border: '1px solid var(--border)',
+                    color: 'var(--text-1)', fontSize: 13, outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                  required
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Last Name</label>
+                <input value={newEmp.lastName} onChange={e => setNewEmp(p => ({ ...p, lastName: e.target.value }))}
+                  style={{
+                    width: '100%', padding: '10px 12px', borderRadius: 'var(--radius)',
+                    background: 'var(--surface)', border: '1px solid var(--border)',
+                    color: 'var(--text-1)', fontSize: 13, outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Role</label>
+                <select value={newEmp.role} onChange={e => setNewEmp(p => ({ ...p, role: e.target.value }))}
+                  style={{
+                    width: '100%', padding: '10px 12px', borderRadius: 'var(--radius)',
+                    background: 'var(--surface)', border: '1px solid var(--border)',
+                    color: 'var(--text-1)', fontSize: 13, outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  {['Barista', 'Server', 'Kitchen Staff', 'Assistant Baker', 'Sanitation Staff', 'Manager', 'Cashier', 'Supervisor'].map(r => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', marginBottom: 4, textTransform: 'uppercase' }}>Hourly Rate (₱)</label>
+                <input type="number" step="0.01" min="0" value={newEmp.rate} onChange={e => setNewEmp(p => ({ ...p, rate: e.target.value }))}
+                  style={{
+                    width: '100%', padding: '10px 12px', borderRadius: 'var(--radius)',
+                    background: 'var(--surface)', border: '1px solid var(--border)',
+                    color: 'var(--text-1)', fontSize: 13, outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button type="button" onClick={() => setShowAddEmp(false)}
+                  className="btn btn-ghost btn-sm"
+                >Cancel</button>
+                <button type="submit"
+                  className="btn btn-sm"
+                  style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}
+                >Add Employee</button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );
