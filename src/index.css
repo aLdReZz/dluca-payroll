@@ -555,10 +555,7 @@ tbody tr:hover { background: var(--surface); }
   height: 60px;
   border-radius: 999px;
   z-index: 100;
-  /* Glassmorphism base (cutout overrides this via inline style) */
-  background: rgba(20, 20, 20, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgb(20, 20, 20);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
   overflow: visible;
@@ -614,6 +611,7 @@ tbody tr:hover { background: var(--surface); }
   transform: translateY(-16px);
   z-index: 3;
   position: relative;
+  color: #fff;
 }
 
 /* Elevated indicator circle — sits in the cutout, extends above navbar */

@@ -37,7 +37,7 @@ export default function FloatingBottomNav({ items }) {
       style={
         cutoutX != null
           ? {
-              background: `radial-gradient(circle ${CUTOUT_R}px at ${cutoutX}px 0%, transparent ${CUTOUT_R}px, rgba(20,20,20,0.85) ${CUTOUT_R}px)`,
+              background: `radial-gradient(circle ${CUTOUT_R}px at ${cutoutX}px 0%, transparent ${CUTOUT_R}px, rgb(20,20,20) ${CUTOUT_R}px)`,
             }
           : undefined
       }
