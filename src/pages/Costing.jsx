@@ -14,6 +14,26 @@ const TYPE_OPTS = [
 const emptyForm = { name: '', category: 'Kitchen', type: 'dish', sellingPrice: '', yield: '', yieldUnit: 'pc', ingredients: [] };
 const emptyIng = { pricelistId: '', recipeId: '', qty: '', unit: 'g' };
 
+// ─── Mark-up Rates ──────────────────────────────────────────
+const MARKUP_RATES = [
+  { label: 'Overhead/Utilities', pct: 20 },
+  { label: 'Labor',              pct: 20 },
+  { label: 'VAT',                pct: 12 },
+  { label: 'Breakages',          pct: 15 },
+  { label: 'Others',             pct: 15 },
+  { label: 'S.C. Disc',          pct: 20 },
+];
+
+function computeMarkups(ingredientCost) {
+  let totalMarkup = 0;
+  const items = MARKUP_RATES.map(({ label, pct }) => {
+    const amount = ingredientCost * (pct / 100);
+    totalMarkup += amount;
+    return { label, pct, amount };
+  });
+  return { items, totalMarkup, totalWithMarkup: ingredientCost + totalMarkup };
+}
+
 export default function Costing() {
   const { recipes, pricelist, addRecipe, updateRecipe, deleteRecipe } = useApp();
   const [filterCat, setFilterCat] = useState('');
@@ -438,7 +458,14 @@ export default function Costing() {
       </div>
 
       {/* ── Add / Edit Modal ── */}
-      {showForm && (
+      {showForm && (() => {
+        const ingredientCost = formPreviewCost;
+        const markups = computeMarkups(ingredientCost);
+        const sp = parseFloat(form.sellingPrice) || 0;
+        const profit = sp - markups.totalWithMarkup;
+        const profitPct = sp > 0 ? (profit / sp * 100) : 0;
+
+        return (
         <div className={`pricelist-modal${animateOut ? ' pricelist-modal-out' : ''}`} style={{
           position: 'fixed', inset: 0, zIndex: 9999,
           display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
@@ -447,181 +474,262 @@ export default function Costing() {
           transition: 'background 0.2s ease',
         }} onClick={closeForm}>
           <div onClick={e => e.stopPropagation()} className={`pricelist-modal-content${animateOut ? ' pricelist-modal-content-out' : ''}`} style={{
-            background: 'var(--bg-2)', border: '1px solid var(--border)',
+            background: '#121212', border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
-            padding: '24px 20px 32px', width: '100%', maxWidth: 540,
-            maxHeight: '85vh', overflowY: 'auto',
+            width: '100%', maxWidth: 900, maxHeight: '90vh',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden',
             boxShadow: '0 -8px 48px rgba(0,0,0,0.6)',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
-                {editingId ? 'Edit Recipe' : 'Add Recipe'}
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px', borderBottom: '1px solid rgba(255,255,255,0.05)', flexShrink: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: '#fff' }}>
+                {editingId ? 'Edit Recipe Costing' : 'New Recipe Costing'}
               </h2>
-              <button onClick={closeForm} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
-                <X size={15} />
+              <button onClick={closeForm} style={{ color: 'rgba(255,255,255,0.5)', background: 'none', border: 'none', cursor: 'pointer' }}>
+                <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <label className="input-label">Name *</label>
-                <input autoFocus className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="e.g. Carbonara" required />
-              </div>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              {/* Body — two columns */}
+              <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                {/* Left Column */}
+                <div style={{ flex: '1 1 0', padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Recipe Name *</label>
+                      <input autoFocus className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                        placeholder="e.g. Carbonara" required />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Department</label>
+                      <select className="input" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
+                        {CATEGORY_OPTS.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                  </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="input-label">Category</label>
-                  <select className="input" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
-                    {CATEGORY_OPTS.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="input-label">Type</label>
-                  <select className="input" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
-                    {TYPE_OPTS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
-                </div>
-              </div>
+                  {/* Batch fields */}
+                  {form.type === 'batch' && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Yield (pcs per batch)</label>
+                        <input type="number" className="input no-spinner" step="1" min="1" value={form.yield}
+                          onChange={e => setForm(f => ({ ...f, yield: e.target.value }))} placeholder="24" />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Type</label>
+                        <select className="input" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
+                          {TYPE_OPTS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                  )}
 
-              {(form.type === 'dish' || form.type === 'subrecipe') && (
-                <div>
-                  <label className="input-label">Selling Price (₱)</label>
-                  <input type="number" className="input no-spinner" step="0.01" min="0" value={form.sellingPrice}
-                    onChange={e => setForm(f => ({ ...f, sellingPrice: e.target.value }))}
-                    placeholder={form.type === 'subrecipe' ? '0 if not sold separately' : 'e.g. 295'} />
-                </div>
-              )}
-
-              {form.type === 'batch' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {/* Ingredients section */}
                   <div>
-                    <label className="input-label">Selling Price per Pc (₱)</label>
-                    <input type="number" className="input no-spinner" step="0.01" min="0" value={form.sellingPrice}
-                      onChange={e => setForm(f => ({ ...f, sellingPrice: e.target.value }))} placeholder="e.g. 15" />
-                  </div>
-                  <div>
-                    <label className="input-label">Yield (pcs per batch)</label>
-                    <input type="number" className="input no-spinner" step="1" min="1" value={form.yield}
-                      onChange={e => setForm(f => ({ ...f, yield: e.target.value }))} placeholder="24" />
-                  </div>
-                </div>
-              )}
+                    <h3 style={{ fontSize: 13, fontWeight: 600, color: '#fff', margin: '0 0 4px' }}>Ingredients</h3>
 
-              {/* Ingredients */}
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <label className="input-label" style={{ margin: 0 }}>Ingredients *</label>
-                  <button type="button" onClick={addIng} style={{
-                    padding: '4px 10px', background: 'var(--accent-light)', border: 'none', borderRadius: 6,
-                    color: 'var(--accent)', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', gap: 4,
-                  }}><Plus size={12} /> Add</button>
-                </div>
+                    {/* Column labels */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px 80px', gap: 8, padding: '0 4px 6px', fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.3)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                      <span>Ingredient Name</span>
+                      <span style={{ textAlign: 'center' }}>Qty</span>
+                      <span style={{ textAlign: 'center' }}>Unit</span>
+                      <span style={{ textAlign: 'right' }}>Cost</span>
+                    </div>
 
-                {form.ingredients.length === 0 ? (
-                  <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-3)', fontSize: 12, background: 'var(--surface)', borderRadius: 8, border: '1px dashed var(--border)' }}>
-                    No ingredients yet. Click "Add" to start.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {form.ingredients.map((ing, idx) => (
-                      <div key={idx} style={{
-                        display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6,
-                        padding: '10px', background: 'var(--surface)', borderRadius: 8,
-                        border: '1px solid var(--border)', position: 'relative',
-                      }}>
-                        <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 4 }}>
-                          <button type="button" onClick={() => updateIng(idx, 'pricelistId', ing.pricelistId ? '' : (ing.recipeId ? '' : '_'))} style={{
-                            flex: 1, padding: '5px 8px', borderRadius: 6, fontSize: 10, fontWeight: 600, cursor: 'pointer',
-                            border: `1px solid ${ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent)' : 'var(--border)'}`,
-                            background: ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent-light)' : 'transparent',
-                            color: ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent)' : 'var(--text-3)',
-                          }}>Pricelist</button>
-                          <button type="button" onClick={() => updateIng(idx, 'recipeId', ing.recipeId ? '' : (ing.pricelistId ? '' : '_'))} style={{
-                            flex: 1, padding: '5px 8px', borderRadius: 6, fontSize: 10, fontWeight: 600, cursor: 'pointer',
-                            border: `1px solid ${ing.recipeId ? 'var(--accent)' : 'var(--border)'}`,
-                            background: ing.recipeId ? 'var(--accent-light)' : 'transparent',
-                            color: ing.recipeId ? 'var(--accent)' : 'var(--text-3)',
-                          }}>Sub-Recipe</button>
-                        </div>
+                    {/* Ingredient rows */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {form.ingredients.map((ing, idx) => {
+                        let ingCost = 0;
+                        let ingName = '';
+                        if (ing.pricelistId) {
+                          const pl = pricelist.find(p => p.id === ing.pricelistId);
+                          if (pl) {
+                            const { price } = getPricePerBaseUnit(pl.packageQty, pl.packageUnit, pl.packagePrice);
+                            ingCost = price * (parseFloat(ing.qty) || 0);
+                            ingName = pl.name;
+                          }
+                        } else if (ing.recipeId) {
+                          const sub = recipes.find(r => r.id === ing.recipeId);
+                          if (sub) { ingCost = computeTotalCost(sub); ingName = sub.name; }
+                        }
+                        return (
+                        <div key={idx} style={{
+                          display: 'grid', gridTemplateColumns: '1fr 70px 70px 80px', gap: 8,
+                          alignItems: 'center', padding: '8px 10px',
+                          background: '#1a1a1a', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
+                          position: 'relative', fontSize: 12,
+                        }}>
+                          {/* Source toggle + name */}
+                          <div style={{ display: 'flex', gap: 4, minWidth: 0 }}>
+                            <button type="button" onClick={() => updateIng(idx, 'pricelistId', ing.pricelistId ? '' : (ing.recipeId ? '' : '_'))}
+                              style={{
+                                flexShrink: 0, padding: '2px 6px', borderRadius: 4, fontSize: 9, fontWeight: 600, cursor: 'pointer',
+                                border: `1px solid ${ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent)' : 'rgba(255,255,255,0.08)'}`,
+                                background: ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent-light)' : 'transparent',
+                                color: ing.pricelistId || (!ing.recipeId && !ing.pricelistId) ? 'var(--accent)' : 'rgba(255,255,255,0.3)',
+                              }}>P</button>
+                            <button type="button" onClick={() => updateIng(idx, 'recipeId', ing.recipeId ? '' : (ing.pricelistId ? '' : '_'))}
+                              style={{
+                                flexShrink: 0, padding: '2px 6px', borderRadius: 4, fontSize: 9, fontWeight: 600, cursor: 'pointer',
+                                border: `1px solid ${ing.recipeId ? 'var(--accent)' : 'rgba(255,255,255,0.08)'}`,
+                                background: ing.recipeId ? 'var(--accent-light)' : 'transparent',
+                                color: ing.recipeId ? 'var(--accent)' : 'rgba(255,255,255,0.3)',
+                              }}>R</button>
 
-                        {/* Dropdown */}
-                        {ing.recipeId ? (
-                          <select className="input" value={ing.recipeId} onChange={e => updateIng(idx, 'recipeId', e.target.value)} style={{ gridColumn: '1 / -1', fontSize: 11 }}>
-                            <option value="">Select sub-recipe...</option>
-                            {recipes.filter(r => r.id !== editingId).map(r => (
-                              <option key={r.id} value={r.id}>{r.name} ({r.category})</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <select className="input" value={ing.pricelistId} onChange={e => updateIng(idx, 'pricelistId', e.target.value)} style={{ gridColumn: '1 / -1', fontSize: 11 }}>
-                            <option value="">Select from pricelist...</option>
-                            {pricelist.map(p => (
-                              <option key={p.id} value={p.id}>{p.name} ({p.packageQty}{p.packageUnit})</option>
-                            ))}
-                          </select>
-                        )}
-
-                        <div>
-                          <label className="input-label" style={{ fontSize: 9 }}>Qty</label>
-                          <input type="number" className="input no-spinner" style={{ fontSize: 11, padding: '6px 8px' }}
-                            step="any" min="0" value={ing.qty} onChange={e => updateIng(idx, 'qty', e.target.value)}
-                            placeholder="0" />
-                        </div>
-                        <div>
-                          <label className="input-label" style={{ fontSize: 9 }}>Unit</label>
-                          <select className="input" style={{ fontSize: 11, padding: '6px 8px' }} value={ing.unit}
-                            onChange={e => updateIng(idx, 'unit', e.target.value)}>
                             {ing.recipeId ? (
-                              <option value="serving">serving</option>
+                              <select className="input" value={ing.recipeId} onChange={e => updateIng(idx, 'recipeId', e.target.value)}
+                                style={{ fontSize: 11, padding: '4px 6px', flex: 1, minWidth: 0 }}>
+                                <option value="">Select...</option>
+                                {recipes.filter(r => r.id !== editingId).map(r => (
+                                  <option key={r.id} value={r.id}>{r.name}</option>
+                                ))}
+                              </select>
+                            ) : ing.pricelistId ? (
+                              <select className="input" value={ing.pricelistId} onChange={e => updateIng(idx, 'pricelistId', e.target.value)}
+                                style={{ fontSize: 11, padding: '4px 6px', flex: 1, minWidth: 0 }}>
+                                <option value="">Select...</option>
+                                {pricelist.map(p => (
+                                  <option key={p.id} value={p.id}>{p.name}</option>
+                                ))}
+                              </select>
                             ) : (
-                              ['g', 'ml', 'pc', 'kg', 'L'].map(u => <option key={u} value={u}>{u}</option>)
+                              <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.2)', fontStyle: 'italic', padding: '4px 8px' }}>Pick source</span>
+                            )}
+                          </div>
+
+                          <input type="number" className="input no-spinner" step="any" min="0" value={ing.qty}
+                            onChange={e => updateIng(idx, 'qty', e.target.value)}
+                            placeholder="0" style={{ fontSize: 11, padding: '6px 4px', textAlign: 'center' }} />
+
+                          <select className="input" value={ing.unit} onChange={e => updateIng(idx, 'unit', e.target.value)}
+                            style={{ fontSize: 11, padding: '6px 4px' }}>
+                            {ing.recipeId ? (
+                              <option value="serving">serv</option>
+                            ) : (
+                              ['g','ml','pc','kg','L'].map(u => <option key={u} value={u}>{u}</option>)
                             )}
                           </select>
-                        </div>
 
-                        <button type="button" onClick={() => removeIng(idx)} style={{
-                          position: 'absolute', top: 4, right: 4,
-                          background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: 2, borderRadius: 4,
-                        }} onMouseEnter={e => e.currentTarget.style.color = 'var(--red)'}
-                          onMouseLeave={e => e.currentTarget.style.color = 'var(--text-3)'}>
-                          <X size={12} />
-                        </button>
-                      </div>
-                    ))}
+                          <span style={{ textAlign: 'right', fontSize: 11, fontWeight: 600, color: ingCost > 0 ? 'var(--text-1)' : 'var(--text-3)' }}>
+                            {ingCost > 0 ? peso(ingCost) : '—'}
+                          </span>
+
+                          <button type="button" onClick={() => removeIng(idx)} style={{
+                            position: 'absolute', top: -6, right: -6,
+                            width: 18, height: 18, borderRadius: '50%', background: '#333',
+                            border: 'none', cursor: 'pointer', color: '#999', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontSize: 10, lineHeight: 1,
+                          }}><X size={10} /></button>
+                        </div>
+                        );
+                      })}
+
+                      {/* Empty state for ingredients */}
+                      {form.ingredients.length === 0 && (
+                        <div style={{ padding: '16px', textAlign: 'center', color: 'rgba(255,255,255,0.2)', fontSize: 12, fontStyle: 'italic', border: '1px dashed rgba(255,255,255,0.08)', borderRadius: 8 }}>
+                          Search and add ingredients to start building your recipe.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Add buttons */}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                      <button type="button" onClick={addIng} style={{
+                        display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px',
+                        background: 'transparent', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8,
+                        color: '#5b9cff', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      }}><Plus size={14} /> Add Ingredient</button>
+                      <button type="button" onClick={() => {
+                        const ing = { ...emptyIng, recipeId: '_' }; // preset as sub-recipe
+                        setForm(f => ({ ...f, ingredients: [...f.ingredients, ing] }));
+                      }} style={{
+                        display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px',
+                        background: '#1a1a1a', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8,
+                        color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: 500, cursor: 'pointer',
+                      }}><Plus size={14} color="rgba(255,255,255,0.4)" /> Add Component</button>
+                    </div>
                   </div>
-                )}
+                </div>
+
+                {/* Right Column — Selling Price + Mark Up */}
+                <div style={{ width: 260, borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '24px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Selling Price (₱) *</label>
+                    <input type="number" className="input no-spinner" step="0.01" min="0" value={form.sellingPrice}
+                      onChange={e => setForm(f => ({ ...f, sellingPrice: e.target.value }))}
+                      placeholder="0.00" style={{ textAlign: 'right', fontFamily: 'monospace' }} />
+                  </div>
+
+                  {/* Mark Up Summary Box */}
+                  <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 12, padding: '16px' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.6)' }}>Mark Up Summary</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11 }}>
+                      {markups.items.map(({ label, pct, amount }) => (
+                        <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ color: 'rgba(255,255,255,0.4)' }}>{label}</span>
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <span style={{ fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>{peso(amount)}</span>
+                            <span style={{ color: 'rgba(255,255,255,0.25)', minWidth: 36, textAlign: 'right' }}>({pct}%)</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', marginTop: 12, paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#fff' }}>Total Markup</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: '#fff' }}>{peso(markups.totalMarkup)}</span>
+                        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.25)', minWidth: 36, textAlign: 'right' }}>
+                          ({markups.totalMarkup > 0 && ingredientCost > 0 ? (markups.totalMarkup / ingredientCost * 100).toFixed(0) : 0}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Type selector (compact) */}
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, fontWeight: 500 }}>Recipe Type</label>
+                    <select className="input" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
+                      {TYPE_OPTS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  </div>
+                </div>
               </div>
 
-              {/* Live total preview */}
-              {form.ingredients.some(i => i.pricelistId || i.recipeId) && (
-                <div style={{ padding: '12px', background: 'var(--surface)', borderRadius: 10, border: '1px solid var(--border)', textAlign: 'center' }}>
-                  <span style={{ fontSize: 11, color: 'var(--text-3)' }}>Total cost: </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--green)' }}>
-                    {peso(formPreviewCost)}
-                    {form.type === 'batch' && form.yield > 0 && (
-                      <span style={{ fontSize: 11, fontWeight: 400 }}> / pc</span>
-                    )}
-                  </span>
-                  {form.sellingPrice && formPreviewCost > 0 && (
-                    <span style={{ fontSize: 11, marginLeft: 10, fontWeight: 700, color: parseFloat(form.sellingPrice) > formPreviewCost ? 'var(--green)' : 'var(--red)' }}>
-                      {((parseFloat(form.sellingPrice) - formPreviewCost) / parseFloat(form.sellingPrice) * 100).toFixed(0)}% margin
-                    </span>
-                  )}
+              {/* Footer Bar */}
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', padding: '16px 24px', background: '#0c0c0c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, flexWrap: 'wrap', gap: 16 }}>
+                <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                  {[
+                    { label: 'Ingredient Cost', value: peso(ingredientCost), color: '#fff' },
+                    { label: 'Total w/ Mark Up', value: peso(markups.totalWithMarkup), color: '#fff' },
+                    { label: 'Selling Price', value: peso(sp), color: '#fff' },
+                    { label: 'Profit', value: peso(profit), color: profit >= 0 ? 'var(--green)' : 'var(--red)' },
+                    { label: 'Profit %', value: ingredientCost > 0 && sp > 0 ? `${profitPct.toFixed(0)}%` : '—', color: profitPct >= 0 ? 'var(--blue)' : 'var(--red)' },
+                  ].map(({ label, value, color }) => (
+                    <div key={label} style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 8, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'rgba(255,255,255,0.35)', fontWeight: 700, marginBottom: 2 }}>{label}</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color }}>{value}</div>
+                    </div>
+                  ))}
                 </div>
-              )}
-
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm">Cancel</button>
-                <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
-                  {editingId ? 'Save Changes' : 'Add Recipe'}
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" onClick={closeForm} style={{
+                    padding: '10px 28px', borderRadius: 8, background: '#222',
+                    border: 'none', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                  }}>Cancel</button>
+                  <button type="submit" style={{
+                    padding: '10px 28px', borderRadius: 8, background: '#0084ff',
+                    border: 'none', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                    boxShadow: '0 0 12px rgba(0,132,255,0.2)',
+                  }}>Save Recipe</button>
+                </div>
               </div>
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ── Delete Confirmation ── */}
       {confirmDelete && (
