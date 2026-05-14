@@ -184,10 +184,10 @@ button:active { transform: scale(0.97); }
 /* ─── Page Header ────────────────────────────────────────── */
 .page-header {
   position: sticky; top: 0; z-index: 50;
-  background: rgba(12,12,16,0.7);
+  background: rgba(12,12,16,0.95);
   backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur));
   border-bottom: 1px solid var(--glass-border);
-  padding: 0 28px; height: var(--header-h);
+  padding: 8px 28px; min-height: var(--header-h);
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
 .page-title { font-size: 16px; font-weight: 700; color: var(--text-1); letter-spacing: -0.3px; }
