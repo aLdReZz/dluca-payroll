@@ -127,6 +127,15 @@ export default function Attendance() {
     return m;
   }, [staffRecords]);
 
+  const holidayDateSet = React.useMemo(() => {
+    const s = new Set();
+    for (const emp of employees) {
+      const hd = emp.holidayDays || {};
+      for (const ds of Object.keys(hd)) s.add(ds);
+    }
+    return s;
+  }, [employees]);
+
   const todayPHStr = React.useMemo(() => getTodayPH(), []);
 
   const addHours = (timeStr, hours) => {
@@ -839,10 +848,13 @@ export default function Attendance() {
                   </th>
                   {daysInWeek.map(day => {
                     const ds = format(day, 'yyyy-MM-dd');
-                    const hasHoliday = employees.some(e => (e.holidayDays || {})[ds]);
+                    const hasHoliday = holidayDateSet.has(ds);
                     const hasRegular = employees.some(e => (e.holidayDays || {})[ds] === 'regular');
                     return (
-                    <th key={day.toString()} style={{ textAlign: 'center', minWidth: 90 }}>
+                    <th key={day.toString()} style={{
+                      textAlign: 'center', minWidth: 90,
+                      background: hasHoliday ? 'rgba(255,255,255,0.04)' : undefined,
+                    }}>
                       <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{format(day, 'EEE')}</div>
                       <div style={{ fontSize: 14, color: 'var(--text-1)', marginTop: 2 }}>{format(day, 'd')}</div>
                       {hasHoliday && (
@@ -991,7 +1003,7 @@ export default function Attendance() {
                         }
 
                         return (
-                          <td key={day.toString()} style={{ padding: '4px 3px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top' }}>
+                          <td key={day.toString()} style={{ padding: '4px 3px', borderRight: '1px solid rgba(255,255,255,0.03)', verticalAlign: 'top', background: holidayDateSet.has(dateStr) ? 'rgba(255,255,255,0.035)' : undefined }}>
                             <div 
                               style={{
                                 minHeight: 64,
