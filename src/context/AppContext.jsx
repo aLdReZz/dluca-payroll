@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks } from '../lib/firestoreService';
+import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
@@ -176,20 +176,51 @@ export function AppProvider({ children }) {
 
           dataLoadOkRef.current = true;
 
-          if (staffData?.length)  setStaffRecords(staffData);
-
-          // If staffRecords is empty but employees exist (not a first run),
-          // try to recover data from orphaned Firestore chunks
-          if (!staffData?.length) {
-            try {
-              const recovered = await recoverOrphanedChunks('staffRecords');
-              if (recovered?.items?.length) {
-                setStaffRecords(recovered.items);
-                console.log(`[App] Recovered ${recovered.items.length} staffRecords from ${recovered.orphanCount} orphaned chunks`);
-              }
-            } catch (e) {
-              console.warn('[App] Orphaned chunk recovery attempt failed:', e);
+          // ─── Multi-source recovery ─────────────────────────────
+          // Merge data from all available sources, deduplicating by record key
+          const recoveredMap = new Map();
+          const addToMap = (items, source) => {
+            let added = 0;
+            for (const r of items) {
+              const key = r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
+              if (!recoveredMap.has(key)) { recoveredMap.set(key, r); added++; }
             }
+            return added;
+          };
+
+          // Layer 1: what we just loaded from Firestore (may be partial)
+          if (staffData?.length) addToMap(staffData, 'firestore');
+
+          // Layer 2: orphaned chunks (overwritten meta, chunks still intact)
+          try {
+            const orphaned = await recoverOrphanedChunks('staffRecords');
+            if (orphaned?.items?.length) {
+              const n = addToMap(orphaned.items, 'orphaned-chunks');
+              console.log(`[App] Recovered ${n} new records from ${orphaned.orphanCount} orphaned chunks`);
+            }
+          } catch (e) {
+            console.warn('[App] Orphaned chunk recovery failed:', e);
+          }
+
+          // Layer 3: per-employee attendance copies (attendance_{employeeId})
+          try {
+            const empIds = migratedEmp.map(e => e.id);
+            const copies = await recoverFromAttendanceCopies(empIds);
+            if (copies?.length) {
+              const n = addToMap(copies, 'attendance-copies');
+              console.log(`[App] Recovered ${n} new records from per-employee attendance copies`);
+            }
+          } catch (e) {
+            console.warn('[App] Per-employee recovery failed:', e);
+          }
+
+          const finalRecords = Array.from(recoveredMap.values());
+          if (finalRecords.length > (staffData?.length || 0)) {
+            setStaffRecords(finalRecords);
+            // Persist the merged recovery result back to Firestore
+            saveToFirestore('staffRecords', finalRecords).catch(() => {});
+          } else if (staffData?.length) {
+            setStaffRecords(staffData);
           }
           if (txData?.length)     startTransition(() => setTransactions(txData));
           if (liData?.length)     startTransition(() => setLineItems(liData));

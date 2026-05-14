@@ -96,13 +96,21 @@ export async function recoverOrphanedChunks(key) {
     const metaSnap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__meta`));
     const declaredTotal = metaSnap.exists() ? (metaSnap.data().total || 0) : 0;
 
-    // Scan chunks from 0 upward until we hit one that doesn't exist
+    // Scan chunks — allow gaps (up to 5 consecutive misses) in case
+    // some chunks were deleted while others survived
     const MAX_SCAN = 100;
+    const MAX_CONSECUTIVE_MISSES = 5;
     const orphanedItems = [];
     let orphanCount = 0;
+    let consecutiveMisses = 0;
     for (let i = 0; i < MAX_SCAN; i++) {
       const snap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__chunk_${i}`));
-      if (!snap.exists()) break;
+      if (!snap.exists()) {
+        consecutiveMisses++;
+        if (consecutiveMisses >= MAX_CONSECUTIVE_MISSES) break;
+        continue;
+      }
+      consecutiveMisses = 0;
       const items = snap.data().items || [];
       if (items.length > 0) {
         orphanedItems.push(...items);
@@ -124,6 +132,39 @@ export async function recoverOrphanedChunks(key) {
     return { items: orphanedItems, orphanCount };
   } catch (err) {
     console.error(`[Firestore] Orphan recovery failed for "${key}":`, err);
+    return null;
+  }
+}
+
+// ─── Per-employee attendance recovery ──────────────────────────
+// Each staff member's attendance is mirrored to attendance_{employeeId}.
+// If the main staffRecords was wiped but a staff member hasn't logged in
+// since, their per-employee copy may still hold the original data.
+export async function recoverFromAttendanceCopies(employeeIds) {
+  try {
+    const allRecords = [];
+    const foundIds = [];
+    for (const id of employeeIds) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, COLLECTION, `attendance_${id}`));
+        if (!snap.exists()) continue;
+        const data = snap.data();
+        const items = data?.items || [];
+        if (items.length > 0) {
+          allRecords.push(...items);
+          foundIds.push(id);
+        }
+      } catch {
+        // Skip IDs that don't have a document — expected for non-staff
+      }
+    }
+    if (allRecords.length === 0) return null;
+    console.log(
+      `[Firestore] Recovered ${allRecords.length} records from per-employee copies: ${foundIds.map(id => `attendance_${id}`).join(', ')}`
+    );
+    return allRecords;
+  } catch (err) {
+    console.error('[Firestore] Per-employee recovery failed:', err);
     return null;
   }
 }
