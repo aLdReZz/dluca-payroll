@@ -657,14 +657,13 @@ export default function Attendance() {
                   const record = recordMap.get(`${empKey}_${dateStr}`);
                   const isOff = daySched?.isOff || (!daySched?.in);
                   const isFuture = dateStr > todayPHStr;
-                  const mdHolidayType = (emp.holidayDays || {})[dateStr];
                   const color = getStatusTextColor(record, daySched);
                   return (
                     <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden', opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined }}>
                       <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1.5px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
-                        <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}{mdHolidayType ? ' · ' : ''}{mdHolidayType && <span style={{ color: mdHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', fontWeight: 600 }}>{mdHolidayType === 'regular' ? 'RH 2.0x' : 'SH 1.3x'}</span>}</div>
+                        <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}</div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
                         {isOff ? (
@@ -935,8 +934,6 @@ export default function Attendance() {
                           isOff = daySched.isOff;
                         }
 
-                        const dayHolidayType = (emp.holidayDays || {})[dateStr];
-
                         // ── Status helpers ──
                         const isFuture = dateStr > todayPHStr;
                         const isToday = dateStr === todayPHStr;
@@ -1019,17 +1016,6 @@ export default function Attendance() {
                               }}
                               className="attendance-cell"
                             >
-                              {dayHolidayType && (
-                                <div style={{
-                                  fontSize: 9, fontWeight: 700,
-                                  color: dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)',
-                                  background: dayHolidayType === 'regular' ? 'rgba(248,113,113,0.12)' : 'rgba(251,191,36,0.12)',
-                                  padding: '1px 5px', borderRadius: 'var(--radius-sm)',
-                                  textAlign: 'center', marginBottom: 2,
-                                }}>
-                                  {dayHolidayType === 'regular' ? 'RH 2.0x' : 'SH 1.3x'}
-                                </div>
-                              )}
                               {/* ── Top row: Actual Attendance ── */}
                               <div 
                                 onClick={() => setEditingCell({ employee: emp, date: day, record })}
