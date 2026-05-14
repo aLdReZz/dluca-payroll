@@ -33,8 +33,8 @@ export async function getFromFirestore(key) {
     const data = snap.data();
     return data.items !== undefined ? data.items : data.data;
   } catch (err) {
-    console.warn(`[Firestore] read failed for "${key}":`, err);
-    return null;
+    console.error(`[Firestore] read failed for "${key}":`, err);
+    throw err;
   }
 }
 

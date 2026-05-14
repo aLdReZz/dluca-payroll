@@ -59,10 +59,11 @@ export function AppProvider({ children }) {
   const recipesRef         = useRef(recipes);         recipesRef.current = recipes;
 
   const { user } = useAuth();
-  const { isStaff, isOwner, employeeId } = useUserRole();
+  const { isStaff, isOwner, employeeId, roleLoading } = useUserRole();
   const [hasSynced, setHasSynced] = useState(false);
-  const syncingRef  = useRef(false);
-  const loadingRef  = useRef(true); // blocks write effects during initial Firestore load
+  const syncingRef    = useRef(false);
+  const loadingRef    = useRef(true); // blocks write effects during initial Firestore load
+  const dataLoadOkRef = useRef(false); // true only when Firestore data was successfully loaded
 
   // ─── Serialized save queue (prevents concurrent writes from racing) ──
   // Each save waits for the previous to complete. Data is read from
@@ -103,25 +104,32 @@ export function AppProvider({ children }) {
       setLoading(true);
       loadingRef.current = true;
       syncingRef.current = false;
+      dataLoadOkRef.current = false;
       // Reset all state on sign-out
       setTransactions([]); setLineItems([]); setStaffRecords([]);
       setEmployees(DEFAULT_EMPLOYEES); setExpenses([]); setIncomeEntries([]);
       setOtApprovals({}); setLateForgivenKeys([]);
       return;
     }
-    if (syncingRef.current) return;
+    if (roleLoading || syncingRef.current) return;
     syncingRef.current = true;
 
     async function loadFromFirestore() {
       loadingRef.current = true;
       setLoading(true);
+      dataLoadOkRef.current = false;
       try {
         const empData = await getFromFirestore('employees');
 
         if (empData === null) {
-          // First run — seed Firestore with default employees
-          await saveToFirestore('employees', DEFAULT_EMPLOYEES);
-          setEmployees(DEFAULT_EMPLOYEES);
+          // Only first-time owners can seed defaults — staff must never trigger seeding
+          if (isOwner) {
+            await saveToFirestore('employees', DEFAULT_EMPLOYEES);
+            setEmployees(DEFAULT_EMPLOYEES);
+            dataLoadOkRef.current = true;
+          } else {
+            console.error('[App] Employees document not found — staff user cannot seed data');
+          }
         } else {
           // Migrate: split legacy `name` into firstName/lastName, ensure required fields
           const migratedEmp = empData.map(emp => {
@@ -142,8 +150,8 @@ export function AppProvider({ children }) {
           });
           setEmployees(migratedEmp);
 
-          // Load everything else in parallel
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData] = await Promise.all([
+          // Load everything else in parallel — allSettled so one failure doesn't block the rest
+          const results = await Promise.allSettled([
             getFromFirestore('staffRecords'),
             getFromFirestore('transactions'),
             getFromFirestore('lineItems'),
@@ -156,6 +164,17 @@ export function AppProvider({ children }) {
             getFromFirestore('stockLogs'),
             getFromFirestore('recipes'),
           ]);
+
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData] =
+            results.map(r => r.status === 'fulfilled' ? r.value : null);
+
+          // Log any individual fetch failures
+          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes'];
+          results.forEach((r, i) => {
+            if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
+          });
+
+          dataLoadOkRef.current = true;
 
           if (staffData?.length)  setStaffRecords(staffData);
           if (txData?.length)     startTransition(() => setTransactions(txData));
@@ -171,6 +190,7 @@ export function AppProvider({ children }) {
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
+        dataLoadOkRef.current = false;
       } finally {
         loadingRef.current = false;
         setLoading(false);
@@ -179,22 +199,22 @@ export function AppProvider({ children }) {
       }
     }
     loadFromFirestore();
-  }, [user]);
+  }, [user, roleLoading]);
 
   // ─── Write to Firestore on state change (after initial load only) ──
   // Each save is serialized through a queue — only one in-flight write per key,
   // and the latest data ref ensures stale writes never overwrite fresh data.
   // transactions + lineItems are excluded — written directly via importTransactions
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('staffRecords',     staffRecordsRef);    }, [staffRecords,     user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('employees',        employeesRef);       }, [employees,        user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('staffRecords',     staffRecordsRef);    }, [staffRecords,     user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('employees',        employeesRef);       }, [employees,        user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -630,7 +650,7 @@ export function AppProvider({ children }) {
   const filteredStaffRef = useRef(filteredStaffRecords);
   filteredStaffRef.current = filteredStaffRecords;
   useEffect(() => {
-    if (hasSynced && user && !loadingRef.current && staffName) {
+    if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current && staffName) {
       enqueueSave(`attendance_${employeeId}`, filteredStaffRef);
     }
   }, [staffRecords, staffName, employeeId, user, hasSynced]);
