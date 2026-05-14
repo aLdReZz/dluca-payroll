@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { calcDailyPaid, parseTime, LATE_THRESHOLD_MINUTES, getTodayPH } from '../lib/attendanceUtils';
+import { calcDailyPaid, parseTime, LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier } from '../lib/attendanceUtils';
 import { peso } from '../lib/utils';
 import PayslipModal from '../components/PayslipModal';
 
@@ -36,7 +36,7 @@ export default function MyPayslips() {
   const ep = useMemo(() => {
     if (!employee) return null;
 
-    let regMinsTotal = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
+    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0;
     const days = [];
 
@@ -59,7 +59,11 @@ export default function MyPayslips() {
       const lateKey = `${empKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
 
+      const dayHolidayType = (employee.holidayDays || {})[ds];
+      const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
+
       regMinsTotal += reg;
+      weightedRegMins += reg * multiplier;
       otMinsTotal += ot;
       if (otStatus === 'approved') approvedOTMins += ot;
       if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
@@ -74,11 +78,12 @@ export default function MyPayslips() {
         ds, dn, date: format(day, 'MMM d'), status, isOff, rec,
         paid: effectivePaid, reg, ot, otKey, otStatus,
         late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc: 0,
+        multiplier, dayHolidayType,
       });
     }
 
     const r = employee.rate || 0;
-    const regPay = (regMinsTotal / 60) * r;
+    const regPay = (weightedRegMins / 60) * r;
     const otPay = (approvedOTMins / 60) * r * 1.25;
     const lateDed = (appliedLateMins / 60) * r;
 
@@ -99,6 +104,7 @@ export default function MyPayslips() {
       days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins,
       lateMinsTotal, appliedLateMins, scTotal: 0,
       regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj,
+      holidayPremium: regPay - (regMinsTotal / 60) * r,
       netSalary: regPay + otPay + adjNet,
       payDate,
     };

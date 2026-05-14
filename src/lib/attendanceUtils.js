@@ -88,6 +88,30 @@ export function calcDailyPaid(record, daySched) {
   return { paidMins, otMins, schedMins };
 }
 
+// ─── Holiday / Special Day Multipliers ──────────────────────────────────────
+// Philippine labor law pay multipliers based on day type and rest day status.
+//
+//   Normal working day              1.0x
+//   Rest day                        1.3x
+//   Special non-working holiday     1.3x
+//   Special holiday + rest day      1.5x
+//   Regular holiday                 2.0x
+//   Regular holiday + rest day      2.6x
+
+export function getHolidayMultiplier(holidayType, isRestDay) {
+  if (holidayType === 'regular') return isRestDay ? 2.6 : 2.0;
+  if (holidayType === 'special') return isRestDay ? 1.5 : 1.3;
+  if (isRestDay) return 1.3;
+  return 1.0;
+}
+
+export function getDayTypeLabel(holidayType, isRestDay) {
+  if (holidayType === 'regular') return isRestDay ? 'Regular Holiday + Rest Day' : 'Regular Holiday';
+  if (holidayType === 'special') return isRestDay ? 'Special Holiday + Rest Day' : 'Special Holiday';
+  if (isRestDay) return 'Rest Day';
+  return null;
+}
+
 // ─── Service Charge Distribution ─────────────────────────────────────────────
 // Flat 60/40 split: ghost gets exactly 60%, employees split 40% proportionally.
 

@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution } from '../lib/attendanceUtils';
+import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution, getHolidayMultiplier } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
 import { auth } from '../lib/firebase';
 import PayslipModal from '../components/PayslipModal';
@@ -234,8 +234,8 @@ export default function Payroll() {
   }, [scDistribution, setSCDistribution]);
 
   const empPayroll = useMemo(() => employees.map(emp => {
-    let regMinsTotal = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
-    let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0;
+    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
+    let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0;
     const days = [];
     for (const day of periodDays) {
       const nameKey = getEmployeeMatchKey(emp);
@@ -255,17 +255,23 @@ export default function Payroll() {
       const lateKey = `${nameKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
       const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
-      regMinsTotal += reg; otMinsTotal += ot;
+
+      // Holiday / special day multiplier
+      const dayHolidayType = (emp.holidayDays || {})[ds];
+      const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
+
+      regMinsTotal += reg; weightedRegMins += reg * multiplier; otMinsTotal += ot;
       if (otStatus === 'approved') approvedOTMins += ot;
       if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
       scTotal += sc;
       const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
-      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc });
+      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc, multiplier, dayHolidayType });
     }
     const r = emp.rate || 0;
-    const regPay = (regMinsTotal / 60) * r;
+    const regPay = (weightedRegMins / 60) * r;
+    holidayPremium = regPay - (regMinsTotal / 60) * r;
     const otPay  = (approvedOTMins / 60) * r * 1.25;
     const lateDed = (appliedLateMins / 60) * r;
     const periodAdj = (emp.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
@@ -283,7 +289,7 @@ export default function Payroll() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, netSalary: regPay + otPay + scTotal - totalDed, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
   }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
@@ -513,7 +519,7 @@ export default function Payroll() {
                         <span>Date</span><span>Day</span><span>Status</span><span>Paid</span><span>OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
                       </div>
                       {ep.days.map(d => {
-                        const regPay = (d.reg / 60) * (ep.emp.rate || 0);
+                        const regPay = (d.reg / 60) * (ep.emp.rate || 0) * (d.multiplier || 1);
                         const otPay = d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
                         const lateDed = !d.forgiven ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
                         const total = regPay + otPay;
@@ -852,7 +858,7 @@ export default function Payroll() {
                   </div>
 
                   {ep.days.map(d => {
-                    const dailyRegPay = d.reg > 0 ? (d.reg / 60) * (ep.emp.rate || 0) : 0;
+                    const dailyRegPay = d.reg > 0 ? (d.reg / 60) * (ep.emp.rate || 0) * (d.multiplier || 1) : 0;
                     const dailyOTPay = d.ot > 0 && d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
                     const dailyDed = d.appLate > 0 ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
                     const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));

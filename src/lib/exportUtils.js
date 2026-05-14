@@ -89,7 +89,7 @@ body { font-family: 'Montserrat', Arial, sans-serif; background: #fff; color: #2
 // ─── Payslip body (no attendance log) ────────────────────────────────────────
 export function buildPayslipBody(ep, periodLabel) {
   const { emp, days, regMinsTotal, approvedOTMins, appliedLateMins, lateMinsTotal,
-          scTotal, regPay, otPay, lateDed, periodAdj } = ep;
+          scTotal, regPay, otPay, lateDed, periodAdj, holidayPremium } = ep;
 
   // Favicon from the live site — onerror hides it gracefully if blocked
   const origin  = (typeof window !== 'undefined' && window.location?.origin)
@@ -104,6 +104,8 @@ export function buildPayslipBody(ep, periodLabel) {
 
   const incAdj        = periodAdj.filter(a => a.type === 'income');
   const dedAdj        = periodAdj.filter(a => a.type === 'deduction');
+  const holidayPrem   = holidayPremium || 0;
+  const baseRegPay    = regPay - holidayPrem;
   const totalEarnings = regPay + otPay + incAdj.reduce((s, a) => s + a.amount, 0) + scTotal;
   const totalDed      = lateDed + dedAdj.reduce((s, a) => s + a.amount, 0);
   const displayNet    = totalEarnings - totalDed; // Earnings − Deductions (SC included)
@@ -154,7 +156,10 @@ export function buildPayslipBody(ep, periodLabel) {
   <div class="ed-wrap">
     <div class="ed-box">
       <div class="ed-hdr">Earnings</div>
-      <div class="ed-row"><span>Basic Salary (${hr(regMinsTotal)})</span><span>₱${fmt(regPay)}</span></div>
+      <div class="ed-row"><span>Basic Salary (${hr(regMinsTotal)})</span><span>₱${fmt(baseRegPay)}</span></div>
+      ${holidayPrem > 0
+        ? `<div class="ed-row"><span>Holiday Premium</span><span>₱${fmt(holidayPrem)}</span></div>`
+        : ''}
       ${approvedOTMins > 0
         ? `<div class="ed-row"><span>Overtime Pay (${hr(approvedOTMins)} × 1.25)</span><span>₱${fmt(otPay)}</span></div>`
         : ''}

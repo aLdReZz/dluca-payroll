@@ -15,15 +15,17 @@ const defaultSchedule = {
   Sun: { isOff: true, in: '', out: '' },
 };
 const makeRateHistory = (rate) => [{ rate, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
+const makeEmployee = (id, firstName, lastName, role, rate) =>
+  ({ id, firstName, lastName, role, rate, schedule: defaultSchedule, rateHistory: makeRateHistory(rate), email: '', scEnabled: true, scStartDate: '', holidayDays: {} });
 const DEFAULT_EMPLOYEES = [
-  { id: '1', firstName: 'Yuri',    lastName: '', role: 'Barista',          rate: 53.12, schedule: defaultSchedule, rateHistory: makeRateHistory(53.12), email: '', scEnabled: true, scStartDate: '' },
-  { id: '2', firstName: 'Anthony', lastName: '', role: 'Barista',          rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '3', firstName: 'Jorieza', lastName: '', role: 'Server',           rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '4', firstName: 'Jiee',    lastName: '', role: 'Server',           rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '5', firstName: 'Randy',   lastName: '', role: 'Kitchen Staff',    rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '6', firstName: 'Donnel',  lastName: '', role: 'Kitchen Staff',    rate: 53.00, schedule: defaultSchedule, rateHistory: makeRateHistory(53.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '7', firstName: 'Lance',   lastName: '', role: 'Assistant Baker',  rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
-  { id: '8', firstName: 'Paul',    lastName: '', role: 'Sanitation Staff', rate: 50.00, schedule: defaultSchedule, rateHistory: makeRateHistory(50.00), email: '', scEnabled: true, scStartDate: '' },
+  makeEmployee('1', 'Yuri',    '', 'Barista',          53.12),
+  makeEmployee('2', 'Anthony', '', 'Barista',          50.00),
+  makeEmployee('3', 'Jorieza', '', 'Server',           53.00),
+  makeEmployee('4', 'Jiee',    '', 'Server',           50.00),
+  makeEmployee('5', 'Randy',   '', 'Kitchen Staff',    50.00),
+  makeEmployee('6', 'Donnel',  '', 'Kitchen Staff',    53.00),
+  makeEmployee('7', 'Lance',   '', 'Assistant Baker',  50.00),
+  makeEmployee('8', 'Paul',    '', 'Sanitation Staff', 50.00),
 ];
 
 export function AppProvider({ children }) {
@@ -146,6 +148,7 @@ export function AppProvider({ children }) {
             updated.rateHistory = updated.rateHistory || [{ rate: updated.rate || 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
             updated.scEnabled = updated.scEnabled !== undefined ? updated.scEnabled : true;
             updated.scStartDate = updated.scStartDate || '';
+            updated.holidayDays = updated.holidayDays || {};
             return updated;
           });
           setEmployees(migratedEmp);
@@ -513,6 +516,28 @@ export function AppProvider({ children }) {
     return found?.schedule || emp.schedule || {};
   }
 
+  function setEmployeeHoliday(empId, dateStr, type) {
+    setEmployees(prev => prev.map(e =>
+      e.id === empId ? { ...e, holidayDays: { ...(e.holidayDays || {}), [dateStr]: type } } : e
+    ));
+  }
+
+  function removeEmployeeHoliday(empId, dateStr) {
+    setEmployees(prev => prev.map(e => {
+      if (e.id !== empId) return e;
+      const hd = { ...(e.holidayDays || {}) };
+      delete hd[dateStr];
+      return { ...e, holidayDays: hd };
+    }));
+  }
+
+  function applyHolidayToAll(dateStr, type) {
+    setEmployees(prev => prev.map(e => ({
+      ...e,
+      holidayDays: { ...(e.holidayDays || {}), [dateStr]: type },
+    })));
+  }
+
   function deleteEmployee(id) {
     const emp = employees.find(e => e.id === id);
     setEmployees(prev => prev.filter(e => e.id !== id));
@@ -740,6 +765,9 @@ export function AppProvider({ children }) {
       updateEmployeeRate: guard(updateEmployeeRate),
       saveWeekSchedule: guard(saveWeekSchedule),
       getWeekSchedule,
+      setEmployeeHoliday: guard(setEmployeeHoliday),
+      removeEmployeeHoliday: guard(removeEmployeeHoliday),
+      applyHolidayToAll: guard(applyHolidayToAll),
       pricelist,
       addPricelistItem: guard(addPricelistItem),
       updatePricelistItem: guard(updatePricelistItem),

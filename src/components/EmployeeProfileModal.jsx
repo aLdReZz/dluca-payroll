@@ -6,7 +6,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOf
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution } from '../lib/attendanceUtils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function parseTime(t) {
@@ -318,8 +318,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   // Approved OT adds to earnings
   const approvedOtMins = useMemo(() => logs.reduce((s,l) => l.otStatus==='approved' ? s+l.otMins : s, 0), [logs]);
-  const totalPaidWithOT = totals.paid + approvedOtMins;
-  const totalEarnings = (totalPaidWithOT / 60 * (employee.rate || 0))
+  const weightedPaidForDisplay = useMemo(() => logs.reduce((s, l) => {
+    const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
+    const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
+    return s + (l.paidMins * multiplier);
+  }, 0), [logs, employee.holidayDays]);
+  const totalEarnings = ((weightedPaidForDisplay / 60 + approvedOtMins / 60 * 1.25) * (employee.rate || 0))
     .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
 
@@ -355,7 +359,6 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   // Build payslip-compatible data for the period
   const payslipEp = useMemo(() => {
     const r = employee.rate || 0;
-    const regPay = (totals.paid / 60) * r;
     const scDist = contextSCDist || scDistribution;
     const scTotal = scDist.employeeShares.get(employee.id)?.total || 0;
     const otPay  = (approvedOtMins / 60) * r * 1.25;
@@ -365,8 +368,16 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         : 0;
       const lateKey = `${getEmployeeMatchKey(employee)}_${l.dateStr}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
-      return { status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven };
+      const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
+      const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
+      return { status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven, multiplier, dayHolidayType };
     });
+    const weightedPaidMins = logs.reduce((s, l) => {
+      const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
+      const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
+      return s + (l.paidMins * multiplier);
+    }, 0);
+    const regPay = (weightedPaidMins / 60) * r;
     const lateMinsTotal = daysForPS.reduce((s, d) => s + d.late, 0);
     const appliedLateMins = daysForPS.reduce((s, d) => s + d.appLate, 0);
     const lateDed = (appliedLateMins / 60) * r;
@@ -385,6 +396,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
+    const holidayPremium = regPay - (totals.paid / 60) * r;
     return {
       emp: employee,
       days: daysForPS,
@@ -397,6 +409,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       otPay,
       lateDed,
       periodAdj,
+      holidayPremium,
       netSalary: regPay + otPay + adjNet,
       payDate,
     };
