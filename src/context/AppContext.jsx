@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { getFromFirestore, saveToFirestore, appendToFirestore } from '../lib/firestoreService';
+import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
@@ -177,6 +177,20 @@ export function AppProvider({ children }) {
           dataLoadOkRef.current = true;
 
           if (staffData?.length)  setStaffRecords(staffData);
+
+          // If staffRecords is empty but employees exist (not a first run),
+          // try to recover data from orphaned Firestore chunks
+          if (!staffData?.length) {
+            try {
+              const recovered = await recoverOrphanedChunks('staffRecords');
+              if (recovered?.items?.length) {
+                setStaffRecords(recovered.items);
+                console.log(`[App] Recovered ${recovered.items.length} staffRecords from ${recovered.orphanCount} orphaned chunks`);
+              }
+            } catch (e) {
+              console.warn('[App] Orphaned chunk recovery attempt failed:', e);
+            }
+          }
           if (txData?.length)     startTransition(() => setTransactions(txData));
           if (liData?.length)     startTransition(() => setLineItems(liData));
           if (expData?.length)    setExpenses(expData);

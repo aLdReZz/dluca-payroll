@@ -85,6 +85,49 @@ export async function saveToFirestore(key, value) {
   }
 }
 
+// ─── Orphaned chunk recovery ────────────────────────────────────
+// When saveToFirestore writes a smaller dataset (or empty array), old chunks
+// are NOT deleted — the meta chunkCount is simply reduced. This function scans
+// for chunks beyond (or instead of) the current meta and recovers the data.
+// Returns { items, orphanCount } or null if nothing to recover.
+export async function recoverOrphanedChunks(key) {
+  if (!CHUNKED_KEYS.has(key)) return null;
+  try {
+    const metaSnap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__meta`));
+    const declaredTotal = metaSnap.exists() ? (metaSnap.data().total || 0) : 0;
+
+    // Scan chunks from 0 upward until we hit one that doesn't exist
+    const MAX_SCAN = 100;
+    const orphanedItems = [];
+    let orphanCount = 0;
+    for (let i = 0; i < MAX_SCAN; i++) {
+      const snap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__chunk_${i}`));
+      if (!snap.exists()) break;
+      const items = snap.data().items || [];
+      if (items.length > 0) {
+        orphanedItems.push(...items);
+        orphanCount++;
+      }
+    }
+
+    if (orphanedItems.length === 0) return null;
+    // If the declared total matches what we found, data is already consistent
+    if (orphanedItems.length === declaredTotal) return null;
+
+    console.log(
+      `[Firestore] Found ${orphanedItems.length} orphaned items in ${orphanCount} chunks for "${key}" ` +
+      `(meta declared ${declaredTotal}) — restoring…`
+    );
+
+    // Restore: rewrite chunks + meta with the recovered data
+    await saveToFirestore(key, orphanedItems);
+    return { items: orphanedItems, orphanCount };
+  } catch (err) {
+    console.error(`[Firestore] Orphan recovery failed for "${key}":`, err);
+    return null;
+  }
+}
+
 // ─── Append-only write (for incremental imports) ──────────────
 // CRITICAL: Reads Firestore's actual meta to find the true tail of the data.
 // Never trusts the caller's existingCount — that's the client's view, which
