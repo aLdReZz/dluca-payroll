@@ -318,6 +318,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   // Approved OT adds to earnings
   const approvedOtMins = useMemo(() => logs.reduce((s,l) => l.otStatus==='approved' ? s+l.otMins : s, 0), [logs]);
+  const totalPaidWithOT = totals.paid + approvedOtMins;
   const weightedPaidForDisplay = useMemo(() => logs.reduce((s, l) => {
     const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
     const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
