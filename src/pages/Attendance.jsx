@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, Menu } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -103,6 +103,56 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
 }
 
 
+function MoreMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button onClick={() => setOpen(o => !o)} style={{
+        width: 38, height: 38, borderRadius: 12,
+        background: open ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.06)',
+        border: '1px solid var(--border)',
+        color: 'var(--text-2)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        cursor: 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
+      }}>
+        <MoreVertical size={16} />
+      </button>
+      {open && (
+        <div style={{
+          position: 'absolute', top: '100%', right: 0, zIndex: 60,
+          minWidth: 200, background: 'rgba(22,22,28,0.85)',
+          backdropFilter: 'blur(24px) saturate(200%)',
+          WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+          borderRadius: 16, border: '1px solid rgba(255,255,255,0.08)',
+          padding: 6, marginTop: 6,
+          boxShadow: '0 8px 32px rgba(0,0,0,0.7)',
+        }}>
+          {items.map((item, i) => (
+            <button key={i} onClick={() => { item.onClick(); setOpen(false); }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 12, width: '100%',
+                padding: '12px 14px', border: 'none', borderRadius: 12,
+                background: 'transparent', color: item.danger ? 'var(--red)' : 'var(--text-1)',
+                fontSize: 13, fontWeight: 500, cursor: 'pointer', textAlign: 'left',
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.09)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              {item.icon} {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Module-level constant — never re-instantiated on render
 const TIME_SLOTS = (() => {
   const slots = [];
@@ -150,8 +200,6 @@ export default function Attendance() {
   const [isDragging, setIsDragging] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const actionsRef = useRef(null);
   const [showHolidayPanel, setShowHolidayPanel] = useState(false);
   const [holidayDate, setHolidayDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [holidayType, setHolidayType] = useState('regular');
@@ -383,13 +431,31 @@ export default function Attendance() {
     setEditingScheduleEmp(null);
   };
 
-  // Close actions dropdown on outside click
-  useEffect(() => {
-    if (!actionsOpen) return;
-    const handler = (e) => { if (actionsRef.current && !actionsRef.current.contains(e.target)) setActionsOpen(false); };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [actionsOpen]);
+  const moreItems = [
+    { label: 'Upload CSV', icon: <FileSpreadsheet size={14} />, onClick: () => fileInputRef.current?.click() },
+    { label: 'Import Legacy', icon: <FileSpreadsheet size={14} />, onClick: () => legacyFileRef.current?.click() },
+    { label: 'Add Employee', icon: <UserPlus size={14} />, onClick: () => {
+      const newId = Date.now().toString();
+      const schedule = { Mon:{isOff:true,in:'',out:''}, Tue:{isOff:true,in:'',out:''}, Wed:{isOff:true,in:'',out:''}, Thu:{isOff:true,in:'',out:''}, Fri:{isOff:true,in:'',out:''}, Sat:{isOff:true,in:'',out:''}, Sun:{isOff:true,in:'',out:''} };
+      const stub = {
+        id: newId, firstName: 'New', lastName: 'Employee', role: '', rate: 0,
+        schedule, rateHistory: [{ rate: 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }],
+        email: '', scEnabled: true, scStartDate: '', holidayDays: {},
+      };
+      upsertEmployee(stub);
+      setProfileEmp(stub);
+    }},
+    { label: 'Export Schedule', icon: <Download size={14} />, onClick: handleExportSchedule },
+    { label: 'Holidays', icon: <Calendar size={14} />, onClick: () => setShowHolidayPanel(p => !p) },
+    { label: 'Activity Log', icon: <Clock size={14} />, onClick: () => setActivityOpen(true) },
+    { label: 'Test Notification', icon: <CheckCircle size={14} />, onClick: async () => {
+      const sendPush = httpsCallable(functions, "sendPushNotification");
+      try {
+        const res = await sendPush({ targetEmails: [userEmail], title: "Test Notification", body: "This is a test push from D'Luca.", tag: "test" });
+        console.log('[Push] Test response:', res.data);
+      } catch(e) { console.warn('[Push] Test failed:', e); }
+    }},
+  ];
 
   // ESC closes the schedule modal
   useEffect(() => {
@@ -447,131 +513,18 @@ export default function Attendance() {
             setCurrentDate(d => { const n = new Date(d); n.setDate(n.getDate()+7); return n; });
           }}><ChevronRight size={18}/></button>
 
-          {/* Actions dropdown */}
-          <div ref={actionsRef} style={{ position: 'relative' }}>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => setActionsOpen(o => !o)}
-              style={{ color: actionsOpen ? 'var(--accent)' : 'var(--text-2)' }}
-            >
-              <Menu size={14} />
-              <span className="desktop-only">Actions</span>
-              <ChevronDown size={12} style={{ transform: actionsOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+          <MoreMenu items={moreItems} />
+
+          {!confirmClear ? (
+            <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(true)} style={{ color: 'var(--red)' }}>
+              <Trash2 size={14} />
             </button>
-
-            {actionsOpen && (
-              <div style={{
-                position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 9999,
-                background: 'var(--bg-2)', border: '1px solid var(--border)',
-                borderRadius: 'var(--radius)', boxShadow: 'var(--shadow-lg)',
-                minWidth: 200, padding: 4,
-              }}>
-                {/* Upload CSV */}
-                <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={e => handleFileUpload(e.target.files[0])} />
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => { fileInputRef.current?.click(); setActionsOpen(false); }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--text-1)' }}
-                >
-                  <FileSpreadsheet size={14} /> Upload CSV
-                </button>
-
-                {/* Import Legacy */}
-                <input type="file" accept=".csv" style={{ display: 'none' }} ref={legacyFileRef} onChange={e => { handleLegacyUpload(e.target.files[0]); e.target.value = ''; setActionsOpen(false); }} />
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => { legacyFileRef.current?.click(); setActionsOpen(false); }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--text-1)' }}
-                >
-                  <FileSpreadsheet size={14} /> Import Legacy
-                </button>
-
-                {/* Add Employee */}
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setActionsOpen(false);
-                    const newId = Date.now().toString();
-                    const schedule = { Mon:{isOff:true,in:'',out:''}, Tue:{isOff:true,in:'',out:''}, Wed:{isOff:true,in:'',out:''}, Thu:{isOff:true,in:'',out:''}, Fri:{isOff:true,in:'',out:''}, Sat:{isOff:true,in:'',out:''}, Sun:{isOff:true,in:'',out:''} };
-                    const stub = {
-                      id: newId, firstName: 'New', lastName: 'Employee', role: '', rate: 0,
-                      schedule, rateHistory: [{ rate: 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }],
-                      email: '', scEnabled: true, scStartDate: '', holidayDays: {},
-                    };
-                    upsertEmployee(stub);
-                    setProfileEmp(stub);
-                  }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--green)' }}
-                >
-                  <UserPlus size={14} /> Add Employee
-                </button>
-
-                {/* Export Schedule */}
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => { handleExportSchedule(); setActionsOpen(false); }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--text-1)' }}
-                >
-                  <Download size={14} /> Export Schedule
-                </button>
-
-                {/* Holidays */}
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => { setShowHolidayPanel(p => !p); setActionsOpen(false); }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: showHolidayPanel ? 'var(--accent)' : 'var(--text-1)' }}
-                >
-                  <Calendar size={14} /> Holidays
-                </button>
-
-                {/* Activity */}
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => { setActivityOpen(true); setActionsOpen(false); }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--text-1)' }}
-                >
-                  <Clock size={14} /> Activity
-                </button>
-
-                {/* Test Notification */}
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={async () => {
-                    setActionsOpen(false);
-                    const sendPush = httpsCallable(functions, "sendPushNotification");
-                    try {
-                      const res = await sendPush({ targetEmails: [userEmail], title: "Test Notification", body: "This is a test push from D'Luca.", tag: "test" });
-                      console.log('[Push] Test response:', res.data);
-                    } catch(e) { console.warn('[Push] Test failed:', e); }
-                  }}
-                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--text-1)' }}
-                >
-                  Test Notif
-                </button>
-
-                <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />
-
-                {/* Clear All Data */}
-                {!confirmClear ? (
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setConfirmClear(true)}
-                    style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, color: 'var(--red)' }}
-                  >
-                    <Trash2 size={14} /> Clear All Data
-                  </button>
-                ) : (
-                  <div style={{ padding: '4px 8px' }}>
-                    <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 6 }}>Clear all attendance?</div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(false)} style={{ flex: 1 }}>No</button>
-                      <button className="btn btn-sm" onClick={() => { clearStaffData(); setConfirmClear(false); setActionsOpen(false); showToast('All attendance data cleared. Re-import now.', 'success'); }} style={{ flex: 1, background: 'var(--red)', color: '#fff', border: 'none' }}>Yes, Clear</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(false)}>No</button>
+              <button className="btn btn-sm" onClick={() => { clearStaffData(); setConfirmClear(false); showToast('All attendance data cleared. Re-import now.', 'success'); }} style={{ background: 'var(--red)', color: '#fff', border: 'none' }}>Clear All?</button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -676,6 +629,11 @@ export default function Attendance() {
 
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
         <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
+
+          {/* Mobile actions row */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+            <MoreMenu items={moreItems} />
+          </div>
 
           {/* View Toggle */}
           <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 10, boxSizing: 'border-box' }}>
