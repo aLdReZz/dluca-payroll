@@ -1493,6 +1493,22 @@ export default function Attendance() {
         />
       )}
 
+      {/* Hidden file inputs for CSV upload */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv"
+        style={{ display: 'none' }}
+        onChange={e => { handleFileUpload(e.target.files[0]); e.target.value = ''; }}
+      />
+      <input
+        ref={legacyFileRef}
+        type="file"
+        accept=".csv"
+        style={{ display: 'none' }}
+        onChange={e => { handleLegacyUpload(e.target.files[0]); e.target.value = ''; }}
+      />
+
     </div>
   );
 }
