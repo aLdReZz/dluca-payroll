@@ -583,18 +583,17 @@ export default function Attendance() {
                   <ChevronDown size={14} color="var(--text-2)" />
                 </button>
                 {holidayCalOpen && createPortal(
-                  <div className="date-range-dropdown fade-in" style={{
+                  <div className="fade-in" style={{
                     position: 'fixed', top: holidayCalPos.top, left: holidayCalPos.left, zIndex: 5000,
-                    flexDirection: 'column',
+                    background: '#1a1a22', border: '1px solid rgba(255,255,255,0.1)',
+                    borderRadius: 16, padding: 16, boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
                   }}>
-                    <div style={{ padding: 12 }}>
-                      <MiniCalendar
-                        rangeStart={new Date(holidayDate + 'T00:00:00')}
-                        rangeEnd={new Date(holidayDate + 'T00:00:00')}
-                        defaultMonth={new Date(holidayDate + 'T00:00:00')}
-                        onDateClick={(day) => { setHolidayDate(format(day, 'yyyy-MM-dd')); setHolidayCalOpen(false); }}
-                      />
-                    </div>
+                    <MiniCalendar
+                      rangeStart={new Date(holidayDate + 'T00:00:00')}
+                      rangeEnd={new Date(holidayDate + 'T00:00:00')}
+                      defaultMonth={new Date(holidayDate + 'T00:00:00')}
+                      onDateClick={(day) => { setHolidayDate(format(day, 'yyyy-MM-dd')); setHolidayCalOpen(false); }}
+                    />
                   </div>,
                   document.body
                 )}
