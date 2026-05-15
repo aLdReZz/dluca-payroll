@@ -119,6 +119,7 @@ export default function StockSupplies() {
     setEditingId(item.id);
     setForm({
       name: item.name || '',
+      brand: item.brand || '',
       location: item.location || 'pantry',
       categories: parseCategories(item.category),
       unit: item.unit || 'kg',
@@ -138,7 +139,7 @@ export default function StockSupplies() {
     e.preventDefault();
     const entry = {
       name: form.name.trim(),
-      brand: form.brand.trim(),
+      brand: (form.brand || '').trim(),
       location: form.location,
       category: form.categories.join(','),
       unit: form.pricelistId
