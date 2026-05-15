@@ -543,6 +543,13 @@ export function AppProvider({ children }) {
 
   function removeHoliday(dateStr) {
     setHolidays(prev => { const n = {...prev}; delete n[dateStr]; return n; });
+    // Also clear legacy per-employee holidayDays
+    setEmployees(prev => prev.map(e => {
+      if (!e.holidayDays || !e.holidayDays[dateStr]) return e;
+      const hd = { ...e.holidayDays };
+      delete hd[dateStr];
+      return { ...e, holidayDays: hd };
+    }));
     if (user) logAction(user.uid, user.email, user.displayName, 'holiday_remove', dateStr, {});
   }
 

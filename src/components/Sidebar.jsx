@@ -132,7 +132,7 @@ export default function Sidebar({ collapsed, onToggle }) {
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
       {/* Logo */}
       <div className="sidebar-logo">
-        <div className="logo-icon">D'</div>
+        <img src="/icon-512.png" alt="D'Luca" className="logo-icon" style={{ background: '#000', borderRadius: 8, padding: 4 }} />
         <div className="logo-text">
           <div className="logo-name">D'Luca</div>
           <div className="logo-tag">Bistro &amp; Cafe</div>

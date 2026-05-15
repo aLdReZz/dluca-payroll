@@ -586,4 +586,19 @@ Carl wants a visual quality pass on all built pages before continuing to Account
 - If unsure whether something looks good, ask Carl.
 - After polish: commit, push, deploy, then proceed to Accounting.
 
+---
+
+## 🖥️ Dev Setup — Localhost Data Access
+
+The app connects to the **production Firestore** even on localhost. To sign in and see real data without a Google popup, there's a dev bypass:
+
+1. **Enable Anonymous Auth** in Firebase Console → Authentication → Sign-in method → Anonymous → Enable
+2. Run `npm run dev` and open the localhost URL
+3. **Sign-in is automatic** — the app uses `signInAnonymously()` on localhost and creates an owner role doc in Firestore
+4. You'll see all your real data immediately
+
+**How it works:** `src/context/AuthContext.jsx` detects `localhost` hostname and switches to anonymous auth + auto-creates a `user_roles` document. The normal Google auth flow is untouched on production.
+
+**Note:** The anonymous auth creates a one-time `user_roles` doc in your production Firestore (keyed to the anonymous UID). It's harmless but can be deleted from the Firebase Console if needed.
+
 *End of handoff document.*

@@ -114,6 +114,7 @@ const C = {
   greenBg:   'rgba(110,231,168,0.10)',
   red:       '#f08080',
   redBg:     'rgba(240,128,128,0.10)',
+  orange:    '#f6ad55',
   blue:      '#7db4ff',
   purple:    '#bfa3ff',
   yellow:    '#ffd97a',
@@ -257,7 +258,7 @@ export default function Payroll() {
       const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
 
       // Holiday / special day multiplier
-      const dayHolidayType = holidays[ds] || (emp.holidayDays || {})[ds];
+      const dayHolidayType = holidays[ds];
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
 
       regMinsTotal += reg; weightedRegMins += reg * multiplier; otMinsTotal += ot;
@@ -290,7 +291,7 @@ export default function Payroll() {
       } catch { return ''; }
     })();
     return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
-  }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd]);
+  }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
     regPay: acc.regPay + ep.regPay, otPay: acc.otPay + ep.otPay,
@@ -525,7 +526,14 @@ export default function Payroll() {
                         const total = regPay + otPay;
                         return (
                         <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center', minWidth: 900 }}>
-                          <span style={{ fontWeight: 700, color: 'var(--text-1)' }}>{d.date}</span>
+                          {d.dayHolidayType ? (
+                            <span style={{ fontWeight: 700, color: d.dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <span style={{ width: 6, height: 6, borderRadius: '50%', background: d.dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', flexShrink: 0 }} />
+                              {d.date}
+                            </span>
+                          ) : (
+                            <span style={{ fontWeight: 700, color: 'var(--text-1)' }}>{d.date}</span>
+                          )}
                           <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span>
                           <span><StatusBadge status={d.status} /></span>
                           <span style={{ color: 'var(--text-2)' }}>{d.reg > 0 ? minsToHr(d.reg) : '—'}</span>
@@ -872,7 +880,10 @@ export default function Payroll() {
                         fontSize: 11,
                       }}>
                         <div style={{ flex: '1.2', textAlign: 'left' }}>
-                          <span style={{ fontWeight: 700, color: C.text1 }}>{d.date}</span>
+                          <span style={{ fontWeight: 700, color: d.dayHolidayType ? (d.dayHolidayType === 'regular' ? C.red : C.orange) : C.text1 }}>
+                            {d.dayHolidayType && <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: d.dayHolidayType === 'regular' ? C.red : C.orange, marginRight: 4, verticalAlign: 'middle' }} />}
+                            {d.date}
+                          </span>
                           <span style={{ marginLeft: 3, fontSize: 10, color: C.text3 }}>{d.dn}</span>
                         </div>
                         <span style={{ flex: '0 0 32px', textAlign: 'center', display: 'flex', justifyContent: 'center' }}><StatusPill status={d.status} /></span>

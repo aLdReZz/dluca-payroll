@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
@@ -8,7 +9,7 @@ import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
-import DateRangePicker from '../components/DateRangePicker';
+import DateRangePicker, { MiniCalendar } from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
 import { LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier, getDayTypeLabel } from '../lib/attendanceUtils';
 import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
@@ -196,6 +197,12 @@ export default function Attendance() {
   const [showHolidayPanel, setShowHolidayPanel] = useState(false);
   const [holidayDate, setHolidayDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [holidayType, setHolidayType] = useState('regular');
+  const [holidayTypeOpen, setHolidayTypeOpen] = useState(false);
+  const [holidayCalOpen, setHolidayCalOpen] = useState(false);
+  const [holidayCalPos, setHolidayCalPos] = useState({ top: 0, left: 0 });
+  const holidayTypeRef = useRef(null);
+  const holidayCalRef = useRef(null);
+  const holidayDateRef = useRef(null);
   const fileInputRef = useRef(null);
   const legacyFileRef = useRef(null);
   const exportRef = useRef(null);
@@ -466,6 +473,26 @@ export default function Attendance() {
     return () => document.removeEventListener('keydown', handler);
   }, [editingCell]);
 
+  // Close holiday type dropdown on click outside
+  useEffect(() => {
+    if (!holidayTypeOpen) return;
+    function handler(e) {
+      if (holidayTypeRef.current && !holidayTypeRef.current.contains(e.target)) setHolidayTypeOpen(false);
+    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [holidayTypeOpen]);
+
+  // Close holiday calendar on click outside
+  useEffect(() => {
+    if (!holidayCalOpen) return;
+    function handler(e) {
+      if (holidayCalRef.current && !holidayCalRef.current.contains(e.target)) setHolidayCalOpen(false);
+    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [holidayCalOpen]);
+
   return (
     <div className="fade-in">
       {toast && <Toast message={toast.msg} type={toast.type} />}
@@ -534,30 +561,80 @@ export default function Attendance() {
             </div>
 
             {/* Add holiday form */}
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
-              <input
-                type="date"
-                value={holidayDate}
-                onChange={e => setHolidayDate(e.target.value)}
-                className="input"
-                style={{ width: 160 }}
-              />
-              <select
-                value={holidayType}
-                onChange={e => setHolidayType(e.target.value)}
-                className="input"
-                style={{ width: 180 }}
-              >
-                <option value="regular">Regular Holiday (2.0x)</option>
-                <option value="special">Special Holiday (1.3x)</option>
-              </select>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
+              <div ref={holidayCalRef} style={{ position: 'relative' }}>
+                <label className="input-label">Date</label>
+                <button
+                  type="button"
+                  className="date-range-btn"
+                  onClick={(e) => {
+                    if (!holidayCalOpen && holidayCalRef.current) {
+                      const r = holidayCalRef.current.getBoundingClientRect();
+                      setHolidayCalPos({ top: r.bottom + 6, left: Math.max(8, r.left) });
+                    }
+                    setHolidayCalOpen(o => !o);
+                  }}
+                  style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Calendar size={14} color="var(--accent)" />
+                    <span>{format(new Date(holidayDate + 'T00:00:00'), 'MMM d, yyyy')}</span>
+                  </div>
+                  <ChevronDown size={14} color="var(--text-2)" />
+                </button>
+                {holidayCalOpen && createPortal(
+                  <div className="date-range-dropdown fade-in" style={{
+                    position: 'fixed', top: holidayCalPos.top, left: holidayCalPos.left, zIndex: 5000,
+                    flexDirection: 'column',
+                  }}>
+                    <div style={{ padding: 12 }}>
+                      <MiniCalendar
+                        rangeStart={new Date(holidayDate + 'T00:00:00')}
+                        rangeEnd={new Date(holidayDate + 'T00:00:00')}
+                        defaultMonth={new Date(holidayDate + 'T00:00:00')}
+                        onDateClick={(day) => { setHolidayDate(format(day, 'yyyy-MM-dd')); setHolidayCalOpen(false); }}
+                      />
+                    </div>
+                  </div>,
+                  document.body
+                )}
+              </div>
+              <div ref={holidayTypeRef} style={{ position: 'relative' }}>
+                <label className="input-label">Type</label>
+                <button
+                  type="button"
+                  className="date-range-btn"
+                  onClick={() => setHolidayTypeOpen(o => !o)}
+                  style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
+                >
+                  <span>{holidayType === 'regular' ? 'Regular Holiday (2.0x)' : 'Special Holiday (1.3x)'}</span>
+                  <ChevronDown size={14} color="var(--text-2)" />
+                </button>
+                {holidayTypeOpen && (
+                  <div className="date-range-dropdown fade-in" style={{
+                    position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 3000,
+                    minWidth: 0, flexDirection: 'column',
+                  }}>
+                    <div style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
+                      <button type="button"
+                        className={`date-range-option ${holidayType === 'regular' ? 'active' : ''}`}
+                        onClick={() => { setHolidayType('regular'); setHolidayTypeOpen(false); }}
+                      >Regular Holiday (2.0x)</button>
+                      <button type="button"
+                        className={`date-range-option ${holidayType === 'special' ? 'active' : ''}`}
+                        onClick={() => { setHolidayType('special'); setHolidayTypeOpen(false); }}
+                      >Special Holiday (1.3x)</button>
+                    </div>
+                  </div>
+                )}
+              </div>
               <button
                 className="btn btn-sm"
                 onClick={() => {
                   addHoliday(holidayDate, holidayType);
                   showToast(`Marked ${holidayDate} as ${holidayType === 'regular' ? 'Regular Holiday (2.0x)' : 'Special Holiday (1.3x)'}`, 'success');
                 }}
-                style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}
+                style={{ background: 'var(--accent)', color: '#fff', border: 'none', width: '100%', padding: '8px 16px', borderRadius: 'var(--radius-sm)' }}
               >
                 Add Holiday
               </button>

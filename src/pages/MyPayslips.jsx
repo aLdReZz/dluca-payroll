@@ -59,7 +59,7 @@ export default function MyPayslips() {
       const lateKey = `${empKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
 
-      const dayHolidayType = holidays[ds] || (employee.holidayDays || {})[ds];
+      const dayHolidayType = holidays[ds];
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
 
       regMinsTotal += reg;
