@@ -156,7 +156,7 @@ function StatusPill({ status }) {
 
 // ─── Main component ─────────────────────────────────────────────────
 export default function Payroll() {
-  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
+  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, holidays, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
 
   const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
   useEffect(() => {
@@ -257,7 +257,7 @@ export default function Payroll() {
       const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
 
       // Holiday / special day multiplier
-      const dayHolidayType = (emp.holidayDays || {})[ds];
+      const dayHolidayType = holidays[ds] || (emp.holidayDays || {})[ds];
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
 
       regMinsTotal += reg; weightedRegMins += reg * multiplier; otMinsTotal += ot;

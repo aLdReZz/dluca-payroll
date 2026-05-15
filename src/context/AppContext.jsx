@@ -44,6 +44,7 @@ export function AppProvider({ children }) {
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
   const [scDistribution, setSCDistribution]     = useState(null);
+  const [holidays, setHolidays]                 = useState({});
 
 
   const [employees, setEmployees] = useState(DEFAULT_EMPLOYEES);
@@ -59,6 +60,7 @@ export function AppProvider({ children }) {
   const stockItemsRef      = useRef(stockItems);      stockItemsRef.current = stockItems;
   const stockLogsRef       = useRef(stockLogs);       stockLogsRef.current = stockLogs;
   const recipesRef         = useRef(recipes);         recipesRef.current = recipes;
+  const holidaysRef        = useRef(holidays);        holidaysRef.current = holidays;
 
   const { user } = useAuth();
   const { isStaff, isOwner, employeeId, roleLoading } = useUserRole();
@@ -110,7 +112,7 @@ export function AppProvider({ children }) {
       // Reset all state on sign-out
       setTransactions([]); setLineItems([]); setStaffRecords([]);
       setEmployees(DEFAULT_EMPLOYEES); setExpenses([]); setIncomeEntries([]);
-      setOtApprovals({}); setLateForgivenKeys([]);
+      setOtApprovals({}); setLateForgivenKeys([]); setHolidays({});
       return;
     }
     if (roleLoading || syncingRef.current) return;
@@ -166,13 +168,14 @@ export function AppProvider({ children }) {
             getFromFirestore('stockItems'),
             getFromFirestore('stockLogs'),
             getFromFirestore('recipes'),
+            getFromFirestore('holidays'),
           ]);
 
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData] =
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData] =
             results.map(r => r.status === 'fulfilled' ? r.value : null);
 
           // Log any individual fetch failures
-          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes'];
+          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays'];
           results.forEach((r, i) => {
             if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
           });
@@ -235,6 +238,7 @@ export function AppProvider({ children }) {
           if (siData?.length)     setStockItems(siData.map(s => ({ location: 'pantry', ...s })));
           if (slData?.length)     setStockLogs(slData);
           if (rcData?.length)     setRecipes(rcData);
+          if (holData && typeof holData === 'object') setHolidays(holData);
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -263,6 +267,7 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -531,11 +536,14 @@ export function AppProvider({ children }) {
     }));
   }
 
-  function applyHolidayToAll(dateStr, type) {
-    setEmployees(prev => prev.map(e => ({
-      ...e,
-      holidayDays: { ...(e.holidayDays || {}), [dateStr]: type },
-    })));
+  function addHoliday(dateStr, type) {
+    setHolidays(prev => ({ ...prev, [dateStr]: type }));
+    if (user) logAction(user.uid, user.email, user.displayName, 'holiday_add', `${dateStr} (${type})`, {});
+  }
+
+  function removeHoliday(dateStr) {
+    setHolidays(prev => { const n = {...prev}; delete n[dateStr]; return n; });
+    if (user) logAction(user.uid, user.email, user.displayName, 'holiday_remove', dateStr, {});
   }
 
   function deleteEmployee(id) {
@@ -765,9 +773,11 @@ export function AppProvider({ children }) {
       updateEmployeeRate: guard(updateEmployeeRate),
       saveWeekSchedule: guard(saveWeekSchedule),
       getWeekSchedule,
+      holidays,
+      addHoliday: guard(addHoliday),
+      removeHoliday: guard(removeHoliday),
       setEmployeeHoliday: guard(setEmployeeHoliday),
       removeEmployeeHoliday: guard(removeEmployeeHoliday),
-      applyHolidayToAll: guard(applyHolidayToAll),
       pricelist,
       addPricelistItem: guard(addPricelistItem),
       updatePricelistItem: guard(updatePricelistItem),

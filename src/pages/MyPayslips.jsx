@@ -19,7 +19,7 @@ function calcLate(record, daySched) {
 }
 
 export default function MyPayslips() {
-  const { employees, staffRecords, otApprovals, lateForgivenKeys, getWeekSchedule } = useApp();
+  const { employees, staffRecords, otApprovals, lateForgivenKeys, holidays, getWeekSchedule } = useApp();
   const { employeeId } = useUserRole();
 
   const employee = employees.find(e => e.id === employeeId);
@@ -59,7 +59,7 @@ export default function MyPayslips() {
       const lateKey = `${empKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
 
-      const dayHolidayType = (employee.holidayDays || {})[ds];
+      const dayHolidayType = holidays[ds] || (employee.holidayDays || {})[ds];
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
 
       regMinsTotal += reg;

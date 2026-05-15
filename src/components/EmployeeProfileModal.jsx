@@ -109,7 +109,7 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, transactions, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys, scDistribution: contextSCDist } = useApp();
+  const { employees, staffRecords, transactions, holidays, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys, scDistribution: contextSCDist } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
@@ -320,10 +320,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const approvedOtMins = useMemo(() => logs.reduce((s,l) => l.otStatus==='approved' ? s+l.otMins : s, 0), [logs]);
   const totalPaidWithOT = totals.paid + approvedOtMins;
   const weightedPaidForDisplay = useMemo(() => logs.reduce((s, l) => {
-    const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
+    const dayHolidayType = holidays[l.dateStr] || (employee.holidayDays || {})[l.dateStr];
     const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
     return s + (l.paidMins * multiplier);
-  }, 0), [logs, employee.holidayDays]);
+  }, 0), [logs, employee.holidayDays, holidays]);
   const totalEarnings = ((weightedPaidForDisplay / 60 + approvedOtMins / 60 * 1.25) * (employee.rate || 0))
     .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
@@ -369,12 +369,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         : 0;
       const lateKey = `${getEmployeeMatchKey(employee)}_${l.dateStr}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
-      const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
+      const dayHolidayType = holidays[l.dateStr] || (employee.holidayDays || {})[l.dateStr];
       const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
       return { status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven, multiplier, dayHolidayType };
     });
     const weightedPaidMins = logs.reduce((s, l) => {
-      const dayHolidayType = (employee.holidayDays || {})[l.dateStr];
+      const dayHolidayType = holidays[l.dateStr] || (employee.holidayDays || {})[l.dateStr];
       const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
       return s + (l.paidMins * multiplier);
     }, 0);

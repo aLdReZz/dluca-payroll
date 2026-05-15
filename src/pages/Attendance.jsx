@@ -166,7 +166,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeHoliday, removeEmployeeHoliday, applyHolidayToAll } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
   const { user } = useAuth();
   const userEmail = user?.email || '';
 
@@ -177,14 +177,7 @@ export default function Attendance() {
     return m;
   }, [staffRecords]);
 
-  const holidayDateSet = React.useMemo(() => {
-    const s = new Set();
-    for (const emp of employees) {
-      const hd = emp.holidayDays || {};
-      for (const ds of Object.keys(hd)) s.add(ds);
-    }
-    return s;
-  }, [employees]);
+  const holidayDateSet = React.useMemo(() => new Set(Object.keys(holidays)), [holidays]);
 
   const todayPHStr = React.useMemo(() => getTodayPH(), []);
 
@@ -530,92 +523,86 @@ export default function Attendance() {
 
       <ActivityLogPanel page="attendance" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-      {/* ─── Holiday Pay Panel ─── */}
+      {/* ─── Holiday Pay Modal ─── */}
       {showHolidayPanel && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Holiday Pay</h3>
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowHolidayPanel(false)} style={{ color: 'var(--text-3)' }}>Hide</button>
-          </div>
+        <div className="modal-overlay" onClick={() => setShowHolidayPanel(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 480, width: '100%' }}>
 
-          {/* Add holiday form */}
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-            <input
-              type="date"
-              value={holidayDate}
-              onChange={e => setHolidayDate(e.target.value)}
-              className="input"
-              style={{ width: 160 }}
-            />
-            <select
-              value={holidayType}
-              onChange={e => setHolidayType(e.target.value)}
-              className="input"
-              style={{ width: 180 }}
-            >
-              <option value="regular">Regular Holiday (2.0x)</option>
-              <option value="special">Special Holiday (1.3x)</option>
-            </select>
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                applyHolidayToAll(holidayDate, holidayType);
-                showToast(`Marked ${holidayDate} as ${holidayType === 'regular' ? 'Regular Holiday (2.0x)' : 'Special Holiday (1.3x)'} for all employees`, 'success');
-              }}
-              style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}
-            >
-              Apply to All
-            </button>
-          </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Holiday Pay</h3>
+              <button className="btn-icon" onClick={() => setShowHolidayPanel(false)}><XCircle size={20} /></button>
+            </div>
 
-          {/* Existing holidays list */}
-          {(() => {
-            const allHolidays = new Map(); // dateStr -> { types: Set, count: number }
-            for (const emp of employees) {
-              const hd = emp.holidayDays || {};
-              for (const [ds, type] of Object.entries(hd)) {
-                if (!allHolidays.has(ds)) allHolidays.set(ds, { types: new Set(), count: 0 });
-                const entry = allHolidays.get(ds);
-                entry.types.add(type);
-                entry.count++;
-              }
-            }
-            const sorted = Array.from(allHolidays.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-            if (sorted.length === 0) return <div style={{ color: 'var(--text-3)', fontSize: 12, padding: '8px 0' }}>No holidays marked yet.</div>;
-            return (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {sorted.map(([ds, info]) => {
-                  const typeLabel = info.types.has('regular') && info.types.has('special')
-                    ? 'Mixed' : info.types.has('regular') ? 'RH 2.0x' : 'SH 1.3x';
-                  const badgeColor = info.types.has('regular') ? 'var(--red)' : 'var(--orange)';
-                  return (
-                    <div key={ds} style={{
-                      display: 'flex', alignItems: 'center', gap: 4,
-                      background: 'var(--surface-2)', borderRadius: 'var(--radius)',
-                      padding: '4px 8px', fontSize: 12,
-                    }}>
-                      <span style={{ color: badgeColor, fontWeight: 600 }}>{typeLabel}</span>
-                      <span style={{ color: 'var(--text-1)' }}>{ds}</span>
-                      <span style={{ color: 'var(--text-3)', fontSize: 10 }}>({info.count} emp)</span>
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: '0 2px', color: 'var(--text-3)' }}
-                        onClick={() => {
-                          for (const emp of employees) {
-                            removeEmployeeHoliday(emp.id, ds);
-                          }
-                          showToast(`Removed holiday on ${ds} from all employees`, 'success');
-                        }}
-                      >x</button>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
+            {/* Add holiday form */}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
+              <input
+                type="date"
+                value={holidayDate}
+                onChange={e => setHolidayDate(e.target.value)}
+                className="input"
+                style={{ width: 160 }}
+              />
+              <select
+                value={holidayType}
+                onChange={e => setHolidayType(e.target.value)}
+                className="input"
+                style={{ width: 180 }}
+              >
+                <option value="regular">Regular Holiday (2.0x)</option>
+                <option value="special">Special Holiday (1.3x)</option>
+              </select>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  addHoliday(holidayDate, holidayType);
+                  showToast(`Marked ${holidayDate} as ${holidayType === 'regular' ? 'Regular Holiday (2.0x)' : 'Special Holiday (1.3x)'}`, 'success');
+                }}
+                style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}
+              >
+                Add Holiday
+              </button>
+            </div>
 
-          <div style={{ marginTop: 8, fontSize: 10, color: 'var(--text-3)' }}>
-            Multipliers: Regular Holiday = 2.0x (2.6x on rest day) · Special Holiday = 1.3x (1.5x on rest day) · Rest Day = 1.3x
+            <div style={{ height: 1, background: 'var(--border)', marginBottom: 16 }} />
+
+            {/* Existing holidays list */}
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 10 }}>Marked Holidays</div>
+            {(() => {
+              const sorted = Object.entries(holidays).sort((a, b) => b[0].localeCompare(a[0]));
+              if (sorted.length === 0) return <div style={{ color: 'var(--text-3)', fontSize: 12, padding: '8px 0' }}>No holidays marked yet.</div>;
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {sorted.map(([ds, type]) => {
+                    const typeLabel = type === 'regular' ? 'RH 2.0x' : 'SH 1.3x';
+                    const badgeColor = type === 'regular' ? 'var(--red)' : 'var(--orange)';
+                    const empCount = employees.length;
+                    return (
+                      <div key={ds} style={{
+                        display: 'flex', alignItems: 'center', gap: 8,
+                        background: 'var(--surface-2)', borderRadius: 'var(--radius)',
+                        padding: '10px 12px',
+                      }}>
+                        <span style={{ color: badgeColor, fontWeight: 700, fontSize: 13 }}>{typeLabel}</span>
+                        <span style={{ color: 'var(--text-1)', fontSize: 13 }}>{ds}</span>
+                        <span style={{ color: 'var(--text-3)', fontSize: 11, marginLeft: 'auto' }}>({empCount} emp)</span>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '2px 6px', color: 'var(--text-3)', fontSize: 11 }}
+                          onClick={() => {
+                            removeHoliday(ds);
+                            showToast(`Removed holiday on ${ds}`, 'success');
+                          }}
+                        >Remove</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            <div style={{ marginTop: 16, fontSize: 10, color: 'var(--text-3)', lineHeight: 1.5 }}>
+              Regular Holiday = 2.0x (2.6x on rest day) · Special Holiday = 1.3x (1.5x on rest day) · Rest Day = 1.3x
+            </div>
           </div>
         </div>
       )}
@@ -866,7 +853,7 @@ export default function Attendance() {
                   {daysInWeek.map(day => {
                     const ds = format(day, 'yyyy-MM-dd');
                     const hasHoliday = holidayDateSet.has(ds);
-                    const hasRegular = employees.some(e => (e.holidayDays || {})[ds] === 'regular');
+                    const hasRegular = holidays[ds] === 'regular';
                     return (
                     <th key={day.toString()} style={{
                       textAlign: 'center', minWidth: 90,
@@ -875,9 +862,16 @@ export default function Attendance() {
                       <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{format(day, 'EEE')}</div>
                       <div style={{ fontSize: 14, color: 'var(--text-1)', marginTop: 2 }}>{format(day, 'd')}</div>
                       {hasHoliday && (
-                        <div style={{ fontSize: 9, fontWeight: 700, marginTop: 1, color: hasRegular ? 'var(--red)' : 'var(--orange)' }}>
-                          {hasRegular ? 'RH' : 'SH'}
-                        </div>
+                        <span style={{
+                          display: 'inline-block', marginTop: 3,
+                          fontSize: 7.5, fontWeight: 800, letterSpacing: '0.06em',
+                          color: hasRegular ? '#fc8181' : '#f6ad55',
+                          background: hasRegular ? 'rgba(252,129,129,0.12)' : 'rgba(246,173,85,0.12)',
+                          border: `1px solid ${hasRegular ? 'rgba(252,129,129,0.3)' : 'rgba(246,173,85,0.3)'}`,
+                          padding: '1px 7px', borderRadius: 6,
+                        }}>
+                          {hasRegular ? 'REGULAR HOLIDAY' : 'SPECIAL HOLIDAY'}
+                        </span>
                       )}
                     </th>
                   );})}

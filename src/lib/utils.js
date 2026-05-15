@@ -29,6 +29,7 @@ const UNIT_OPTIONS = [
   { value: 'bag',   label: 'Bag' },
   { value: 'box',   label: 'Box' },
   { value: 'dozen', label: 'Dozen' },
+  { value: 'can',   label: 'Can' },
 ];
 
 export function getPricePerBaseUnit(qty, unit, price) {

@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { UNIT_OPTIONS } from '../lib/utils';
 
@@ -19,7 +19,7 @@ function parseCategories(raw) {
   return raw.split(',').map(s => s.trim()).filter(Boolean);
 }
 
-const emptyForm = { name: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
+const emptyForm = { name: '', brand: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
 
 export default function StockSupplies() {
   const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist } = useApp();
@@ -39,6 +39,10 @@ export default function StockSupplies() {
   const [logQty, setLogQty] = useState('');
   const [logNote, setLogNote] = useState('');
   const [itemSearch, setItemSearch] = useState('');
+  const [plOpen, setPlOpen] = useState(false);
+  const [unitOpen, setUnitOpen] = useState(false);
+  const plRef = useRef(null);
+  const unitRef = useRef(null);
 
   const searchedItems = useMemo(() => {
     if (!itemSearch.trim()) return stockItems.filter(s => s.location === locationTab);
@@ -52,6 +56,26 @@ export default function StockSupplies() {
 
   const closeUpdate = () => { setUpdateAnimateOut(true); setTimeout(() => { setShowUpdate(false); setUpdateAnimateOut(false); }, 200); };
   const closeHistory = () => { setHistoryAnimateOut(true); setTimeout(() => { setHistoryItem(null); setHistoryAnimateOut(false); }, 200); };
+
+  // Close pricelist dropdown on click outside
+  useEffect(() => {
+    if (!plOpen) return;
+    function handler(e) {
+      if (plRef.current && !plRef.current.contains(e.target)) setPlOpen(false);
+    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [plOpen]);
+
+  // Close unit dropdown on click outside
+  useEffect(() => {
+    if (!unitOpen) return;
+    function handler(e) {
+      if (unitRef.current && !unitRef.current.contains(e.target)) setUnitOpen(false);
+    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [unitOpen]);
 
   // ESC key closes innermost modal
   useEffect(() => {
@@ -114,6 +138,7 @@ export default function StockSupplies() {
     e.preventDefault();
     const entry = {
       name: form.name.trim(),
+      brand: form.brand.trim(),
       location: form.location,
       category: form.categories.join(','),
       unit: form.pricelistId
@@ -450,16 +475,55 @@ export default function StockSupplies() {
               </div>
 
               <div>
+                <label className="input-label">Brand</label>
+                <input className="input" value={form.brand} onChange={e => setForm(f => ({ ...f, brand: e.target.value }))}
+                  placeholder="e.g. Swift, CDO, etc." />
+              </div>
+
+              <div ref={plRef} style={{ position: 'relative' }}>
                 <label className="input-label">Link to Pricelist (optional)</label>
-                <select className="input" value={form.pricelistId} onChange={e => {
-                  const pl = pricelist.find(p => p.id === e.target.value);
-                  setForm(f => ({ ...f, pricelistId: e.target.value, unit: pl ? pl.packageUnit : f.unit }));
-                }}>
-                  <option value="">— None —</option>
-                  {pricelist.map(p => (
-                    <option key={p.id} value={p.id}>{p.name} ({p.packageQty} {p.packageUnit})</option>
-                  ))}
-                </select>
+                <button
+                  type="button"
+                  className="date-range-btn"
+                  onClick={() => setPlOpen(o => !o)}
+                  style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
+                    <Tag size={14} color="var(--accent)" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {form.pricelistId
+                        ? pricelist.find(p => p.id === form.pricelistId)?.name || '— None —'
+                        : '— None —'}
+                    </span>
+                  </div>
+                  <ChevronDown size={14} color="var(--text-2)" style={{ flexShrink: 0 }} />
+                </button>
+                {plOpen && (
+                  <div className="date-range-dropdown fade-in" style={{
+                    position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 3000,
+                    minWidth: 0, flexDirection: 'column',
+                  }}>
+                    <div style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
+                      <button
+                        type="button"
+                        className={`date-range-option ${!form.pricelistId ? 'active' : ''}`}
+                        onClick={() => { setForm(f => ({ ...f, pricelistId: '' })); setPlOpen(false); }}
+                      >— None —</button>
+                      <div className="date-range-divider" />
+                      {pricelist.map(p => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`date-range-option ${form.pricelistId === p.id ? 'active' : ''}`}
+                          onClick={() => {
+                            setForm(f => ({ ...f, pricelistId: p.id, unit: p.packageUnit }));
+                            setPlOpen(false);
+                          }}
+                        >{p.name} ({p.packageQty} {p.packageUnit})</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -481,13 +545,36 @@ export default function StockSupplies() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
+                <div ref={unitRef} style={{ position: 'relative' }}>
                   <label className="input-label">Unit</label>
-                  <select className="input" value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}>
-                    {UNIT_OPTIONS.map(u => (
-                      <option key={u.value} value={u.value}>{u.label}</option>
-                    ))}
-                  </select>
+                  <button
+                    type="button"
+                    className="date-range-btn"
+                    onClick={() => setUnitOpen(o => !o)}
+                    style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {UNIT_OPTIONS.find(u => u.value === form.unit)?.label || form.unit}
+                    </span>
+                    <ChevronDown size={14} color="var(--text-2)" style={{ flexShrink: 0 }} />
+                  </button>
+                  {unitOpen && (
+                    <div className="date-range-dropdown fade-in" style={{
+                      position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 3000,
+                      minWidth: 0, flexDirection: 'column',
+                    }}>
+                      <div style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
+                        {UNIT_OPTIONS.map(u => (
+                          <button
+                            key={u.value}
+                            type="button"
+                            className={`date-range-option ${form.unit === u.value ? 'active' : ''}`}
+                            onClick={() => { setForm(f => ({ ...f, unit: u.value })); setUnitOpen(false); }}
+                          >{u.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="input-label">Initial Stock</label>
