@@ -31,9 +31,9 @@ export default function Login() {
   const [error, setError] = useState(null);
 
   async function handleSignIn() {
-    setLoading(true);
     setError(null);
     try {
+      setLoading(true);
       await signInWithGoogle();
     } catch (e) {
       setError(e?.message || String(e));
@@ -45,9 +45,9 @@ export default function Login() {
     <div style={{
       minHeight: '100vh',
       display: 'flex',
+      minWidth: '100vw',
       fontFamily: "'Inter', system-ui, sans-serif",
       background: '#0c0c10',
-      overflow: 'hidden',
     }}>
       <style>{`
         @keyframes loginFadeUp {
@@ -84,19 +84,18 @@ export default function Login() {
         .google-btn:active { transform: translateY(0) scale(0.98) !important; }
 
         /* Responsive split */
-        .login-left  { display: flex; width: 420px; flex-shrink: 0; }
-        .login-right { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px 24px; min-width: 0; }
+        .login-left  { width: 420px; flex-shrink: 0; }
+        .login-right { flex: 1 1 0%; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 40px 24px; }
 
         @media (max-width: 900px) {
           .login-left  { display: none; }
-          .login-right { padding: 20px; background: transparent; }
+          .login-right { padding: 20px; }
         }
       `}</style>
 
       {/* ── Left brand panel (desktop only) ─── */}
       <div className="login-left" style={{
         flexDirection: 'column',
-        position: 'relative',
         overflow: 'hidden',
         background: 'linear-gradient(160deg, #0e1120 0%, #0c0c10 60%, #0a0f1e 100%)',
         borderRight: '1px solid rgba(91,156,255,0.12)',
@@ -115,16 +114,10 @@ export default function Login() {
 
           {/* Logo */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, animation: 'loginFadeUp 0.4s ease both' }}>
-            <div style={{
-              width: 40, height: 40, borderRadius: 12,
-              background: 'linear-gradient(135deg, #5b9cff, #bfa3ff)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 18, fontWeight: 800, color: '#fff',
-              boxShadow: '0 4px 20px rgba(91,156,255,0.4)',
-              flexShrink: 0,
-            }}>
-              D
-            </div>
+            <img src="/icon-512.png" alt="D'Luca" style={{
+              width: 48, height: 48,
+              objectFit: 'contain', flexShrink: 0,
+            }} />
             <div>
               <div style={{ fontSize: 15, fontWeight: 700, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.3px' }}>D'Luca Bistro & Cafe</div>
               <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Business Management</div>
@@ -214,27 +207,6 @@ export default function Login() {
           width: '100%', maxWidth: 400,
           animation: 'loginFadeUp 0.5s ease 200ms both',
         }}>
-          {/* Mobile logo (hidden on desktop via left panel) */}
-          <div style={{ textAlign: 'center', marginBottom: 36 }} className="login-mobile-logo">
-            <div style={{
-              width: 64, height: 64, borderRadius: 18,
-              background: 'linear-gradient(135deg, #5b9cff, #bfa3ff)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 28, fontWeight: 800, color: '#fff',
-              margin: '0 auto 16px',
-              boxShadow: '0 8px 32px rgba(91,156,255,0.4)',
-              animation: 'loginGlow 3s ease-in-out infinite',
-            }}>
-              D
-            </div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.5px' }}>
-              D'Luca
-            </div>
-            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', marginTop: 4 }}>
-              Bistro & Cafe — Business Management
-            </div>
-          </div>
-
           {/* Card */}
           <div style={{
             background: 'rgba(255,255,255,0.04)',
@@ -245,13 +217,22 @@ export default function Login() {
             padding: '36px 32px',
             boxShadow: '0 32px 80px rgba(0,0,0,0.5)',
           }}>
+            {/* Mobile logo (hidden on desktop via left panel) */}
             <div style={{ marginBottom: 28 }}>
-              <h2 style={{ fontSize: 20, fontWeight: 700, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.4px', margin: '0 0 6px' }}>
-                Welcome back
-              </h2>
-              <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', margin: 0, lineHeight: 1.6 }}>
-                Sign in to access your dashboard
-              </p>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div>
+                  <h2 style={{ fontSize: 20, fontWeight: 700, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.4px', margin: '0 0 6px' }}>
+                    Welcome back
+                  </h2>
+                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', margin: 0, lineHeight: 1.6 }}>
+                    Sign in to access your dashboard
+                  </p>
+                </div>
+                <img src="/icon-512.png" alt="D'Luca" className="login-mobile-logo" style={{
+                  width: 56, height: 56,
+                  objectFit: 'contain', flexShrink: 0,
+                }} />
+              </div>
             </div>
 
             {/* Divider */}
@@ -341,7 +322,6 @@ export default function Login() {
 
       {/* Hide mobile logo on desktop */}
       <style>{`
-        @media (min-width: 901px) { .login-mobile-logo { display: none !important; } }
         @media (max-width: 900px)  { .login-mobile-logo { display: block !important; } }
       `}</style>
     </div>

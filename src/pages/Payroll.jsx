@@ -4,7 +4,7 @@ import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, 
 import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X, CreditCard, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
-import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
+import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey, getRateForDate } from '../lib/utils';
 import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution, getHolidayMultiplier } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
 import { auth } from '../lib/firebase';
@@ -235,8 +235,9 @@ export default function Payroll() {
   }, [scDistribution, setSCDistribution]);
 
   const empPayroll = useMemo(() => employees.map(emp => {
-    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
+    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0;
+    let regPay = 0, otPay = 0, lateDed = 0;
     const days = [];
     for (const day of periodDays) {
       const nameKey = getEmployeeMatchKey(emp);
@@ -246,13 +247,18 @@ export default function Payroll() {
       const daySched = getWeekSchedule(emp, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
       const rec = recordMap.get(`${nameKey}_${ds}`);
-      const { paidMins: effectivePaid, otMins, schedMins: rawSched } = calcDailyPaid(rec, daySched);
+      const { paidMins: effectivePaid, preShiftOT, postShiftOT, schedMins: rawSched } = calcDailyPaid(rec, daySched);
       const reg = effectivePaid;
-      const ot  = otMins;
+      const pre = preShiftOT;
+      const post = postShiftOT;
+      const dayRate = getRateForDate(emp, ds);
       const schedMins = rawSched >= 300 ? rawSched - 60 : rawSched;
       const late = calcLate(rec, daySched);
-      const otKey = `${nameKey}_${ds}`;
-      const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
+      const preOtKey  = `${nameKey}_${ds}_pre`;
+      const postOtKey = `${nameKey}_${ds}`;
+      // Fallback for pre: use _pre key. Post uses existing key for backward compat.
+      const preOtStatus  = pre > 0 ? (otApprovals[preOtKey] || 'pending') : null;
+      const postOtStatus = post > 0 ? (otApprovals[postOtKey] || 'pending') : null;
       const lateKey = `${nameKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
       const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
@@ -261,20 +267,31 @@ export default function Payroll() {
       const dayHolidayType = holidays[ds];
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
 
-      regMinsTotal += reg; weightedRegMins += reg * multiplier; otMinsTotal += ot;
-      if (otStatus === 'approved') approvedOTMins += ot;
-      if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
+      // Per-day earnings using that day's effective rate
+      const dayRegPay = (reg / 60) * dayRate * multiplier;
+      const dayPreOtPay = preOtStatus === 'approved' ? (pre / 60) * dayRate * 1.25 : 0;
+      const dayPostOtPay = postOtStatus === 'approved' ? (post / 60) * dayRate * 1.25 : 0;
+      regMinsTotal += reg; weightedRegMins += reg * multiplier;
+      const dayOT = pre + post;
+      otMinsTotal += dayOT;
+      if (preOtStatus === 'approved') { approvedOTMins += pre; approvedPreOTMins += pre; }
+      if (postOtStatus === 'approved') { approvedOTMins += post; approvedPostOTMins += post; }
+      if (preOtStatus === 'pending' && pre > 0) pendingOTMins += pre;
+      if (postOtStatus === 'pending' && post > 0) pendingOTMins += post;
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
       scTotal += sc;
+      regPay += dayRegPay;
+      otPay += dayPreOtPay + dayPostOtPay;
       const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
-      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, ot, otKey, otStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc, multiplier, dayHolidayType });
+      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc, multiplier, dayHolidayType, dayRate });
     }
-    const r = emp.rate || 0;
-    const regPay = (weightedRegMins / 60) * r;
-    holidayPremium = regPay - (regMinsTotal / 60) * r;
-    const otPay  = (approvedOTMins / 60) * r * 1.25;
-    const lateDed = (appliedLateMins / 60) * r;
+    // Late deduction uses each day's rate
+    lateDed = days.reduce((s, d) => {
+      if (!d.forgiven && d.appLate > 0) return s + (d.appLate / 60) * d.dayRate;
+      return s;
+    }, 0);
+    holidayPremium = regPay - (days.reduce((s, d) => s + (d.reg / 60) * d.dayRate, 0));
     const periodAdj = (emp.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
     const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s,a) => s+a.amount, 0);
     const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
@@ -290,7 +307,7 @@ export default function Payroll() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
   }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
@@ -516,16 +533,19 @@ export default function Payroll() {
 
                   {expandedEmp === ep.emp.id && (
                     <div style={{ background: 'var(--bg-2)', borderTop: '1px solid var(--glass-border)', padding: '12px 16px', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '6px 10px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--glass-border)', minWidth: 900 }}>
-                        <span>Date</span><span>Day</span><span>Status</span><span>Paid</span><span>OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.8fr 0.8fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '6px 10px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--glass-border)', minWidth: 1000 }}>
+                        <span>Date</span><span>Day</span><span>Status</span><span>Paid</span><span>Pre-OT</span><span>Post-OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
                       </div>
                       {ep.days.map(d => {
-                        const regPay = (d.reg / 60) * (ep.emp.rate || 0) * (d.multiplier || 1);
-                        const otPay = d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
-                        const lateDed = !d.forgiven ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
+                        const dr = d.dayRate || (ep.emp.rate || 0);
+                        const preOtPay  = d.preOtStatus === 'approved' ? (d.pre / 60) * dr * 1.25 : 0;
+                        const postOtPay = d.postOtStatus === 'approved' ? (d.post / 60) * dr * 1.25 : 0;
+                        const regPay = (d.reg / 60) * dr * (d.multiplier || 1);
+                        const otPay = preOtPay + postOtPay;
+                        const lateDed = !d.forgiven ? (d.appLate / 60) * dr : 0;
                         const total = regPay + otPay;
                         return (
-                        <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center', minWidth: 900 }}>
+                        <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.8fr 0.8fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center', minWidth: 1000 }}>
                           {d.dayHolidayType ? (
                             <span style={{ fontWeight: 700, color: d.dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: d.dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', flexShrink: 0 }} />
@@ -537,12 +557,25 @@ export default function Payroll() {
                           <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span>
                           <span><StatusBadge status={d.status} /></span>
                           <span style={{ color: 'var(--text-2)' }}>{d.reg > 0 ? minsToHr(d.reg) : '—'}</span>
+                          {/* Pre-OT */}
                           <span>
-                            {d.ot > 0 && d.otStatus === 'approved' ? (
+                            {d.pre > 0 && d.preOtStatus === 'approved' ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(52,211,153,0.08)', borderRadius: 4, color: 'var(--green)', fontWeight: 600, fontSize: 10 }}>
-                                <Clock size={10} />{minsToHr(d.ot)}
+                                <Clock size={10} />{minsToHr(d.pre)}
                               </span>
-                            ) : <span style={{ color: 'var(--text-3)' }}>—</span>}
+                            ) : d.pre > 0 && d.preOtStatus === 'pending' ? (
+                              <span style={{ color: 'var(--yellow)', fontWeight: 600, fontSize: 10 }}>{minsToHr(d.pre)}*</span>
+                            ) : <span style={{ color: 'var(--text-3)', fontSize: 10 }}>—</span>}
+                          </span>
+                          {/* Post-OT */}
+                          <span>
+                            {d.post > 0 && d.postOtStatus === 'approved' ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(52,211,153,0.08)', borderRadius: 4, color: 'var(--green)', fontWeight: 600, fontSize: 10 }}>
+                                <Clock size={10} />{minsToHr(d.post)}
+                              </span>
+                            ) : d.post > 0 && d.postOtStatus === 'pending' ? (
+                              <span style={{ color: 'var(--yellow)', fontWeight: 600, fontSize: 10 }}>{minsToHr(d.post)}*</span>
+                            ) : <span style={{ color: 'var(--text-3)', fontSize: 10 }}>—</span>}
                           </span>
                           <span>
                             {d.late > 0 ? (
@@ -860,15 +893,18 @@ export default function Payroll() {
                     <span style={{ flex: '1.2', textAlign: 'left' }}>Date</span>
                     <span style={{ flex: '0 0 32px', textAlign: 'center' }}>Status</span>
                     <span style={{ flex: '1', textAlign: 'right' }}>Reg Pay</span>
-                    <span style={{ flex: '0.8', textAlign: 'right' }}>OT</span>
-                    <span style={{ flex: '0.8', textAlign: 'right' }}>Ded</span>
-                    <span style={{ flex: '0.8', textAlign: 'right' }}>SC</span>
+                    <span style={{ flex: '0.6', textAlign: 'right' }}>Pre</span>
+                    <span style={{ flex: '0.6', textAlign: 'right' }}>Post</span>
+                    <span style={{ flex: '0.6', textAlign: 'right' }}>Ded</span>
+                    <span style={{ flex: '0.6', textAlign: 'right' }}>SC</span>
                   </div>
 
                   {ep.days.map(d => {
-                    const dailyRegPay = d.reg > 0 ? (d.reg / 60) * (ep.emp.rate || 0) * (d.multiplier || 1) : 0;
-                    const dailyOTPay = d.ot > 0 && d.otStatus === 'approved' ? (d.ot / 60) * (ep.emp.rate || 0) * 1.25 : 0;
-                    const dailyDed = d.appLate > 0 ? (d.appLate / 60) * (ep.emp.rate || 0) : 0;
+                    const dr = d.dayRate || (ep.emp.rate || 0);
+                    const dailyRegPay = d.reg > 0 ? (d.reg / 60) * dr * (d.multiplier || 1) : 0;
+                    const dailyPreOTPay = d.pre > 0 && d.preOtStatus === 'approved' ? (d.pre / 60) * dr * 1.25 : 0;
+                    const dailyPostOTPay = d.post > 0 && d.postOtStatus === 'approved' ? (d.post / 60) * dr * 1.25 : 0;
+                    const dailyDed = d.appLate > 0 ? (d.appLate / 60) * dr : 0;
                     const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));
                     const poolToday = scByDay[d.ds] || 0;
 
@@ -890,13 +926,16 @@ export default function Payroll() {
                         <span style={{ flex: '1', textAlign: 'right', color: dailyRegPay > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
                           {dailyRegPay > 0 ? peso(dailyRegPay) : '-'}
                         </span>
-                        <span style={{ flex: '0.8', textAlign: 'right', color: dailyOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
-                          {dailyOTPay > 0 ? peso(dailyOTPay) : '-'}
+                        <span style={{ flex: '0.6', textAlign: 'right', color: dailyPreOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                          {dailyPreOTPay > 0 ? peso(dailyPreOTPay) : '-'}
                         </span>
-                        <span style={{ flex: '0.8', textAlign: 'right', color: dailyDed > 0 ? C.red : C.text3, fontWeight: 600 }}>
+                        <span style={{ flex: '0.6', textAlign: 'right', color: dailyPostOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                          {dailyPostOTPay > 0 ? peso(dailyPostOTPay) : '-'}
+                        </span>
+                        <span style={{ flex: '0.6', textAlign: 'right', color: dailyDed > 0 ? C.red : C.text3, fontWeight: 600 }}>
                           {dailyDed > 0 ? peso(dailyDed) : '-'}
                         </span>
-                        <span style={{ flex: '0.8', textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                        <span style={{ flex: '0.6', textAlign: 'right', color: d.sc > 0 ? C.green : C.text3, fontWeight: 600 }}>
                           {d.sc > 0 ? peso(d.sc) : scSkipped && poolToday > 0 ? '⊘' : '-'}
                         </span>
                       </div>

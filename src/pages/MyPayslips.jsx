@@ -50,12 +50,15 @@ export default function MyPayslips() {
       const empKey = getEmployeeMatchKey(employee);
       const rec = staffRecords.find(r => r.staff === empKey && r.inDate === ds) || null;
 
-      const { paidMins: effectivePaid, otMins } = calcDailyPaid(rec, daySched);
+      const { paidMins: effectivePaid, preShiftOT, postShiftOT } = calcDailyPaid(rec, daySched);
       const reg = effectivePaid;
-      const ot = otMins;
+      const pre = preShiftOT;
+      const post = postShiftOT;
       const late = calcLate(rec, daySched);
-      const otKey = `${empKey}_${ds}`;
-      const otStatus = ot > 0 ? (otApprovals[otKey] || 'pending') : null;
+      const preOtKey  = `${empKey}_${ds}_pre`;
+      const postOtKey = `${empKey}_${ds}`;
+      const preOtStatus  = pre > 0 ? (otApprovals[preOtKey] || 'pending') : null;
+      const postOtStatus = post > 0 ? (otApprovals[postOtKey] || 'pending') : null;
       const lateKey = `${empKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
 
@@ -64,9 +67,12 @@ export default function MyPayslips() {
 
       regMinsTotal += reg;
       weightedRegMins += reg * multiplier;
-      otMinsTotal += ot;
-      if (otStatus === 'approved') approvedOTMins += ot;
-      if (otStatus === 'pending' && ot > 0) pendingOTMins += ot;
+      const dayOT = pre + post;
+      otMinsTotal += dayOT;
+      if (preOtStatus === 'approved') approvedOTMins += pre;
+      if (postOtStatus === 'approved') approvedOTMins += post;
+      if (preOtStatus === 'pending' && pre > 0) pendingOTMins += pre;
+      if (postOtStatus === 'pending' && post > 0) pendingOTMins += post;
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
 
@@ -76,7 +82,7 @@ export default function MyPayslips() {
 
       days.push({
         ds, dn, date: format(day, 'MMM d'), status, isOff, rec,
-        paid: effectivePaid, reg, ot, otKey, otStatus,
+        paid: effectivePaid, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus,
         late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc: 0,
         multiplier, dayHolidayType,
       });
@@ -214,16 +220,27 @@ export default function MyPayslips() {
                       <td style={tdStyle}>{d.rec?.inTime || '—'}</td>
                       <td style={tdStyle}>{d.rec?.outTime || '—'}</td>
                       <td style={tdStyle}>{(d.paid / 60).toFixed(1)}h</td>
-                      <td style={tdStyle}>
-                        {d.ot > 0 ? (
+                      <td style={{ ...tdStyle, fontSize: 10 }}>
+                        {d.pre > 0 ? (
                           <span style={{
-                            color: d.otStatus === 'approved' ? 'var(--green)' :
-                                   d.otStatus === 'rejected' ? 'var(--red)' : 'var(--yellow)',
-                            fontSize: 11, fontWeight: 600,
+                            color: d.preOtStatus === 'approved' ? 'var(--green)' :
+                                   d.preOtStatus === 'rejected' ? 'var(--red)' : 'var(--yellow)',
+                            fontWeight: 600,
                           }}>
-                            {(d.ot / 60).toFixed(1)}h {d.otStatus === 'pending' ? '(pending)' : ''}
+                            Pre: {(d.pre / 60).toFixed(1)}h{d.preOtStatus === 'pending' ? '*' : ''}
                           </span>
-                        ) : '—'}
+                        ) : ''}
+                        {d.pre > 0 && d.post > 0 ? <br /> : null}
+                        {d.post > 0 ? (
+                          <span style={{
+                            color: d.postOtStatus === 'approved' ? 'var(--green)' :
+                                   d.postOtStatus === 'rejected' ? 'var(--red)' : 'var(--yellow)',
+                            fontWeight: 600,
+                          }}>
+                            Post: {(d.post / 60).toFixed(1)}h{d.postOtStatus === 'pending' ? '*' : ''}
+                          </span>
+                        ) : ''}
+                        {d.pre === 0 && d.post === 0 ? '—' : null}
                       </td>
                       <td style={{ ...tdStyle, color: d.appLate > 0 ? 'var(--red)' : 'var(--text-2)' }}>
                         {d.late > 0 ? `${d.late}m${d.forgiven ? ' ✓' : ''}` : '—'}

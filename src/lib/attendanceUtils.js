@@ -31,13 +31,14 @@ export function parseTime(t) {
  * and Payroll pages.  All deductions (early clock-in stripping, late penalty,
  * lunch break) are applied consistently.
  *
- * Returns { paidMins, otMins, schedMins } where:
- *   - paidMins: regular paid minutes after all deductions
- *   - otMins:   overtime minutes (work beyond scheduled hours)
- *   - schedMins: raw schedule duration in minutes (no lunch deduction applied yet)
+ * Returns { paidMins, preShiftOT, postShiftOT, schedMins } where:
+ *   - paidMins:    regular paid minutes after all deductions
+ *   - preShiftOT:  overtime minutes before scheduled start (early clock-in)
+ *   - postShiftOT: overtime minutes after scheduled end
+ *   - schedMins:   raw schedule duration in minutes (no lunch deduction applied yet)
  */
 export function calcDailyPaid(record, daySched) {
-  const noHours = { paidMins: 0, otMins: 0, schedMins: 0 };
+  const noHours = { paidMins: 0, preShiftOT: 0, postShiftOT: 0, schedMins: 0 };
 
   if (!record || record.missingClockOut || !record.inTime || !record.outTime) {
     return noHours;
@@ -53,14 +54,14 @@ export function calcDailyPaid(record, daySched) {
   // No schedule or off day — paid = login minus lunch if >= 5h, no OT
   if (!daySched || daySched.isOff || !daySched.in || !daySched.out) {
     if (loginMins >= 300) loginMins -= 60;
-    return { paidMins: loginMins, otMins: 0, schedMins: 0 };
+    return { paidMins: loginMins, preShiftOT: 0, postShiftOT: 0, schedMins: 0 };
   }
 
   const schedStart = parseTime(daySched.in);
   const schedEnd   = parseTime(daySched.out);
   if (!schedStart || !schedEnd) {
     if (loginMins >= 300) loginMins -= 60;
-    return { paidMins: loginMins, otMins: 0, schedMins: 0 };
+    return { paidMins: loginMins, preShiftOT: 0, postShiftOT: 0, schedMins: 0 };
   }
 
   // Raw schedule duration (before lunch deduction)
@@ -71,21 +72,24 @@ export function calcDailyPaid(record, daySched) {
   const earlyMins = Math.max(differenceInMinutes(schedStart, clockIn), 0);
   const lateMins  = Math.max(differenceInMinutes(clockIn, schedStart), 0);
 
-  // Strip early clock-in, then deduct 1h lunch if work time >= 5h
-  let workMins = Math.max(loginMins - earlyMins, 0);
+  // Keep ALL logged time (don't strip early clock-in), deduct 1h lunch if >= 5h
+  let workMins = loginMins;
   if (workMins >= 300) workMins -= 60;
 
   // Scheduled paid = schedule minus lunch (if schedule >= 5h)
   const schedPaid = schedMins >= 300 ? schedMins - 60 : schedMins;
 
+  // Pre-shift OT = early clock-in minutes
+  const preShiftOT = earlyMins;
+
   // Cap regular pay at scheduled paid minus late minutes
   const maxPaid = Math.max(schedPaid - lateMins, 0);
-  const paidMins = Math.min(workMins, maxPaid);
+  const paidMins = Math.min(workMins - preShiftOT, maxPaid);
 
-  // OT = work beyond scheduled hours
-  const otMins = Math.max(workMins - schedPaid, 0);
+  // Post-shift OT = work beyond scheduled hours
+  const postShiftOT = Math.max(workMins - preShiftOT - schedPaid, 0);
 
-  return { paidMins, otMins, schedMins };
+  return { paidMins, preShiftOT, postShiftOT, schedMins };
 }
 
 // ─── Holiday / Special Day Multipliers ──────────────────────────────────────

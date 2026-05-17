@@ -524,4 +524,13 @@ export function filterLineItemsByDate(items, start, end, allDates) {
   });
 }
 
-
+// ─── Rate helpers ──────────────────────────────────────────────
+/** Returns the hourly rate effective on a given date based on rate history. */
+export function getRateForDate(emp, dateStr) {
+  const history = emp.rateHistory || [];
+  if (history.length === 0) return emp.rate || 0;
+  const applicable = history
+    .filter(h => h.effectiveDate <= dateStr)
+    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
+  return applicable.length > 0 ? applicable[0].rate : (emp.rate || 0);
+}

@@ -1,19 +1,14 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Edit2, Trash2, Clock, ChevronDown, Check, User, Calendar } from 'lucide-react';
 import PayslipModal from './PayslipModal';
-import { format, differenceInMinutes, parse, eachDayOfInterval, isValid, startOfWeek } from 'date-fns';
+import { format, differenceInMinutes, parse, eachDayOfInterval, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
-import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier } from '../lib/attendanceUtils';
+import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey, getRateForDate } from '../lib/utils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier, parseTime } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
-function parseTime(t) {
-  if (!t) return null;
-  try { const d = parse(t, 'h:mm a', new Date()); return isValid(d) ? d : null; }
-  catch { return null; }
-}
 function minsToHours(m) {
   if (!m || m <= 0) return '0h';
   const h = Math.floor(m / 60), min = m % 60;
@@ -46,7 +41,10 @@ function SchedDropdown({ value, onChange, placeholder = '—' }) {
   useEffect(() => {
     if (!open) return;
     const fn = e => { if (!btnRef.current?.contains(e.target) && !listRef.current?.contains(e.target)) setOpen(false); };
-    const scrollFn = () => setOpen(false);
+    const scrollFn = (e) => {
+      if (listRef.current && listRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
     
     document.addEventListener('mousedown', fn);
     // Use capture phase to catch scrolls on any scrollable parent
@@ -129,6 +127,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [adjType,    setAdjType]      = useState('income');
   const [adjLabel,   setAdjLabel]     = useState('');
   const [adjAmount,  setAdjAmount]    = useState('');
+  const [editingRateIdx, setEditingRateIdx] = useState(-1);
+  const [editRateVal, setEditRateVal]       = useState('');
+  const [editRateDate, setEditRateDate]     = useState('');
+  const [editRateNote, setEditRateNote]     = useState('');
   const [adjDate,    setAdjDate]      = useState('');
   const [adjExpanded, setAdjExpanded] = useState(false);
   const [adjDateOpen, setAdjDateOpen] = useState(false);
@@ -136,6 +138,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const adjSectionRef = useRef(null);
   const adjCalRef = useRef(null);
   const [profilePayslip, setProfilePayslip] = useState(false);
+  const [payslipEpData, setPayslipEpData] = useState(null);
   const adjDateRef = useRef(null);
 
   // Profile editing state
@@ -265,7 +268,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     let sInStr='', sOutStr='', isOff=true, schedMins=0;
     if (daySched) { sInStr=daySched.in||''; sOutStr=daySched.out||''; isOff=daySched.isOff||(!sInStr&&!sOutStr); }
     if (!isOff && sInStr && sOutStr) schedMins = calcMins(sInStr, sOutStr);
-    let loginMins=0, paidMins=0, otCalcMins=0;
+    let loginMins=0, paidMins=0, preOTmins=0, postOTmins=0;
     let status;
     if (isOff) {
       status = 'OFF';
@@ -284,7 +287,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         loginMins = calcMins(record.inTime, record.outTime); // raw clock-in → clock-out
         const result = calcDailyPaid(record, daySched);
         paidMins   = result.paidMins;
-        otCalcMins = result.otMins;
+        preOTmins  = result.preShiftOT;
+        postOTmins = result.postShiftOT;
       }
       status = 'PRESENT';
     }
@@ -294,14 +298,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       return ai && si && differenceInMinutes(ai, si) > LATE_THRESHOLD_MINUTES;
     })();
     if (isLate) status = 'LATE';
-    // OT key synced with Payroll approvals
-    const otKey    = `${getEmployeeMatchKey(employee)}_${dateStr}`;
-    const otMins   = otCalcMins;
-    const otStatus = otMins > 0 ? (otApprovals[otKey] || 'pending') : null;
+    // OT keys synced with Payroll approvals
+    const preOtKey  = `${getEmployeeMatchKey(employee)}_${dateStr}_pre`;
+    const postOtKey = `${getEmployeeMatchKey(employee)}_${dateStr}`;
+    const preOtStatus  = preOTmins > 0 ? (otApprovals[preOtKey] || 'pending') : null;
+    const postOtStatus = postOTmins > 0 ? (otApprovals[postOtKey] || 'pending') : null;
     return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, isLate, sInStr, sOutStr,
       scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
       timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—',
-      loginMins, paidMins, otMins, otKey, otStatus, record };
+      loginMins, paidMins, preOTmins, preOtKey, preOtStatus, postOTmins, postOtKey, postOtStatus, record };
   }), [days, employee, staffRecords, getWeekSchedule, otApprovals]);
 
 
@@ -316,8 +321,13 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     return { scheduled, login, paid, absences, present, late, diff: paid-scheduled };
   }, [logs]);
 
-  // Approved OT adds to earnings
-  const approvedOtMins = useMemo(() => logs.reduce((s,l) => l.otStatus==='approved' ? s+l.otMins : s, 0), [logs]);
+  // Approved OT adds to earnings (pre + post)
+  const approvedOtMins = useMemo(() => logs.reduce((s,l) => {
+    let a = 0;
+    if (l.preOtStatus === 'approved') a += l.preOTmins;
+    if (l.postOtStatus === 'approved') a += l.postOTmins;
+    return s + a;
+  }, 0), [logs]);
   const totalPaidWithOT = totals.paid + approvedOtMins;
   const weightedPaidForDisplay = useMemo(() => logs.reduce((s, l) => {
     const dayHolidayType = holidays[l.dateStr];
@@ -357,64 +367,89 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     return computeSCDistribution(scByDay, days, employees, recordMap, getWeekSchedule, startOfWeek, {});
   }, [scByDay, days, employees, recordMap, getWeekSchedule]);
 
-  // Build payslip-compatible data for the period
-  const payslipEp = useMemo(() => {
-    const r = employee.rate || 0;
+  // Build payslip data on click — matches Payroll page computation exactly
+  const computePayslipData = useCallback(() => {
     const scDist = contextSCDist || scDistribution;
-    const scTotal = scDist.employeeShares.get(employee.id)?.total || 0;
-    const otPay  = (approvedOtMins / 60) * r * 1.25;
-    const daysForPS = logs.map(l => {
-      const lateMins = l.isLate && l.record?.inTime && l.sInStr
-        ? Math.max(differenceInMinutes(parseTime(l.record.inTime), parseTime(l.sInStr)), 0)
-        : 0;
-      const lateKey = `${getEmployeeMatchKey(employee)}_${l.dateStr}`;
+    const recordMap = new Map();
+    for (const r of staffRecords) recordMap.set(`${r.staff}_${r.inDate}`, r);
+    const nameKey = getEmployeeMatchKey(employee);
+    let regMinsTotal = 0, approvedOTMins = 0;
+    const payslipDays = [];
+    const todayStr = getTodayPH();
+
+    for (const day of days) {
+      const ds = format(day, 'yyyy-MM-dd');
+      const dn = format(day, 'EEE');
+      const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+      const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
+      const isOff = !daySched || daySched.isOff || !daySched.in;
+      const rec = recordMap.get(`${nameKey}_${ds}`);
+      const { paidMins, preShiftOT, postShiftOT } = calcDailyPaid(rec, daySched);
+      const dayRate = getRateForDate(employee, ds);
+      const lateMins = (rec && rec.inTime && daySched?.in && !isOff)
+        ? Math.max(differenceInMinutes(parseTime(rec.inTime), parseTime(daySched.in)), 0) : 0;
+      const lateKey = `${nameKey}_${ds}`;
       const forgiven = lateForgivenKeys.includes(lateKey);
-      const dayHolidayType = holidays[l.dateStr];
-      const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
-      return { status: l.status, date: l.dateStr, paid: l.paidMins, reg: Math.max(l.paidMins - l.otMins, 0), ot: l.otMins, otStatus: l.otStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven, multiplier, dayHolidayType };
-    });
-    const weightedPaidMins = logs.reduce((s, l) => {
-      const dayHolidayType = holidays[l.dateStr];
-      const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
-      return s + (l.paidMins * multiplier);
+      const dayHolidayType = holidays[ds];
+      const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
+      const preOtKey = `${nameKey}_${ds}_pre`;
+      const postOtKey = `${nameKey}_${ds}`;
+      const preOtStatus = preShiftOT > 0 ? (otApprovals[preOtKey] || 'pending') : null;
+      const postOtStatus = postShiftOT > 0 ? (otApprovals[postOtKey] || 'pending') : null;
+      const preOtApproved = preOtStatus === 'approved';
+      const postOtApproved = postOtStatus === 'approved';
+
+      regMinsTotal += paidMins;
+      if (preOtApproved) approvedOTMins += preShiftOT;
+      if (postOtApproved) approvedOTMins += postShiftOT;
+
+      const status = !rec ? (isOff ? 'OFF' : ds > todayStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
+      payslipDays.push({ status, date: ds, paid: paidMins, reg: paidMins, pre: preShiftOT, preOtStatus, post: postShiftOT, postOtStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven, multiplier, dayHolidayType, dayRate });
+    }
+
+    const r = employee.rate || 0;
+    const regPay = payslipDays.reduce((s, d) => s + (d.reg / 60) * d.dayRate * (d.multiplier || 1), 0);
+    const basePay = payslipDays.reduce((s, d) => s + (d.reg / 60) * d.dayRate, 0);
+    const holidayPremium = regPay - basePay;
+    const lateDed = payslipDays.reduce((s, d) => !d.forgiven && d.appLate > 0 ? s + (d.appLate / 60) * d.dayRate : s, 0);
+    const otPay = payslipDays.reduce((s, d) => {
+      let o = 0;
+      if (d.preOtStatus === 'approved') o += (d.pre / 60) * d.dayRate * 1.25;
+      if (d.postOtStatus === 'approved') o += (d.post / 60) * d.dayRate * 1.25;
+      return s + o;
     }, 0);
-    const regPay = (weightedPaidMins / 60) * r;
-    const lateMinsTotal = daysForPS.reduce((s, d) => s + d.late, 0);
-    const appliedLateMins = daysForPS.reduce((s, d) => s + d.appLate, 0);
-    const lateDed = (appliedLateMins / 60) * r;
+    const lateMinsTotal = payslipDays.reduce((s, d) => s + d.late, 0);
+    const appliedLateMins = payslipDays.reduce((s, d) => s + d.appLate, 0);
+    const scTotal = scDist.employeeShares.get(employee.id)?.total || 0;
     const periodAdj = (employee.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
     const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s, a) => s + a.amount, 0);
     const adjDed = periodAdj.filter(a => a.type === 'deduction').reduce((s, a) => s + a.amount, 0);
-    const adjNet = adjIncome - adjDed;
+    const totalDed = lateDed + adjDed;
+    const pending = payslipDays.reduce((s, d) => {
+      let p = 0;
+      if (d.preOtStatus === 'pending' && d.pre > 0) p += d.pre;
+      if (d.postOtStatus === 'pending' && d.post > 0) p += d.post;
+      return s + p;
+    }, 0);
     const payDate = (() => {
       try {
         const end = new Date(customEnd + 'T00:00:00');
-        if (end.getDate() <= 15) {
-          end.setDate(20);
-        } else {
-          end.setMonth(end.getMonth() + 1, 5);
-        }
+        if (end.getDate() <= 15) end.setDate(20);
+        else end.setMonth(end.getMonth() + 1, 5);
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    const holidayPremium = regPay - (totals.paid / 60) * r;
     return {
-      emp: employee,
-      days: daysForPS,
-      regMinsTotal: totals.paid,
-      approvedOTMins: approvedOtMins,
-      lateMinsTotal,
-      appliedLateMins,
-      scTotal,
-      regPay,
-      otPay,
-      lateDed,
-      periodAdj,
+      emp: employee, days: payslipDays, regMinsTotal, approvedOTMins,
+      approvedPreOTMins: payslipDays.reduce((s, d) => d.preOtStatus === 'approved' ? s + d.pre : s, 0),
+      approvedPostOTMins: payslipDays.reduce((s, d) => d.postOtStatus === 'approved' ? s + d.post : s, 0),
+      pendingOTMins: pending, lateMinsTotal, appliedLateMins, scTotal,
+      regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj,
       holidayPremium,
-      netSalary: regPay + otPay + adjNet,
+      netSalary: regPay + otPay + scTotal - totalDed,
       payDate,
     };
-  }, [employee, totals.paid, approvedOtMins, logs, customStart, customEnd, lateForgivenKeys, scDistribution, contextSCDist]);
+  }, [employee, days, staffRecords, otApprovals, lateForgivenKeys, holidays, customStart, customEnd, getWeekSchedule, scDistribution, contextSCDist]);
 
   function openEdit(log, field) {
     setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });
@@ -573,7 +608,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
             <table style={{ width:'100%', borderCollapse:'collapse', minWidth: 640 }}>
               <thead>
                 <tr style={{ background:'var(--surface-2)' }}>
-                  {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','OT','Rate'].map((h,i) => (
+                  {['Date','Status','Scheduled','Dur.','Time In/Out','Paid Hrs','Pre-OT','Post-OT','Rate'].map((h,i) => (
                     <th key={h} style={{ padding:'5px 6px', fontSize:8, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', textAlign:i<=2?'left':'center', whiteSpace:'nowrap' }}>{h}</th>
                   ))}
                 </tr>
@@ -584,7 +619,19 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                   const isEditAttn  = editingCell?.dateStr===log.dateStr && editingCell?.field==='attendance';
                   return (
                     <tr key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                      <td style={{ padding:'7px 8px', fontSize:11, fontWeight:600, color:'var(--text-1)', whiteSpace:'nowrap' }}>{log.date}</td>
+                      <td style={{ padding:'7px 8px', fontSize:11, fontWeight:600, whiteSpace:'nowrap' }}>
+                        {(() => {
+                          const hType = holidays[log.dateStr];
+                          return hType ? (
+                            <span style={{ color: hType === 'regular' ? 'var(--red)' : 'var(--orange)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <span style={{ width: 6, height: 6, borderRadius: '50%', background: hType === 'regular' ? 'var(--red)' : 'var(--orange)', flexShrink: 0 }} />
+                              {log.date}
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--text-1)' }}>{log.date}</span>
+                          );
+                        })()}
+                      </td>
                       <td style={{ padding:'4px 6px' }}>
                         <StatusBadge status={log.status} />
                       </td>
@@ -609,33 +656,30 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                         {isEditAttn
                           ? (editInTime&&editOutTime ? minsToHours(calcMins(editInTime,editOutTime)) : '—')
                           : log.paidMins>0
-                            ? minsToHours(log.otStatus==='approved' ? log.paidMins+log.otMins : log.paidMins)
+                            ? minsToHours(log.paidMins)
                             : '—'}
                       </td>
 
-                      {/* OT column */}
-                      <td style={{ padding:'3px 4px', textAlign:'center', minWidth:65 }}>
-                        {log.otMins > 0 ? (
-                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:2 }}>
-                            <button
-                              onClick={() => setExpandedOT(expandedOT===log.otKey ? null : log.otKey)}
-                              style={{ background:'none', border:'none', cursor:'pointer', padding:'2px 3px' }}>
-                              <span style={{ fontSize:9, fontWeight:700,
-                                color: log.otStatus==='approved' ? 'var(--green)' : '#60a5fa' }}>
-                                +{minsToHours(log.otMins)}
-                              </span>
-                            </button>
-                            {expandedOT === log.otKey && (
+                      {/* Pre-OT column */}
+                      <td style={{ padding:'2px 3px', textAlign:'center', minWidth:55 }}>
+                        {log.preOTmins > 0 ? (
+                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
+                            <span style={{ fontSize:9, fontWeight:700, cursor:'pointer',
+                              color: log.preOtStatus==='approved' ? 'var(--green)' : '#60a5fa'
+                            }} onClick={() => setExpandedOT(expandedOT===log.preOtKey ? null : log.preOtKey)}>
+                              +{minsToHours(log.preOTmins)}
+                            </span>
+                            {expandedOT === log.preOtKey && (
                               <div style={{ display:'flex', gap:2 }}>
-                                {log.otStatus !== 'approved' && (
-                                  <button onClick={() => { approveOT(log.otKey); setExpandedOT(null); }}
-                                    style={{ padding:'2px 5px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:5, color:'var(--green)', fontSize:8, fontWeight:700, cursor:'pointer' }}>
+                                {log.preOtStatus !== 'approved' && (
+                                  <button onClick={() => { approveOT(log.preOtKey); setExpandedOT(null); }}
+                                    style={{ padding:'1px 4px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:4, color:'var(--green)', fontSize:7, fontWeight:700, cursor:'pointer' }}>
                                     ✓
                                   </button>
                                 )}
-                                {log.otStatus === 'approved' && (
-                                  <button onClick={() => { rejectOT(log.otKey); setExpandedOT(null); }}
-                                    style={{ padding:'2px 5px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:5, color:'#60a5fa', fontSize:8, fontWeight:700, cursor:'pointer' }}>
+                                {log.preOtStatus === 'approved' && (
+                                  <button onClick={() => { rejectOT(log.preOtKey); setExpandedOT(null); }}
+                                    style={{ padding:'1px 4px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:4, color:'#60a5fa', fontSize:7, fontWeight:700, cursor:'pointer' }}>
                                     ✗
                                   </button>
                                 )}
@@ -645,7 +689,36 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                         ) : <span style={{ color:'var(--text-3)', fontSize:10 }}>—</span>}
                       </td>
 
-                      <td style={{ padding:'7px 6px', fontSize:10, color:'var(--text-2)', textAlign:'center', whiteSpace:'nowrap' }}>₱{(employee.rate||0).toFixed(2)}</td>
+                      {/* Post-OT column */}
+                      <td style={{ padding:'2px 3px', textAlign:'center', minWidth:55 }}>
+                        {log.postOTmins > 0 ? (
+                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
+                            <span style={{ fontSize:9, fontWeight:700, cursor:'pointer',
+                              color: log.postOtStatus==='approved' ? 'var(--green)' : '#60a5fa'
+                            }} onClick={() => setExpandedOT(expandedOT===log.postOtKey ? null : log.postOtKey)}>
+                              +{minsToHours(log.postOTmins)}
+                            </span>
+                            {expandedOT === log.postOtKey && (
+                              <div style={{ display:'flex', gap:2 }}>
+                                {log.postOtStatus !== 'approved' && (
+                                  <button onClick={() => { approveOT(log.postOtKey); setExpandedOT(null); }}
+                                    style={{ padding:'1px 4px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:4, color:'var(--green)', fontSize:7, fontWeight:700, cursor:'pointer' }}>
+                                    ✓
+                                  </button>
+                                )}
+                                {log.postOtStatus === 'approved' && (
+                                  <button onClick={() => { rejectOT(log.postOtKey); setExpandedOT(null); }}
+                                    style={{ padding:'1px 4px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:4, color:'#60a5fa', fontSize:7, fontWeight:700, cursor:'pointer' }}>
+                                    ✗
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : <span style={{ color:'var(--text-3)', fontSize:10 }}>—</span>}
+                      </td>
+
+                      <td style={{ padding:'7px 6px', fontSize:10, color:'var(--text-2)', textAlign:'center', whiteSpace:'nowrap' }}>₱{(getRateForDate(employee, log.dateStr)).toFixed(2)}</td>
                     </tr>
                   );
                 })}
@@ -966,16 +1039,44 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           {(employee.rateHistory||[]).length===0
             ? <div style={{ padding:'10px 14px', fontSize:12, color:'var(--text-3)' }}>No history yet.</div>
             : [...(employee.rateHistory||[])].sort((a,b)=>new Date(b.effectiveDate)-new Date(a.effectiveDate)).map((h,i)=>(
-              <div key={i} style={{ padding:'10px 14px', borderTop:'1px solid rgba(255,255,255,0.04)', display:'flex', alignItems:'center', gap:12 }}>
-                <div style={{ flex:1 }}>
-                  <div style={{ fontSize:14, fontWeight:700, color:i===0?'var(--accent)':'var(--text-1)' }}>₱{Number(h.rate).toFixed(2)}/hr {i===0&&<span style={{ marginLeft:8, fontSize:10, background:'var(--accent-light)', color:'var(--accent)', padding:'2px 7px', borderRadius:99, fontWeight:700 }}>Current</span>}</div>
-                  {h.note&&<div style={{ fontSize:11, color:'var(--text-3)', marginTop:2 }}>{h.note}</div>}
+              editingRateIdx === i ? (
+                <div key={i} style={{ padding:'10px 14px', borderTop:'1px solid rgba(255,255,255,0.04)', background:'var(--bg-2)' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:8 }}>
+                    <input type="number" step="0.01" min="0" value={editRateVal} onChange={e=>setEditRateVal(e.target.value)} placeholder="Rate" style={inputStyle} />
+                    <input type="date" value={editRateDate} onChange={e=>setEditRateDate(e.target.value)} style={inputStyle} />
+                  </div>
+                  <input value={editRateNote} onChange={e=>setEditRateNote(e.target.value)} placeholder="Note (optional)" style={{...inputStyle, marginBottom:8}} />
+                  <div style={{ display:'flex', gap:6, justifyContent:'flex-end' }}>
+                    <button onClick={() => setEditingRateIdx(-1)} style={{ padding:'5px 12px', background:'var(--surface)', border:'1px solid var(--border)', borderRadius:6, color:'var(--text-2)', fontSize:11, fontWeight:600, cursor:'pointer' }}>Cancel</button>
+                    <button onClick={() => {
+                      const history = [...(employee.rateHistory||[])];
+                      const entry = history.find(e => e.createdAt === h.createdAt) || history[i];
+                      entry.rate = parseFloat(editRateVal) || entry.rate;
+                      entry.effectiveDate = editRateDate || entry.effectiveDate;
+                      entry.note = editRateNote;
+                      upsertEmployee({ ...employee, rateHistory: history });
+                      setEditingRateIdx(-1);
+                    }} style={{ padding:'5px 12px', background:'var(--accent)', border:'none', borderRadius:6, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>Save</button>
+                  </div>
                 </div>
-                <div style={{ textAlign:'right', flexShrink:0 }}>
-                  <div style={{ fontSize:11, fontWeight:600, color:'var(--text-2)' }}>Effective</div>
-                  <div style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>{new Date(h.effectiveDate+'T00:00:00').toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'})}</div>
+              ) : (
+                <div key={i} style={{ padding:'10px 14px', borderTop:'1px solid rgba(255,255,255,0.04)', display:'flex', alignItems:'center', gap:12 }}>
+                  <div style={{ flex:1 }}>
+                    <div style={{ fontSize:14, fontWeight:700, color:i===0?'var(--accent)':'var(--text-1)' }}>₱{Number(h.rate).toFixed(2)}/hr {i===0&&<span style={{ marginLeft:8, fontSize:10, background:'var(--accent-light)', color:'var(--accent)', padding:'2px 7px', borderRadius:99, fontWeight:700 }}>Current</span>}</div>
+                    {h.note&&<div style={{ fontSize:11, color:'var(--text-3)', marginTop:2 }}>{h.note}</div>}
+                  </div>
+                  <div style={{ textAlign:'right', flexShrink:0, display:'flex', alignItems:'center', gap:8 }}>
+                    <div>
+                      <div style={{ fontSize:11, fontWeight:600, color:'var(--text-2)' }}>Effective</div>
+                      <div style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>{new Date(h.effectiveDate+'T00:00:00').toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'})}</div>
+                    </div>
+                    <button onClick={() => { setEditingRateIdx(i); setEditRateVal(String(h.rate)); setEditRateDate(h.effectiveDate); setEditRateNote(h.note||''); }}
+                      style={{ padding:'4px 7px', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text-2)', cursor:'pointer', fontSize:10, fontWeight:600 }}>
+                      Edit
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )
             ))}
         </div>
       </div>
@@ -1013,7 +1114,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         ))}
         {activeTab === 'log' && (
           <div style={{ marginLeft:'auto', paddingRight:12, display:'flex', alignItems:'center', gap:8 }}>
-            <button onClick={() => setProfilePayslip(true)}
+            <button onClick={() => { setPayslipEpData(computePayslipData()); setProfilePayslip(true); }}
               className="btn btn-ghost btn-sm" style={{ gap:4, fontSize:11 }}>
               🧾 Payslip
             </button>
@@ -1053,7 +1154,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     <>
       {profilePayslip && (
         <PayslipModal
-          ep={payslipEp}
+          ep={payslipEpData}
           periodLabel={`${format(new Date(customStart+'T00:00:00'), 'MMM d')} – ${format(new Date(customEnd+'T00:00:00'), 'MMM d, yyyy')}`}
           onClose={() => setProfilePayslip(false)}
         />

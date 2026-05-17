@@ -127,10 +127,10 @@ function MoreMenu({ items }) {
       {open && (
         <div style={{
           position: 'absolute', top: '100%', right: 0, zIndex: 60,
-          minWidth: 200, background: 'rgba(22,22,28,0.85)',
-          backdropFilter: 'blur(24px) saturate(200%)',
-          WebkitBackdropFilter: 'blur(24px) saturate(200%)',
-          borderRadius: 16, border: '1px solid rgba(255,255,255,0.08)',
+          minWidth: 200, background: '#1a1a22',
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
+          borderRadius: 16, border: '1px solid rgba(255,255,255,0.1)',
           padding: 6, marginTop: 6,
           boxShadow: '0 8px 32px rgba(0,0,0,0.7)',
         }}>
@@ -200,9 +200,13 @@ export default function Attendance() {
   const [holidayTypeOpen, setHolidayTypeOpen] = useState(false);
   const [holidayCalOpen, setHolidayCalOpen] = useState(false);
   const [holidayCalPos, setHolidayCalPos] = useState({ top: 0, left: 0 });
+  const [holidayCalKey, setHolidayCalKey] = useState(0);
   const holidayTypeRef = useRef(null);
   const holidayCalRef = useRef(null);
+  const holidayPortalRef = useRef(null);
   const holidayDateRef = useRef(null);
+  const [exportFilterOpen, setExportFilterOpen] = useState(false);
+  const [exportSelectedIds, setExportSelectedIds] = useState(null); // null = all employees
   const fileInputRef = useRef(null);
   const legacyFileRef = useRef(null);
   const exportRef = useRef(null);
@@ -275,8 +279,10 @@ export default function Attendance() {
     });
   };
 
-  const handleExportSchedule = async () => {
+  const doExportSchedule = async () => {
     if (!exportRef.current) return;
+    // Force re-render with selected employees before capture
+    await new Promise(r => setTimeout(r, 50));
     const canvas = await html2canvas(exportRef.current, {
       backgroundColor: '#ffffff',
       scale: 2,
@@ -284,9 +290,16 @@ export default function Attendance() {
     const link = document.createElement('a');
     const startStr = format(weekStart, 'MMM-d');
     const endStr = format(weekEnd, 'MMM-d-yyyy');
-    link.download = `Schedule-${startStr}-${endStr}.png`;
+    const filterSuffix = exportSelectedIds && exportSelectedIds.length === 1
+      ? employees.find(e => e.id === exportSelectedIds[0])?.firstName || ''
+      : '';
+    link.download = filterSuffix
+      ? `Schedule-${filterSuffix}-${startStr}-${endStr}.png`
+      : `Schedule-${startStr}-${endStr}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
+    setExportFilterOpen(false);
+    setExportSelectedIds(null);
   };
 
   const handleDrop = (e) => {
@@ -445,7 +458,7 @@ export default function Attendance() {
       upsertEmployee(stub);
       setProfileEmp(stub);
     }},
-    { label: 'Export Schedule', icon: <Download size={14} />, onClick: handleExportSchedule },
+    { label: 'Export Schedule', icon: <Download size={14} />, onClick: () => { setExportSelectedIds(null); setExportFilterOpen(true); } },
     { label: 'Holidays', icon: <Calendar size={14} />, onClick: () => setShowHolidayPanel(p => !p) },
     { label: 'Activity Log', icon: <Clock size={14} />, onClick: () => setActivityOpen(true) },
     { label: 'Test Notification', icon: <CheckCircle size={14} />, onClick: async () => {
@@ -483,11 +496,13 @@ export default function Attendance() {
     return () => document.removeEventListener('mousedown', handler);
   }, [holidayTypeOpen]);
 
-  // Close holiday calendar on click outside
+  // Close holiday calendar on click outside — checks both the button AND the portal
   useEffect(() => {
     if (!holidayCalOpen) return;
     function handler(e) {
-      if (holidayCalRef.current && !holidayCalRef.current.contains(e.target)) setHolidayCalOpen(false);
+      const inBtn = holidayCalRef.current && holidayCalRef.current.contains(e.target);
+      const inPortal = holidayPortalRef.current && holidayPortalRef.current.contains(e.target);
+      if (!inBtn && !inPortal) setHolidayCalOpen(false);
     }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -562,70 +577,73 @@ export default function Attendance() {
 
             {/* Add holiday form */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
-              <div ref={holidayCalRef} style={{ position: 'relative' }}>
-                <label className="input-label">Date</label>
-                <button
-                  type="button"
-                  className="date-range-btn"
-                  onClick={(e) => {
-                    if (!holidayCalOpen && holidayCalRef.current) {
-                      const r = holidayCalRef.current.getBoundingClientRect();
-                      setHolidayCalPos({ top: r.bottom + 6, left: Math.max(8, r.left) });
-                    }
-                    setHolidayCalOpen(o => !o);
-                  }}
-                  style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Calendar size={14} color="var(--accent)" />
-                    <span>{format(new Date(holidayDate + 'T00:00:00'), 'MMM d, yyyy')}</span>
-                  </div>
-                  <ChevronDown size={14} color="var(--text-2)" />
-                </button>
-                {holidayCalOpen && createPortal(
-                  <div className="fade-in" style={{
-                    position: 'fixed', top: holidayCalPos.top, left: holidayCalPos.left, zIndex: 5000,
-                    background: '#1a1a22', border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: 16, padding: 16, boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
-                  }}>
-                    <MiniCalendar
-                      rangeStart={new Date(holidayDate + 'T00:00:00')}
-                      rangeEnd={new Date(holidayDate + 'T00:00:00')}
-                      defaultMonth={new Date(holidayDate + 'T00:00:00')}
-                      onDateClick={(day) => { setHolidayDate(format(day, 'yyyy-MM-dd')); setHolidayCalOpen(false); }}
-                    />
-                  </div>,
-                  document.body
-                )}
-              </div>
-              <div ref={holidayTypeRef} style={{ position: 'relative' }}>
-                <label className="input-label">Type</label>
-                <button
-                  type="button"
-                  className="date-range-btn"
-                  onClick={() => setHolidayTypeOpen(o => !o)}
-                  style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
-                >
-                  <span>{holidayType === 'regular' ? 'Regular Holiday (2.0x)' : 'Special Holiday (1.3x)'}</span>
-                  <ChevronDown size={14} color="var(--text-2)" />
-                </button>
-                {holidayTypeOpen && (
-                  <div className="date-range-dropdown fade-in" style={{
-                    position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 3000,
-                    minWidth: 0, flexDirection: 'column',
-                  }}>
-                    <div style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
-                      <button type="button"
-                        className={`date-range-option ${holidayType === 'regular' ? 'active' : ''}`}
-                        onClick={() => { setHolidayType('regular'); setHolidayTypeOpen(false); }}
-                      >Regular Holiday (2.0x)</button>
-                      <button type="button"
-                        className={`date-range-option ${holidayType === 'special' ? 'active' : ''}`}
-                        onClick={() => { setHolidayType('special'); setHolidayTypeOpen(false); }}
-                      >Special Holiday (1.3x)</button>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div ref={holidayCalRef} style={{ position: 'relative' }}>
+                  <label className="input-label">Date</label>
+                  <button
+                    type="button"
+                    className="date-range-btn"
+                    onClick={(e) => {
+                      if (!holidayCalOpen && holidayCalRef.current) {
+                        const r = holidayCalRef.current.getBoundingClientRect();
+                        setHolidayCalPos({ top: r.bottom + 6, left: Math.max(8, r.left) });
+                      }
+                      setHolidayCalOpen(o => !o);
+                    }}
+                    style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Calendar size={14} color="var(--accent)" />
+                      <span>{format(new Date(holidayDate + 'T00:00:00'), 'MMM d, yyyy')}</span>
                     </div>
-                  </div>
-                )}
+                    <ChevronDown size={14} color="var(--text-2)" />
+                  </button>
+                  {holidayCalOpen && createPortal(
+                    <div ref={holidayPortalRef} className="fade-in" style={{
+                      position: 'fixed', top: holidayCalPos.top, left: holidayCalPos.left, zIndex: 5000,
+                      background: '#1a1a22', border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: 16, padding: 16, boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
+                    }}>
+                      <MiniCalendar
+                        key={holidayCalKey}
+                        rangeStart={new Date(holidayDate + 'T00:00:00')}
+                        rangeEnd={new Date(holidayDate + 'T00:00:00')}
+                        defaultMonth={new Date(holidayDate + 'T00:00:00')}
+                        onDateClick={(day) => { setHolidayDate(format(day, 'yyyy-MM-dd')); setHolidayCalOpen(false); }}
+                      />
+                    </div>,
+                    document.body
+                  )}
+                </div>
+                <div ref={holidayTypeRef} style={{ position: 'relative' }}>
+                  <label className="input-label">Type</label>
+                  <button
+                    type="button"
+                    className="date-range-btn"
+                    onClick={() => setHolidayTypeOpen(o => !o)}
+                    style={{ width: '100%', justifyContent: 'space-between', padding: '8px 12px', fontSize: 13, borderRadius: 'var(--radius-sm)' }}
+                  >
+                    <span>{holidayType === 'regular' ? 'Regular Holiday (2.0x)' : 'Special Holiday (1.3x)'}</span>
+                    <ChevronDown size={14} color="var(--text-2)" />
+                  </button>
+                  {holidayTypeOpen && (
+                    <div className="date-range-dropdown fade-in" style={{
+                      position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 3000,
+                      minWidth: 0, flexDirection: 'column',
+                    }}>
+                      <div style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
+                        <button type="button"
+                          className={`date-range-option ${holidayType === 'regular' ? 'active' : ''}`}
+                          onClick={() => { setHolidayType('regular'); setHolidayTypeOpen(false); }}
+                        >Regular Holiday (2.0x)</button>
+                        <button type="button"
+                          className={`date-range-option ${holidayType === 'special' ? 'active' : ''}`}
+                          onClick={() => { setHolidayType('special'); setHolidayTypeOpen(false); }}
+                        >Special Holiday (1.3x)</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
               <button
                 className="btn btn-sm"
@@ -1449,7 +1467,7 @@ export default function Attendance() {
             </tr>
           </thead>
           <tbody>
-            {employees.map(emp => {
+            {(exportSelectedIds ? employees.filter(e => exportSelectedIds.includes(e.id)) : employees).map(emp => {
               const weekStartStr = format(weekStart, 'yyyy-MM-dd');
               const weekSched = getWeekSchedule(emp, weekStartStr);
               return (
@@ -1507,6 +1525,99 @@ export default function Attendance() {
         style={{ display: 'none' }}
         onChange={e => { handleLegacyUpload(e.target.files[0]); e.target.value = ''; }}
       />
+
+      {/* ─── Export Employee Selector Modal ─── */}
+      {exportFilterOpen && (
+        <div className="modal-overlay" onClick={() => setExportFilterOpen(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 380, width: '100%', padding: 0, overflow: 'hidden', borderRadius: 16 }}>
+            {/* Header */}
+            <div style={{ padding: '16px 18px 12px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>Export Schedule</div>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>Select employees to include</div>
+              </div>
+              <button className="btn-icon" onClick={() => setExportFilterOpen(false)} style={{ width: 30, height: 30, flexShrink: 0 }}><XCircle size={18} /></button>
+            </div>
+
+            {/* Select All / None toolbar */}
+            <div style={{ padding: '8px 18px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
+              <button onClick={() => setExportSelectedIds(employees.map(e => e.id))} style={{
+                padding: '4px 12px', borderRadius: 14, border: '1px solid var(--border)',
+                background: 'var(--surface)', color: 'var(--text-2)', cursor: 'pointer',
+                fontSize: 11, fontWeight: 600, transition: 'all 0.15s',
+              }}>All</button>
+              <button onClick={() => setExportSelectedIds([])} style={{
+                padding: '4px 12px', borderRadius: 14, border: '1px solid var(--border)',
+                background: 'var(--surface)', color: 'var(--text-2)', cursor: 'pointer',
+                fontSize: 11, fontWeight: 600, transition: 'all 0.15s',
+              }}>None</button>
+              <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-3)', alignSelf: 'center' }}>
+                {exportSelectedIds ? exportSelectedIds.length : employees.length}/{employees.length}
+              </span>
+            </div>
+
+            {/* Employee list */}
+            <div style={{ padding: '6px 18px 6px', maxHeight: 250, overflowY: 'auto' }}>
+              {employees.map(emp => {
+                const checked = !exportSelectedIds || exportSelectedIds.includes(emp.id);
+                return (
+                  <div key={emp.id} style={{
+                    display: 'flex', alignItems: 'center', gap: 10, padding: '7px 8px',
+                    borderRadius: 8, cursor: 'pointer', fontSize: 13,
+                    color: 'var(--text-1)', fontWeight: 500,
+                    transition: 'background 0.1s',
+                    userSelect: 'none',
+                  }}
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      setExportSelectedIds(prev => {
+                        if (!prev) return employees.filter(e => e.id !== emp.id).map(e => e.id);
+                        return prev.includes(emp.id)
+                          ? prev.filter(id => id !== emp.id)
+                          : [...prev, emp.id];
+                      });
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-2)'}
+                    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                  >
+                    <div style={{
+                      width: 18, height: 18, borderRadius: 4, flexShrink: 0,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      background: checked ? 'var(--accent)' : 'var(--surface-2)',
+                      border: `1.5px solid ${checked ? 'var(--accent)' : 'var(--border)'}`,
+                      transition: 'all 0.05s',
+                    }}>
+                      {checked && (
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </div>
+                    <span style={{ fontWeight: checked ? 600 : 400 }}>{getEmployeeDisplayName(emp)}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer */}
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button onClick={() => setExportFilterOpen(false)} style={{
+                padding: '7px 16px', borderRadius: 8, border: '1px solid var(--border)',
+                background: 'transparent', color: 'var(--text-2)', cursor: 'pointer',
+                fontSize: 12, fontWeight: 600,
+              }}>Cancel</button>
+              <button onClick={() => {
+                setExportFilterOpen(false);
+                setTimeout(() => doExportSchedule(), 100);
+              }} style={{
+                padding: '7px 16px', borderRadius: 8, border: 'none',
+                background: 'var(--accent)', color: '#fff', cursor: 'pointer',
+                fontSize: 12, fontWeight: 700,
+              }}>Export</button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

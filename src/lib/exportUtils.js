@@ -88,7 +88,7 @@ body { font-family: 'Montserrat', Arial, sans-serif; background: #fff; color: #2
 
 // ─── Payslip body (no attendance log) ────────────────────────────────────────
 export function buildPayslipBody(ep, periodLabel) {
-  const { emp, days, regMinsTotal, approvedOTMins, appliedLateMins, lateMinsTotal,
+  const { emp, days, regMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, appliedLateMins, lateMinsTotal,
           scTotal, regPay, otPay, lateDed, periodAdj, holidayPremium } = ep;
 
   // Favicon from the live site — onerror hides it gracefully if blocked
@@ -109,6 +109,7 @@ export function buildPayslipBody(ep, periodLabel) {
   const totalEarnings = regPay + otPay + incAdj.reduce((s, a) => s + a.amount, 0) + scTotal;
   const totalDed      = lateDed + dedAdj.reduce((s, a) => s + a.amount, 0);
   const displayNet    = totalEarnings - totalDed; // Earnings − Deductions (SC included)
+  const totalOTMins   = (approvedPreOTMins || 0) + (approvedPostOTMins || 0);
 
   const payDate = ep.payDate || new Date().toLocaleDateString('en-PH',
     { month: 'short', day: 'numeric', year: 'numeric' });
@@ -153,6 +154,7 @@ export function buildPayslipBody(ep, periodLabel) {
     </div>
   </div>
 
+
   <div class="ed-wrap">
     <div class="ed-box">
       <div class="ed-hdr">Earnings</div>
@@ -160,8 +162,11 @@ export function buildPayslipBody(ep, periodLabel) {
       ${holidayPrem > 0
         ? `<div class="ed-row"><span>Holiday Premium</span><span>₱${fmt(holidayPrem)}</span></div>`
         : ''}
-      ${approvedOTMins > 0
-        ? `<div class="ed-row"><span>Overtime Pay (${hr(approvedOTMins)} × 1.25)</span><span>₱${fmt(otPay)}</span></div>`
+      ${approvedPreOTMins > 0
+        ? `<div class="ed-row"><span>Pre-Shift OT (${hr(approvedPreOTMins)} × 1.25)</span><span>₱${fmt((approvedPreOTMins/60)*(emp.rate||0)*1.25)}</span></div>`
+        : ''}
+      ${approvedPostOTMins > 0
+        ? `<div class="ed-row"><span>Post-Shift OT (${hr(approvedPostOTMins)} × 1.25)</span><span>₱${fmt((approvedPostOTMins/60)*(emp.rate||0)*1.25)}</span></div>`
         : ''}
       ${incAdj.map(a => `<div class="ed-row"><span>${a.label}</span><span>₱${fmt(a.amount)}</span></div>`).join('')}
       ${scTotal > 0
@@ -238,20 +243,25 @@ export function openAllPayslips(empPayroll, periodLabel) {
 export function downloadPayrollCSV(empPayroll, periodLabel) {
   const headers = [
     'Employee', 'Role', 'Rate (₱/hr)', 'Period',
-    'Regular Hrs', 'OT Hrs (Approved)', 'Late (mins)',
-    'Reg Pay (₱)', 'OT Pay (₱)', 'Late Deduction (₱)',
+    'Regular Hrs', 'Pre-OT Hrs', 'Post-OT Hrs', 'Late (mins)',
+    'Reg Pay (₱)', 'Pre-OT Pay (₱)', 'Post-OT Pay (₱)', 'Late Deduction (₱)',
     'SC Share (₱)', 'Income Adj (₱)', 'Deduction Adj (₱)', 'Net Salary (₱)',
   ];
-  const rows = empPayroll.map(ep => [
+  const rows = empPayroll.map(ep => {
+    const preOtPay  = ((ep.approvedPreOTMins || 0) / 60) * (ep.emp.rate || 0) * 1.25;
+    const postOtPay = ((ep.approvedPostOTMins || 0) / 60) * (ep.emp.rate || 0) * 1.25;
+    return [
     empDisplayName(ep.emp), ep.emp.role || 'Staff', (ep.emp.rate || 0).toFixed(2), periodLabel,
-    (ep.regMinsTotal / 60).toFixed(2), (ep.approvedOTMins / 60).toFixed(2), ep.appliedLateMins,
-    ep.regPay.toFixed(2), ep.otPay.toFixed(2), ep.lateDed.toFixed(2),
+    (ep.regMinsTotal / 60).toFixed(2), ((ep.approvedPreOTMins || 0) / 60).toFixed(2), ((ep.approvedPostOTMins || 0) / 60).toFixed(2), ep.appliedLateMins,
+    ep.regPay.toFixed(2), preOtPay.toFixed(2), postOtPay.toFixed(2), ep.lateDed.toFixed(2),
     ep.scTotal.toFixed(2), ep.adjIncome.toFixed(2), ep.adjDed.toFixed(2), ep.netSalary.toFixed(2),
-  ]);
+  ];
+  });
   rows.push([
-    'TOTAL', '', '', periodLabel, '', '', '',
+    'TOTAL', '', '', periodLabel, '', '', '', '',
     empPayroll.reduce((s, ep) => s + ep.regPay,    0).toFixed(2),
     empPayroll.reduce((s, ep) => s + ep.otPay,     0).toFixed(2),
+    '',
     empPayroll.reduce((s, ep) => s + ep.lateDed,   0).toFixed(2),
     empPayroll.reduce((s, ep) => s + ep.scTotal,   0).toFixed(2),
     empPayroll.reduce((s, ep) => s + ep.adjIncome, 0).toFixed(2),
