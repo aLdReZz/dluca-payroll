@@ -36,6 +36,11 @@ export default function Login() {
       setLoading(true);
       await signInWithGoogle();
     } catch (e) {
+      const code = e?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setLoading(false);
+        return;
+      }
       setError(e?.message || String(e));
       setLoading(false);
     }
