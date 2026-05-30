@@ -22,6 +22,10 @@ const UserManagement  = React.lazy(() => import('./pages/UserManagement'));
 const Pricelist       = React.lazy(() => import('./pages/Pricelist'));
 const StockSupplies   = React.lazy(() => import('./pages/StockSupplies'));
 const Costing          = React.lazy(() => import('./pages/Costing'));
+const AccountingTransactions = React.lazy(() => import('./pages/AccountingTransactions'));
+const AccountingPnL          = React.lazy(() => import('./pages/AccountingPnL'));
+const AccountingAccounts     = React.lazy(() => import('./pages/AccountingAccounts'));
+const BankRegister           = React.lazy(() => import('./pages/BankRegister'));
 
 // Subtle inline skeleton for page transitions
 const PageLoading = () => (
@@ -187,9 +191,10 @@ function OwnerRoutes() {
       <Route path="/inventory/pricelist"       element={<Pricelist />} />
       <Route path="/inventory/purchases"       element={<Placeholder name="Purchase Requests" />} />
       <Route path="/costing"                   element={<Costing />} />
-      <Route path="/accounting/transactions"   element={<Placeholder name="Transactions" />} />
-      <Route path="/accounting/pnl"            element={<Placeholder name="Profit & Loss" />} />
-      <Route path="/accounting/accounts"       element={<Placeholder name="Chart of Accounts" />} />
+      <Route path="/accounting/transactions"   element={<AccountingTransactions />} />
+      <Route path="/accounting/bank/:accountId" element={<BankRegister />} />
+      <Route path="/accounting/pnl"            element={<AccountingPnL />} />
+      <Route path="/accounting/accounts"       element={<AccountingAccounts />} />
       <Route path="/attendance"                element={<Attendance />} />
       <Route path="/attendance-test"           element={<AttendanceTest />} />
       <Route path="/payroll"                   element={<Payroll />} />

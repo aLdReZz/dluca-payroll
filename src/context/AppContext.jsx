@@ -34,6 +34,7 @@ export function AppProvider({ children }) {
   const [staffRecords, setStaffRecords]         = useState([]);
   const [expenses, setExpenses]                 = useState([]);
   const [incomeEntries, setIncomeEntries]       = useState([]);
+  const [ledgerEntries, setLedgerEntries]       = useState([]);
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
   const [pricelist, setPricelist]               = useState([]);
@@ -54,6 +55,7 @@ export function AppProvider({ children }) {
   const employeesRef       = useRef(employees);       employeesRef.current = employees;
   const expensesRef        = useRef(expenses);        expensesRef.current = expenses;
   const incomeEntriesRef   = useRef(incomeEntries);   incomeEntriesRef.current = incomeEntries;
+  const ledgerEntriesRef   = useRef(ledgerEntries);   ledgerEntriesRef.current = ledgerEntries;
   const otApprovalsRef     = useRef(otApprovals);     otApprovalsRef.current = otApprovals;
   const lateForgivenRef    = useRef(lateForgivenKeys); lateForgivenRef.current = lateForgivenKeys;
   const pricelistRef       = useRef(pricelist);       pricelistRef.current = pricelist;
@@ -169,13 +171,14 @@ export function AppProvider({ children }) {
             getFromFirestore('stockLogs'),
             getFromFirestore('recipes'),
             getFromFirestore('holidays'),
+            getFromFirestore('ledgerEntries'),
           ]);
 
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData] =
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData] =
             results.map(r => r.status === 'fulfilled' ? r.value : null);
 
           // Log any individual fetch failures
-          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays'];
+          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries'];
           results.forEach((r, i) => {
             if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
           });
@@ -239,6 +242,7 @@ export function AppProvider({ children }) {
           if (slData?.length)     setStockLogs(slData);
           if (rcData?.length)     setRecipes(rcData);
           if (holData && typeof holData === 'object') setHolidays(holData);
+          if (ledgerData?.length) setLedgerEntries(ledgerData);
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -268,6 +272,7 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('ledgerEntries',   ledgerEntriesRef);   }, [ledgerEntries,   user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -585,6 +590,30 @@ export function AppProvider({ children }) {
     if (user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
   }
 
+  function addLedgerEntry(entry) {
+    const now = new Date().toISOString();
+    const byName = user?.displayName || user?.email || 'Unknown';
+    setLedgerEntries(prev => [{ ...entry, id: Date.now().toString(), createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName }, ...prev]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_add', entry.payee || '', { type: entry.type, amount: entry.amount, account: entry.account });
+  }
+  function updateLedgerEntry(id, updates) {
+    const now = new Date().toISOString();
+    const byName = user?.displayName || user?.email || 'Unknown';
+    setLedgerEntries(prev => prev.map(e => e.id === id ? { ...e, ...updates, updatedAt: now, updatedBy: byName } : e));
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_edit', '', { id });
+  }
+  function deleteLedgerEntry(id) {
+    const entry = ledgerEntriesRef.current.find(e => e.id === id);
+    setLedgerEntries(prev => prev.filter(e => e.id !== id));
+    if (user && entry) logAction(user.uid, user.email, user.displayName, 'ledger_delete', entry.payee || '', { type: entry.type, amount: entry.amount });
+  }
+
+  function deleteIncomeEntry(id) {
+    const entry = incomeEntries.find(e => e.id === id);
+    setIncomeEntries(prev => prev.filter(e => e.id !== id));
+    if (user && entry) logAction(user.uid, user.email, user.displayName, 'income_delete', '', { category: entry.category, amount: entry.amount });
+  }
+
   // ─── Pricelist ─────────────────────────────────────────────
   function addPricelistItem(entry) {
     const item = { ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() };
@@ -799,9 +828,14 @@ export function AppProvider({ children }) {
       addRecipe: guard(addRecipe),
       updateRecipe: guard(updateRecipe),
       deleteRecipe: guard(deleteRecipe),
+      ledgerEntries: isStaff ? [] : ledgerEntries,
+      addLedgerEntry: guard(addLedgerEntry),
+      updateLedgerEntry: guard(updateLedgerEntry),
+      deleteLedgerEntry: guard(deleteLedgerEntry),
       addExpense: guard(addExpense),
       deleteExpense: guard(deleteExpense),
       addIncomeEntry: guard(addIncomeEntry),
+      deleteIncomeEntry: guard(deleteIncomeEntry),
       addAdjustment: guard(addAdjustment),
       removeAdjustment: guard(removeAdjustment),
       approveOT: guard(approveOT),

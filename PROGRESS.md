@@ -23,6 +23,9 @@
 | Login page (`/login`) | Google Auth via Firebase |
 | PWA assets | manifest.json, sw.js, icons in `/public` |
 | Routing (App.jsx) | All routes, error boundary, splash screen, loading gate |
+| **Accounting — Transactions** (`/accounting/transactions`) | Manual income/expense ledger. Added `deleteIncomeEntry()` to AppContext. |
+| **Accounting — Profit & Loss** (`/accounting/pnl`) | Auto P&L from sales CSV + ledger. KPI cards, expandable expense/income breakdown, date filter. |
+| **Accounting — Chart of Accounts** (`/accounting/accounts`) | 9 default accounts grouped by type, add/edit/delete custom accounts, stored in localStorage. |
 
 ---
 
@@ -30,7 +33,7 @@
 
 | Page / Feature | Notes |
 |---|---|
-| **Accounting — Transactions** (`/accounting/transactions`) | Manual income/expense ledger — **START HERE** |
+| **Inventory — Stock & Supplies** (`/inventory/stock`) | **START HERE** — already has placeholder route |
 
 ---
 
@@ -38,8 +41,8 @@
 
 | # | Page / Feature | Notes |
 |---|---|---|
-| 2 | Accounting — Profit & Loss (`/accounting/pnl`) | Auto-generated P&L from sales CSV + ledger entries |
-| 3 | Accounting — Chart of Accounts (`/accounting/accounts`) | Account category management |
+| 2 | Inventory — Pricelist (`/inventory/pricelist`) | |
+| 3 | Inventory — Purchase Request (`/inventory/purchases`) | |
 | 4 | Inventory — Stock & Supplies (`/inventory/stock`) | Build AFTER Accounting |
 | 5 | Inventory — Pricelist (`/inventory/pricelist`) | |
 | 6 | Inventory — Purchase Request (`/inventory/purchases`) | |
