@@ -147,7 +147,7 @@ export default function DateRangePicker({ value, customStart, customEnd, onChang
       </button>
 
       {open && createPortal(
-        <div className="date-range-dropdown fade-in" style={{ position: 'fixed', top: pos.top, left: Math.max(8, window.innerWidth - pos.right - 320), right: 'auto', maxWidth: 'calc(100vw - 16px)', zIndex: 4000, overflowY: 'auto', maxHeight: '80vh' }}>
+        <div className="date-range-dropdown fade-in" style={{ position: 'fixed', top: pos.top, right: Math.max(8, pos.right), left: 'auto', maxWidth: 'calc(100vw - 16px)', zIndex: 4000, overflowY: 'auto', maxHeight: '80vh' }}>
           {/* Preset list */}
           {!customOnly && (
             <div className="date-range-presets">
