@@ -86,8 +86,11 @@ export function calcDailyPaid(record, daySched) {
   const maxPaid = Math.max(schedPaid - lateMins, 0);
   const paidMins = Math.min(workMins - preShiftOT, maxPaid);
 
-  // Post-shift OT = work beyond scheduled hours
-  const postShiftOT = Math.max(workMins - preShiftOT - schedPaid, 0);
+  // Post-shift OT = work beyond scheduled hours. Late arrival must NOT reduce
+  // OT — any time clocked out past the scheduled end counts fully as OT. The
+  // late minutes are still deducted from regular paid hours via maxPaid above;
+  // adding lateMins back here keeps that deduction from shrinking the OT.
+  const postShiftOT = Math.max(workMins - preShiftOT - schedPaid + lateMins, 0);
 
   return { paidMins, preShiftOT, postShiftOT, schedMins };
 }
