@@ -600,7 +600,7 @@ select.input optgroup {
   left: 16px;
   right: 16px;
   height: 60px;
-  border-radius: 999px;
+  border-radius: 20px;
   z-index: 100;
   background: rgb(20, 20, 20);
   border: 1px solid rgba(255, 255, 255, 0.08);
