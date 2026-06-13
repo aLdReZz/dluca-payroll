@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useInstall } from '../context/InstallContext';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useViewTransitionNav } from '../lib/useViewTransitionNav';
 import {
   LayoutDashboard, BarChart2, Package, DollarSign,
   Users, CreditCard, ChevronDown, ChevronRight,
@@ -65,6 +66,7 @@ const STAFF_NAV = [
 
 function NavItem({ item, collapsed }) {
   const location = useLocation();
+  const navWithTransition = useViewTransitionNav();
   const [open, setOpen] = useState(() =>
     item.children?.some(c => location.pathname.startsWith(c.to)) ?? false
   );
@@ -85,7 +87,7 @@ function NavItem({ item, collapsed }) {
         {!collapsed && open && (
           <div className="nav-sub">
             {item.children.map(child => (
-              <NavLink key={child.to} to={child.to}
+              <NavLink key={child.to} to={child.to} onClick={(e) => navWithTransition(e, child.to)}
                 className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                 style={{ paddingLeft: 12 }}
               >
@@ -101,7 +103,7 @@ function NavItem({ item, collapsed }) {
   }
 
   return (
-    <NavLink to={item.to}
+    <NavLink to={item.to} onClick={(e) => navWithTransition(e, item.to)}
       className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
       title={collapsed ? item.label : undefined}
     >
