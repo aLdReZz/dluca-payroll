@@ -1,32 +1,59 @@
-import React, { useState, useMemo } from 'react';
-import { Plus, Trash2, Pencil, X, Check, ChevronDown } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { Plus, Trash2, Pencil, X, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ACCOUNT_TYPES, typeStyle } from '../lib/accounts';
 
-// ─── Account types with colors ────────────────────────────────────
-const ACCOUNT_TYPES = [
-  { value: 'Revenue',             color: 'green',  bg: 'rgba(52,211,153,0.1)',  text: '#34d399' },
-  { value: 'Cost of Goods Sold',  color: 'yellow', bg: 'rgba(251,191,36,0.1)', text: '#fbbf24' },
-  { value: 'Operating Expense',   color: 'red',    bg: 'rgba(248,113,113,0.1)', text: '#f87171' },
-  { value: 'Other Income',        color: 'blue',   bg: 'rgba(96,165,250,0.1)', text: '#60a5fa' },
-  { value: 'Other Expense',       color: 'purple', bg: 'rgba(167,139,250,0.1)', text: '#a78bfa' },
-  { value: 'Asset',               color: 'orange', bg: 'rgba(232,124,58,0.12)', text: '#e87c3a' },
-  { value: 'Liability',           color: 'gray',   bg: 'rgba(255,255,255,0.07)', text: 'var(--text-2)' },
-];
-
-const typeStyle = (type) => ACCOUNT_TYPES.find(t => t.value === type) || ACCOUNT_TYPES[6];
-
-// Pre-seeded defaults shown on first load (not saved to Firestore — purely UI)
-const DEFAULT_ACCOUNTS = [
-  { id: 'default-1', name: 'POS Sales',            type: 'Revenue',            description: 'Sales from Utak POS system', isDefault: true },
-  { id: 'default-2', name: 'Other Income',          type: 'Other Income',       description: 'Non-POS income entries', isDefault: true },
-  { id: 'default-3', name: 'Cost of Goods Sold',   type: 'Cost of Goods Sold', description: 'Direct cost of items sold (from CSV)', isDefault: true },
-  { id: 'default-4', name: 'Rent',                  type: 'Operating Expense',  description: 'Monthly space rental', isDefault: true },
-  { id: 'default-5', name: 'Utilities',             type: 'Operating Expense',  description: 'Electric, water, internet', isDefault: true },
-  { id: 'default-6', name: 'Supplies',              type: 'Operating Expense',  description: 'Consumable operating supplies', isDefault: true },
-  { id: 'default-7', name: 'Payroll',               type: 'Operating Expense',  description: 'Staff wages and service charge', isDefault: true },
-  { id: 'default-8', name: 'Marketing',             type: 'Operating Expense',  description: 'Ads, promotions, social media', isDefault: true },
-  { id: 'default-9', name: 'Miscellaneous',         type: 'Operating Expense',  description: 'Other operating costs', isDefault: true },
-];
+// ─── Custom styled dropdown ───────────────────────────────────────
+function TypeDropdown({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const handler = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button type="button" onClick={() => setOpen(o => !o)} style={{
+        width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        background: 'var(--surface-2)', border: '1px solid var(--border)',
+        borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 14,
+        cursor: 'pointer', outline: 'none', textAlign: 'left',
+      }}>
+        <span>{value}</span>
+        <ChevronDown size={14} style={{ color: 'var(--text-3)', transition: 'transform 0.15s', transform: open ? 'rotate(180deg)' : 'rotate(0)' }} />
+      </button>
+      {open && (
+        <div style={{
+          position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 50,
+          background: 'rgba(22,22,28,0.97)',
+          backdropFilter: 'blur(24px) saturate(200%)',
+          WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+          borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.8)', padding: 5,
+          maxHeight: 260, overflowY: 'auto',
+        }}>
+          {ACCOUNT_TYPES.map(t => (
+            <button key={t.value} type="button" onClick={() => { onChange(t.value); setOpen(false); }} style={{
+              display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+              padding: '9px 12px', border: 'none', borderRadius: 8,
+              background: value === t.value ? 'rgba(255,255,255,0.08)' : 'transparent',
+              color: value === t.value ? 'var(--text-1)' : 'var(--text-2)',
+              fontSize: 13, fontWeight: value === t.value ? 600 : 400, cursor: 'pointer',
+            }}
+            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.07)'}
+            onMouseLeave={e => e.currentTarget.style.background = value === t.value ? 'rgba(255,255,255,0.08)' : 'transparent'}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.text, flexShrink: 0 }} />
+              {t.value}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function TypeBadge({ type }) {
   const s = typeStyle(type);
@@ -77,7 +104,7 @@ function AccountModal({ account, onClose, onSave }) {
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 500, display: 'block', marginBottom: 6 }}>Account Name</label>
-            <input type="text" value={name} onChange={e => setName(e.target.value)} required
+            <input type="text" value={name} onChange={e => setName(e.target.value)} required autoFocus
               placeholder="e.g. Packaging Supplies"
               style={{
                 width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
@@ -88,16 +115,13 @@ function AccountModal({ account, onClose, onSave }) {
 
           <div>
             <label style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 500, display: 'block', marginBottom: 6 }}>Type</label>
-            <div style={{ position: 'relative' }}>
-              <select value={type} onChange={e => setType(e.target.value)}
-                style={{
-                  width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                  borderRadius: 10, padding: '10px 36px 10px 12px', color: 'var(--text-1)',
-                  fontSize: 14, outline: 'none', appearance: 'none', cursor: 'pointer', boxSizing: 'border-box',
-                }}>
-                {ACCOUNT_TYPES.map(t => <option key={t.value} value={t.value}>{t.value}</option>)}
-              </select>
-              <ChevronDown size={14} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-3)', pointerEvents: 'none' }} />
+            <TypeDropdown value={type} onChange={setType} />
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 6, lineHeight: 1.5 }}>
+              {type === 'Revenue' || type === 'Other Income'
+                ? 'Will appear as an Income category in transactions.'
+                : (type === 'Cost of Goods Sold' || type === 'Operating Expense' || type === 'Other Expense')
+                ? 'Will appear as an Expense category in transactions.'
+                : 'Balance-sheet account (not shown in transaction categories).'}
             </div>
           </div>
 
@@ -129,25 +153,16 @@ function AccountModal({ account, onClose, onSave }) {
 
 // ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingAccounts() {
-  // Custom accounts stored in component state (persisted via localStorage for simplicity —
-  // this is reference data, not financial data, so no Firestore needed)
-  const [customAccounts, setCustomAccounts] = useState(() => {
-    try {
-      const saved = localStorage.getItem('dluca_chart_of_accounts');
-      return saved ? JSON.parse(saved) : [];
-    } catch { return []; }
-  });
+  const { chartOfAccounts, addAccount, updateAccount, deleteAccount, resetAccounts } = useApp();
 
   const [modal, setModal]           = useState(null); // null | 'add' | account object
   const [deleteConfirm, setDelete]  = useState(null);
   const [filterType, setFilterType] = useState('');
 
-  const allAccounts = useMemo(() => [...DEFAULT_ACCOUNTS, ...customAccounts], [customAccounts]);
-
   const filtered = useMemo(() => {
-    if (!filterType) return allAccounts;
-    return allAccounts.filter(a => a.type === filterType);
-  }, [allAccounts, filterType]);
+    if (!filterType) return chartOfAccounts;
+    return chartOfAccounts.filter(a => a.type === filterType);
+  }, [chartOfAccounts, filterType]);
 
   // Group by type for display
   const grouped = useMemo(() => {
@@ -159,24 +174,13 @@ export default function AccountingAccounts() {
     return ACCOUNT_TYPES.filter(t => map[t.value]).map(t => ({ type: t.value, accounts: map[t.value] }));
   }, [filtered]);
 
-  function saveCustom(accounts) {
-    setCustomAccounts(accounts);
-    localStorage.setItem('dluca_chart_of_accounts', JSON.stringify(accounts));
-  }
-
   function handleSave(account) {
-    if (account.id && !account.isDefault) {
-      // Edit existing custom
-      saveCustom(customAccounts.map(a => a.id === account.id ? account : a));
-    } else if (!account.id) {
-      // New
-      const newAcc = { ...account, id: `custom-${Date.now()}` };
-      saveCustom([...customAccounts, newAcc]);
-    }
+    if (account.id) updateAccount(account.id, account);
+    else addAccount(account);
   }
 
   function handleDelete(account) {
-    saveCustom(customAccounts.filter(a => a.id !== account.id));
+    deleteAccount(account.id);
     setDelete(null);
   }
 
@@ -186,15 +190,24 @@ export default function AccountingAccounts() {
       <div className="page-header">
         <div>
           <div className="page-title">Chart of Accounts</div>
-          <div className="page-subtitle">Account categories used across your books</div>
+          <div className="page-subtitle">The master list — drives transaction categories &amp; P&amp;L</div>
         </div>
-        <button onClick={() => setModal('add')} style={{
-          display: 'flex', alignItems: 'center', gap: 8,
-          background: 'var(--accent)', color: '#fff', border: 'none',
-          borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
-        }}>
-          <Plus size={16} /> Add Account
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => { if (window.confirm('Replace your current accounts with the D\'Luca suggested Chart of Accounts? This overwrites the existing list (your transactions keep their categories).')) resetAccounts(); }} style={{
+            display: 'flex', alignItems: 'center', gap: 7,
+            background: 'var(--surface-2)', color: 'var(--text-1)', border: '1px solid var(--border)',
+            borderRadius: 10, padding: '10px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+          }}>
+            Load suggested
+          </button>
+          <button onClick={() => setModal('add')} style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+            background: 'var(--accent)', color: '#fff', border: 'none',
+            borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+          }}>
+            <Plus size={16} /> Add Account
+          </button>
+        </div>
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -248,52 +261,41 @@ export default function AccountingAccounts() {
                   transition: 'background 0.1s',
                 }} className="table-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{account.name}</span>
-                      {account.isDefault && (
-                        <span style={{
-                          fontSize: 10, fontWeight: 600, color: 'var(--text-3)',
-                          background: 'var(--surface-3)', padding: '1px 6px', borderRadius: 4,
-                        }}>default</span>
-                      )}
-                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{account.name}</div>
                     {account.description && (
                       <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>{account.description}</div>
                     )}
                   </div>
 
-                  {/* Actions — only for custom accounts */}
-                  {!account.isDefault && (
-                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                      {deleteConfirm?.id === account.id ? (
-                        <>
-                          <button onClick={() => handleDelete(account)} style={{
-                            background: 'rgba(248,113,113,0.15)', border: '1px solid rgba(248,113,113,0.3)',
-                            color: '#f87171', borderRadius: 6, padding: '4px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-                          }}>Delete</button>
-                          <button onClick={() => setDelete(null)} style={{
-                            background: 'var(--surface-2)', border: '1px solid var(--border)',
-                            color: 'var(--text-2)', borderRadius: 6, padding: '4px 10px', fontSize: 11, cursor: 'pointer',
-                          }}>Cancel</button>
-                        </>
-                      ) : (
-                        <>
-                          <button onClick={() => setModal(account)} style={{
-                            background: 'none', border: 'none', color: 'var(--text-3)',
-                            cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center',
-                          }} title="Edit">
-                            <Pencil size={13} />
-                          </button>
-                          <button onClick={() => setDelete(account)} style={{
-                            background: 'none', border: 'none', color: 'var(--text-3)',
-                            cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center',
-                          }} title="Delete" className="delete-btn">
-                            <Trash2 size={13} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {deleteConfirm?.id === account.id ? (
+                      <>
+                        <button onClick={() => handleDelete(account)} style={{
+                          background: 'rgba(248,113,113,0.15)', border: '1px solid rgba(248,113,113,0.3)',
+                          color: '#f87171', borderRadius: 6, padding: '4px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                        }}>Delete</button>
+                        <button onClick={() => setDelete(null)} style={{
+                          background: 'var(--surface-2)', border: '1px solid var(--border)',
+                          color: 'var(--text-2)', borderRadius: 6, padding: '4px 10px', fontSize: 11, cursor: 'pointer',
+                        }}>Cancel</button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => setModal(account)} style={{
+                          background: 'none', border: 'none', color: 'var(--text-3)',
+                          cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center',
+                        }} title="Edit">
+                          <Pencil size={13} />
+                        </button>
+                        <button onClick={() => setDelete(account)} style={{
+                          background: 'none', border: 'none', color: 'var(--text-3)',
+                          cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center',
+                        }} title="Delete" className="delete-btn">
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -314,8 +316,8 @@ export default function AccountingAccounts() {
           borderRadius: 'var(--radius)', padding: '12px 16px',
           fontSize: 12, color: 'var(--text-3)', lineHeight: 1.7,
         }}>
-          <strong style={{ color: 'var(--text-2)' }}>Default accounts</strong> are built in and map to your expense categories in Accounting → Transactions.
-          Add custom accounts to expand your chart — they appear here for reference.
+          This is the <strong style={{ color: 'var(--text-2)' }}>single source of truth</strong>. Revenue &amp; Other Income accounts show as Income categories;
+          COGS, Operating &amp; Other Expense accounts show as Expense categories in Transactions. The P&amp;L groups everything by these account types automatically.
         </div>
       </div>
 

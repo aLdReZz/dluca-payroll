@@ -3,7 +3,12 @@
     "allow": [
       "Bash(git pull *)",
       "Skill(update-config)",
-      "Skill(update-config:*)"
+      "Skill(update-config:*)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(./gradlew --version)",
+      "PowerShell(\\(Get-Item \"C:\\\\Users\\\\Carl\\\\Downloads\\\\New Dluca\\\\dluca-app\\\\android\\\\app\\\\build\\\\outputs\\\\apk\\\\release\\\\app-release.apk\"\\).Length / 1MB)",
+      "PowerShell($btDir = \\(Get-ChildItem \"C:\\\\Users\\\\Carl\\\\AppData\\\\Local\\\\Android\\\\Sdk\\\\build-tools\" | Sort-Object Name | Select-Object -Last 1\\).FullName; & \"$btDir\\\\aapt.exe\" dump badging \"C:\\\\Users\\\\Carl\\\\Downloads\\\\New Dluca\\\\dluca-app\\\\android\\\\app\\\\build\\\\outputs\\\\apk\\\\release\\\\app-release.apk\" 2>&1 | Select-String \"sdkVersion|native-code|package\")",
+      "PowerShell($env:ANDROID_HOME = \"C:\\\\Users\\\\Carl\\\\AppData\\\\Local\\\\Android\\\\Sdk\"; cd \"C:\\\\Users\\\\Carl\\\\Downloads\\\\New Dluca\\\\dluca-app\\\\android\"; .\\\\gradlew assembleRelease 2>&1 | Select-String -Pattern \"BUILD|ERROR|FAILED|error:\" | Select-Object -Last 10)"
     ]
   }
 }

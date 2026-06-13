@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical, Archive } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -167,7 +167,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
   const { user } = useAuth();
   const userEmail = user?.email || '';
 
@@ -205,6 +205,10 @@ export default function Attendance() {
   const holidayCalRef = useRef(null);
   const holidayPortalRef = useRef(null);
   const holidayDateRef = useRef(null);
+  const [showArchived, setShowArchived] = useState(false);
+  // Roster shown in the on-screen views; archived hidden unless toggled on.
+  const visibleEmployees = showArchived ? employees : activeEmployees;
+  const archivedCount = employees.length - activeEmployees.length;
   const [exportFilterOpen, setExportFilterOpen] = useState(false);
   const [exportSelectedIds, setExportSelectedIds] = useState(null); // null = all employees
   const fileInputRef = useRef(null);
@@ -729,6 +733,21 @@ export default function Attendance() {
             ))}
           </div>
 
+          {/* Archived roster toggle */}
+          {archivedCount > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+              <button onClick={() => setShowArchived(v => !v)} style={{
+                display: 'flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 14,
+                border: `1px solid ${showArchived ? 'var(--accent)' : 'var(--border)'}`,
+                background: showArchived ? 'var(--accent-light)' : 'var(--surface)',
+                color: showArchived ? 'var(--accent)' : 'var(--text-3)',
+                fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
+              }}>
+                <Archive size={12} />{showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
+              </button>
+            </div>
+          )}
+
           {/* ── DAY VIEW ── */}
           {viewMode === 'day' && (
             <>
@@ -754,7 +773,7 @@ export default function Attendance() {
 
               {/* Employee cards for selected day */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%', boxSizing: 'border-box' }}>
-                {employees.map(emp => {
+                {visibleEmployees.map(emp => {
                   const dateStr = format(selectedDay, 'yyyy-MM-dd');
                   const dayName = format(selectedDay, 'EEE');
                   const selDayWeekStart = startOfWeek(selectedDay, { weekStartsOn: 1 });
@@ -799,7 +818,7 @@ export default function Attendance() {
             <>
               {/* Employee pill selector */}
               <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 10, width: '100%', boxSizing: 'border-box' }}>
-                {employees.map(emp => {
+                {visibleEmployees.map(emp => {
                   const isActive = selectedEmp?.id === emp.id;
                   return (
                     <button key={emp.id} onClick={() => setSelectedEmp(emp)} style={{
@@ -937,6 +956,19 @@ export default function Attendance() {
 
         {/* ─────────────── DESKTOP TABLE ─────────────── */}
         <div className="card full attendance-desktop" style={{ padding: 0, overflow: 'hidden' }}>
+          {archivedCount > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
+              <button onClick={() => setShowArchived(v => !v)} style={{
+                display: 'flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 14,
+                border: `1px solid ${showArchived ? 'var(--accent)' : 'var(--border)'}`,
+                background: showArchived ? 'var(--accent-light)' : 'var(--surface)',
+                color: showArchived ? 'var(--accent)' : 'var(--text-3)',
+                fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
+              }}>
+                <Archive size={12} />{showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
+              </button>
+            </div>
+          )}
           <div className="table-wrapper">
             <table>
               <thead>
@@ -973,7 +1005,7 @@ export default function Attendance() {
                 </tr>
               </thead>
               <tbody>
-                {employees.map((emp, idx) => {
+                {visibleEmployees.map((emp, idx) => {
                   let weeklyPaidMins = 0;
                   let weeklySchedMins = 0;
                   const isDragging = dragIndex === idx;
@@ -996,7 +1028,11 @@ export default function Attendance() {
                       onDrop={e => {
                         e.preventDefault();
                         if (dragIndex !== null && dragIndex !== idx) {
-                          reorderEmployees(dragIndex, idx);
+                          // idx values index into visibleEmployees; translate to the
+                          // real employees array so reordering survives the archived filter.
+                          const from = employees.findIndex(x => x.id === visibleEmployees[dragIndex].id);
+                          const to = employees.findIndex(x => x.id === visibleEmployees[idx].id);
+                          if (from !== -1 && to !== -1) reorderEmployees(from, to);
                         }
                         setDragIndex(null);
                         setDragOverIndex(null);
@@ -1007,7 +1043,7 @@ export default function Attendance() {
                         setDragOverIndex(null);
                       }}
                       style={{
-                        opacity: isDragging ? 0.4 : 1,
+                        opacity: isDragging ? 0.4 : (emp.active === false ? 0.55 : 1),
                         borderTop: isDragOver ? '2px solid var(--accent)' : '1px solid transparent',
                         transition: 'opacity 0.15s',
                       }}
@@ -1028,7 +1064,10 @@ export default function Attendance() {
                               {getEmployeeDisplayName(emp)[0]}
                             </div>
                             <div>
-                              <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</span>
+                                {emp.active === false && <span style={{ fontSize: 8, fontWeight: 800, letterSpacing: 0.3, textTransform: 'uppercase', color: '#d9a441', background: 'rgba(217,164,65,0.14)', border: '1px solid rgba(217,164,65,0.3)', borderRadius: 4, padding: '1px 5px' }}>Archived</span>}
+                              </div>
                               <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.role || 'Staff'}</div>
                             </div>
                           </div>
@@ -1467,7 +1506,7 @@ export default function Attendance() {
             </tr>
           </thead>
           <tbody>
-            {(exportSelectedIds ? employees.filter(e => exportSelectedIds.includes(e.id)) : employees).map(emp => {
+            {(exportSelectedIds ? activeEmployees.filter(e => exportSelectedIds.includes(e.id)) : activeEmployees).map(emp => {
               const weekStartStr = format(weekStart, 'yyyy-MM-dd');
               const weekSched = getWeekSchedule(emp, weekStartStr);
               return (
@@ -1541,7 +1580,7 @@ export default function Attendance() {
 
             {/* Select All / None toolbar */}
             <div style={{ padding: '8px 18px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
-              <button onClick={() => setExportSelectedIds(employees.map(e => e.id))} style={{
+              <button onClick={() => setExportSelectedIds(activeEmployees.map(e => e.id))} style={{
                 padding: '4px 12px', borderRadius: 14, border: '1px solid var(--border)',
                 background: 'var(--surface)', color: 'var(--text-2)', cursor: 'pointer',
                 fontSize: 11, fontWeight: 600, transition: 'all 0.15s',
@@ -1552,13 +1591,13 @@ export default function Attendance() {
                 fontSize: 11, fontWeight: 600, transition: 'all 0.15s',
               }}>None</button>
               <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-3)', alignSelf: 'center' }}>
-                {exportSelectedIds ? exportSelectedIds.length : employees.length}/{employees.length}
+                {exportSelectedIds ? exportSelectedIds.length : activeEmployees.length}/{activeEmployees.length}
               </span>
             </div>
 
             {/* Employee list */}
             <div style={{ padding: '6px 18px 6px', maxHeight: 250, overflowY: 'auto' }}>
-              {employees.map(emp => {
+              {activeEmployees.map(emp => {
                 const checked = !exportSelectedIds || exportSelectedIds.includes(emp.id);
                 return (
                   <div key={emp.id} style={{
@@ -1571,7 +1610,7 @@ export default function Attendance() {
                     onMouseDown={e => {
                       e.preventDefault();
                       setExportSelectedIds(prev => {
-                        if (!prev) return employees.filter(e => e.id !== emp.id).map(e => e.id);
+                        if (!prev) return activeEmployees.filter(e => e.id !== emp.id).map(e => e.id);
                         return prev.includes(emp.id)
                           ? prev.filter(id => id !== emp.id)
                           : [...prev, emp.id];

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Edit2, Trash2, Clock, ChevronDown, Check, User, Calendar } from 'lucide-react';
+import { X, Edit2, Trash2, Clock, ChevronDown, Check, User, Calendar, Archive, ArchiveRestore } from 'lucide-react';
 import PayslipModal from './PayslipModal';
 import { format, differenceInMinutes, parse, eachDayOfInterval, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
@@ -107,11 +107,12 @@ function MetricCard({ label, value, color }) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
-  const { employees, staffRecords, transactions, holidays, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys, scDistribution: contextSCDist } = useApp();
+  const { employees, staffRecords, transactions, holidays, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, setEmployeeActive, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys, scDistribution: contextSCDist } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
   const [activeTab, setActiveTab]         = useState('log');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const isArchived = employee.active === false;
   // editingCell: { dateStr, dayName, field: 'schedule'|'attendance' }
   const [editingCell, setEditingCell]     = useState(null);
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
@@ -1081,12 +1082,21 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         </div>
       </div>
 
-      {/* Delete */}
+      {/* Archive / Reactivate (primary remove path — keeps all history) */}
+      {isArchived
+        ? <button onClick={()=>{ setEmployeeActive(employee.id, true); onClose(); }} style={{ padding:'11px', background:'rgba(110,180,120,0.10)', border:'1px solid rgba(110,180,120,0.28)', borderRadius:12, color:'var(--green)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><ArchiveRestore size={14}/>Reactivate Employee</button>
+        : <button onClick={()=>{ setEmployeeActive(employee.id, false); onClose(); }} style={{ padding:'11px', background:'rgba(217,164,65,0.10)', border:'1px solid rgba(217,164,65,0.28)', borderRadius:12, color:'var(--amber, #d9a441)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><Archive size={14}/>Archive Employee</button>
+      }
+      <div style={{ fontSize:10.5, color:'var(--text-3)', textAlign:'center', lineHeight:1.4, padding:'0 8px' }}>
+        Archiving hides {getEmployeeDisplayName(employee)} from payroll, attendance and exports but keeps all past records. You can reactivate anytime.
+      </div>
+
+      {/* Permanent delete — for mistakes/duplicates only */}
       {!confirmDelete
-        ? <button onClick={()=>setConfirmDelete(true)} style={{ padding:'11px', background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.2)', borderRadius:12, color:'var(--red)', fontSize:13, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}><Trash2 size={14}/>Remove Employee</button>
+        ? <button onClick={()=>setConfirmDelete(true)} style={{ alignSelf:'center', background:'none', border:'none', color:'var(--text-3)', fontSize:11, fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', gap:5, opacity:0.8 }}><Trash2 size={12}/>Delete permanently</button>
         : <div style={{ background:'rgba(240,128,128,0.08)', border:'1px solid rgba(240,128,128,0.25)', borderRadius:12, padding:14 }}>
-            <div style={{ fontSize:13, fontWeight:600, color:'var(--red)', marginBottom:4 }}>Are you sure?</div>
-            <div style={{ fontSize:11, color:'var(--text-3)', marginBottom:10 }}>This will permanently remove {getEmployeeDisplayName(employee)}.</div>
+            <div style={{ fontSize:13, fontWeight:600, color:'var(--red)', marginBottom:4 }}>Delete permanently?</div>
+            <div style={{ fontSize:11, color:'var(--text-3)', marginBottom:10 }}>This erases {getEmployeeDisplayName(employee)} entirely. Past payroll and attendance will lose their name/role. Prefer Archive unless this is a duplicate or mistake.</div>
             <div style={{ display:'flex', gap:8 }}>
               <button onClick={()=>setConfirmDelete(false)} style={{ flex:1, padding:'8px', background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:12, fontWeight:600, cursor:'pointer' }}>Cancel</button>
               <button onClick={()=>{ deleteEmployee(employee.id); onClose(); }} style={{ flex:1, padding:'8px', background:'var(--red)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>Delete</button>
@@ -1102,7 +1112,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       <div style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
         <div style={{ width:36, height:36, borderRadius:'50%', flexShrink:0, background:'var(--surface-3)', border:'2px solid var(--accent)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:14, fontWeight:800, color:'var(--accent)' }}>{getEmployeeDisplayName(employee)[0]}</div>
         <div style={{ flex:1, minWidth:0 }}>
-          <div style={{ fontSize:14, fontWeight:700, color:'var(--text-1)' }}>{getEmployeeDisplayName(employee)}</div>
+          <div style={{ display:'flex', alignItems:'center', gap:7 }}>
+            <span style={{ fontSize:14, fontWeight:700, color:'var(--text-1)' }}>{getEmployeeDisplayName(employee)}</span>
+            {isArchived && <span style={{ fontSize:9.5, fontWeight:800, letterSpacing:0.3, textTransform:'uppercase', color:'var(--amber, #d9a441)', background:'rgba(217,164,65,0.14)', border:'1px solid rgba(217,164,65,0.3)', borderRadius:5, padding:'2px 6px' }}>Archived</span>}
+          </div>
           <div style={{ fontSize:11, color:'var(--text-3)' }}>{employee.role||'Staff'} · ₱{(employee.rate||0).toFixed(2)}/hr</div>
         </div>
         <button onClick={onClose} style={{ background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, width:30, height:30, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'var(--text-2)', flexShrink:0 }}><X size={15}/></button>

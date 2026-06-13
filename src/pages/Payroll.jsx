@@ -157,7 +157,7 @@ function StatusPill({ status }) {
 
 // ─── Main component ─────────────────────────────────────────────────
 export default function Payroll() {
-  const { employees, staffRecords, transactions, otApprovals, lateForgivenKeys, holidays, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
+  const { employees, activeEmployees, staffRecords, transactions, otApprovals, lateForgivenKeys, holidays, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
 
   const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
   useEffect(() => {
@@ -222,8 +222,8 @@ export default function Payroll() {
   const recordsByDate = useMemo(() => { const m = new Map(); for (const r of staffRecords) { if (!m.has(r.inDate)) m.set(r.inDate, []); m.get(r.inDate).push(r); } return m; }, [staffRecords]);
 
   const scDistribution = useMemo(() => {
-    return computeSCDistribution(scByDay, periodDays, employees, recordMap, getWeekSchedule, startOfWeek, scManualMinutes);
-  }, [scByDay, periodDays, employees, recordMap, getWeekSchedule, scManualMinutes]);
+    return computeSCDistribution(scByDay, periodDays, activeEmployees, recordMap, getWeekSchedule, startOfWeek, scManualMinutes);
+  }, [scByDay, periodDays, activeEmployees, recordMap, getWeekSchedule, scManualMinutes]);
 
   const scDistSentRef = useRef(null);
   useEffect(() => {
@@ -234,7 +234,7 @@ export default function Payroll() {
     }
   }, [scDistribution, setSCDistribution]);
 
-  const empPayroll = useMemo(() => employees.map(emp => {
+  const empPayroll = useMemo(() => activeEmployees.map(emp => {
     let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0;
     let regPay = 0, otPay = 0, lateDed = 0;
@@ -308,7 +308,7 @@ export default function Payroll() {
       } catch { return ''; }
     })();
     return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
-  }), [employees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
+  }), [activeEmployees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
     regPay: acc.regPay + ep.regPay, otPay: acc.otPay + ep.otPay,

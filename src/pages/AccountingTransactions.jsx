@@ -1,16 +1,13 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Trash2, Pencil, X, ChevronDown, Search, Check, ArrowUpRight, ArrowDownLeft, ArrowLeftRight } from 'lucide-react';
+import { Plus, Trash2, Pencil, X, ChevronDown, Search, Check, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { format, parseISO, isValid } from 'date-fns';
 import { getDateRange } from '../lib/utils';
 import DateRangePicker, { MiniCalendar } from '../components/DateRangePicker';
+import { categoriesForTxType } from '../lib/accounts';
+import { parseBankCSV } from '../lib/bankImport';
 
-// ─── Constants ────────────────────────────────────────────────────
-const INCOME_CATEGORIES  = ['Cash Sales', 'Online Sales — GHL', 'Online Sales — Grab', 'Other Income', 'Interest Income'];
-const EXPENSE_CATEGORIES = ['Payroll', 'Purchase Orders', 'Supplies', 'Utilities', 'Rent', 'Marketing', 'Bank Fees', 'Service Charge Disbursement', 'Miscellaneous'];
-const TRANSFER_CATEGORIES = ['Internal Transfer'];
-const ALL_CATEGORIES = [...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES, ...TRANSFER_CATEGORIES];
 
 const ACCOUNTS = [
   { value: 'rcbc',  label: 'RCBC',  color: '#60a5fa' },
@@ -31,10 +28,34 @@ function peso(n) {
 function typeConfig(type) { return TYPES.find(t => t.value === type) || TYPES[1]; }
 function accountConfig(acc) { return ACCOUNTS.find(a => a.value === acc) || ACCOUNTS[0]; }
 
-function categoriesFor(type) {
-  if (type === 'income')   return INCOME_CATEGORIES;
-  if (type === 'expense')  return EXPENSE_CATEGORIES;
-  return TRANSFER_CATEGORIES;
+// Page numbers with ellipsis: 1 … 4 5 [6] 7 8 … 20
+function getPageNumbers(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push('…');
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (end < total - 1) pages.push('…');
+  pages.push(total);
+  return pages;
+}
+
+
+// ─── Custom checkbox ──────────────────────────────────────────────
+function Checkbox({ checked, indeterminate, onChange }) {
+  return (
+    <button type="button" onClick={(e) => { e.stopPropagation(); onChange(); }} style={{
+      width: 16, height: 16, borderRadius: 5, flexShrink: 0, cursor: 'pointer', padding: 0,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: (checked || indeterminate) ? 'var(--accent)' : 'var(--surface-2)',
+      border: `1px solid ${(checked || indeterminate) ? 'var(--accent)' : 'var(--border-hover)'}`,
+      transition: 'all 0.12s',
+    }}>
+      {checked && <Check size={11} color="#fff" strokeWidth={3} />}
+      {indeterminate && !checked && <div style={{ width: 8, height: 2, background: '#fff', borderRadius: 1 }} />}
+    </button>
+  );
 }
 
 // ─── Badges ───────────────────────────────────────────────────────
@@ -59,10 +80,12 @@ function AccountBadge({ account }) {
 }
 
 // ─── Modal Select (custom, portal-based) ─────────────────────────
-function ModalSelect({ value, onChange, options, placeholder, compact = false }) {
+function ModalSelect({ value, onChange, options, placeholder, compact = false, triggerRef, onTabNext }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
-  const btnRef = useRef(null);
+  const [hi, setHi] = useState(0);
+  const internalRef = useRef(null);
+  const btnRef = triggerRef || internalRef;
   const selected = options.find(o => o.value === value);
 
   useEffect(() => {
@@ -75,17 +98,42 @@ function ModalSelect({ value, onChange, options, placeholder, compact = false })
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
-  function handleOpen() {
+  function openMenu() {
     if (btnRef.current) {
       const r = btnRef.current.getBoundingClientRect();
       setPos({ top: r.bottom + 4, left: r.left, width: r.width });
     }
-    setOpen(o => !o);
+    const idx = options.findIndex(o => o.value === value);
+    setHi(idx >= 0 ? idx : 0);
+    setOpen(true);
+  }
+
+  function choose(opt) {
+    onChange(opt.value);
+    setOpen(false);
+    btnRef.current?.focus(); // keep focus on the field so Tab continues
+  }
+
+  function handleKey(e) {
+    if (!open) {
+      // Closed: open on Enter/Space/Down; advance on Tab
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); openMenu(); }
+      else if (e.key === 'Tab' && !e.shiftKey && onTabNext) { e.preventDefault(); onTabNext(); }
+      return;
+    }
+    // Open: navigate
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, options.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(options[hi]); }
+    else if (e.key === 'Tab') { e.preventDefault(); if (options[hi]) choose(options[hi]); if (!e.shiftKey && onTabNext) onTabNext(); }
+    else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
   }
 
   return (
     <div style={{ position: 'relative', width: '100%' }}>
-      <button ref={btnRef} type="button" onClick={handleOpen} style={{
+      <button ref={btnRef} type="button" onClick={() => (open ? setOpen(false) : openMenu())}
+        onKeyDown={handleKey}
+        style={{
         width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         background: 'var(--surface-2)', border: '1px solid var(--border)',
         borderRadius: compact ? 6 : 10, padding: compact ? '5px 8px' : '10px 12px',
@@ -102,20 +150,19 @@ function ModalSelect({ value, onChange, options, placeholder, compact = false })
           background: 'rgba(22,22,28,0.97)',
           backdropFilter: 'blur(24px) saturate(200%)',
           WebkitBackdropFilter: 'blur(24px) saturate(200%)',
-          borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: 9, border: '1px solid rgba(255,255,255,0.1)',
           boxShadow: '0 8px 32px rgba(0,0,0,0.8)',
-          padding: 5, maxHeight: 220, overflowY: 'auto',
+          padding: 3, maxHeight: 200, overflowY: 'auto',
         }}>
-          {options.map(o => (
-            <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }} style={{
+          {options.map((o, i) => (
+            <button key={o.value} type="button" onMouseDown={e => { e.preventDefault(); choose(o); }} style={{
               display: 'block', width: '100%', textAlign: 'left',
-              padding: '9px 12px', border: 'none', borderRadius: 8,
-              background: value === o.value ? 'rgba(255,255,255,0.09)' : 'transparent',
-              color: value === o.value ? 'var(--text-1)' : 'var(--text-2)',
-              fontSize: compact ? 11 : 13, fontWeight: value === o.value ? 600 : 400, cursor: 'pointer',
+              padding: '6px 10px', border: 'none', borderRadius: 6,
+              background: i === hi ? 'rgba(232,124,58,0.15)' : (value === o.value ? 'rgba(255,255,255,0.08)' : 'transparent'),
+              color: i === hi ? 'var(--accent)' : (value === o.value ? 'var(--text-1)' : 'var(--text-2)'),
+              fontSize: 12, fontWeight: value === o.value ? 600 : 400, cursor: 'pointer',
             }}
-            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.07)'}
-            onMouseLeave={e => e.currentTarget.style.background = value === o.value ? 'rgba(255,255,255,0.09)' : 'transparent'}
+            onMouseEnter={() => setHi(i)}
             >{o.label}</button>
           ))}
         </div>,
@@ -126,7 +173,7 @@ function ModalSelect({ value, onChange, options, placeholder, compact = false })
 }
 
 // ─── Add / Edit Modal ─────────────────────────────────────────────
-function EntryModal({ entry, onClose, onSave }) {
+function EntryModal({ entry, onClose, onSave, accounts }) {
   const today = format(new Date(), 'yyyy-MM-dd');
   const isEdit = !!entry?.id;
 
@@ -139,7 +186,7 @@ function EntryModal({ entry, onClose, onSave }) {
   const [amount,   setAmount]   = useState(entry?.amount   ? String(entry.amount) : '');
   const [status,   setStatus]   = useState(entry?.status   || 'uncleared');
 
-  const cats = categoriesFor(type);
+  const cats = categoriesForTxType(accounts, type);
 
   function handleTypeChange(t) {
     setType(t);
@@ -346,10 +393,12 @@ function Dropdown({ value, onChange, options, placeholder }) {
 }
 
 // ─── Inline Date Picker ───────────────────────────────────────────
-function InlineDatePicker({ value, onChange }) {
+function InlineDatePicker({ value, onChange, onTabNext, autoFocus }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const btnRef = useRef(null);
+
+  useEffect(() => { if (autoFocus) btnRef.current?.focus(); }, [autoFocus]);
   const date = value ? new Date(value + 'T00:00:00') : null;
 
   useEffect(() => {
@@ -372,7 +421,13 @@ function InlineDatePicker({ value, onChange }) {
 
   return (
     <div style={{ position: 'relative' }}>
-      <button ref={btnRef} type="button" onClick={handleOpen} style={{
+      <button ref={btnRef} type="button" onClick={handleOpen}
+        onKeyDown={e => {
+          if (e.key === 'Tab' && !e.shiftKey && onTabNext) { e.preventDefault(); setOpen(false); onTabNext(); }
+          else if (!open && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown')) { e.preventDefault(); handleOpen(); }
+          else if (e.key === 'Escape') setOpen(false);
+        }}
+        style={{
         width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
         borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 11,
         cursor: 'pointer', outline: 'none', textAlign: 'left', whiteSpace: 'nowrap',
@@ -390,7 +445,7 @@ function InlineDatePicker({ value, onChange }) {
         }}>
           <MiniCalendar
             rangeStart={date} rangeEnd={date}
-            onDateClick={d => { onChange(format(d, 'yyyy-MM-dd')); setOpen(false); }}
+            onDateClick={d => { onChange(format(d, 'yyyy-MM-dd')); setOpen(false); btnRef.current?.focus(); }}
             defaultMonth={date || new Date()}
           />
         </div>,
@@ -399,6 +454,143 @@ function InlineDatePicker({ value, onChange }) {
     </div>
   );
 }
+
+// ─── Typeahead Category ───────────────────────────────────────────
+function TypeaheadCategory({ value, onChange, options, onTab, onEnter, inputRef: externalRef }) {
+  const [query, setQuery]     = useState(value || '');
+  const [open, setOpen]       = useState(false);
+  const [pos, setPos]         = useState({ top: 0, left: 0, width: 0 });
+  const [highlighted, setHi]  = useState(0);
+  const internalRef           = useRef(null);
+  const inputRef              = externalRef || internalRef;
+  const portalClass           = 'typeahead-portal';
+
+  const matches = useMemo(() => {
+    if (!query) return options;
+    return options.filter(o => o.toLowerCase().includes(query.toLowerCase()));
+  }, [query, options]);
+
+  useEffect(() => { setQuery(value || ''); }, [value]);
+  useEffect(() => { setHi(0); }, [matches]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = e => {
+      if (inputRef.current && !inputRef.current.contains(e.target) &&
+          !e.target.closest('.' + portalClass)) { setOpen(false); }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  function openDropdown() {
+    if (inputRef.current) {
+      const r = inputRef.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 2, left: r.left, width: r.width });
+    }
+    setOpen(true);
+  }
+
+  function select(opt) {
+    onChange(opt);
+    setQuery(opt);
+    setOpen(false);
+  }
+
+  function handleKey(e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, matches.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (open && matches[highlighted]) { select(matches[highlighted]); } if (onEnter) onEnter(); }
+    else if (e.key === 'Tab' && !e.shiftKey) { if (open && matches[highlighted]) { select(matches[highlighted]); } if (onTab) { e.preventDefault(); setOpen(false); onTab(); } }
+    else if (e.key === 'Escape') { setOpen(false); }
+  }
+
+  return (
+    <div style={{ position: 'relative', width: '100%' }}>
+      <input
+        ref={inputRef}
+        type="text"
+        className="typeahead-portal-input"
+        value={query}
+        placeholder="Category"
+        onChange={e => { setQuery(e.target.value); openDropdown(); }}
+        onFocus={openDropdown}
+        onKeyDown={handleKey}
+        style={{
+          width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
+          borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 11,
+          outline: 'none', boxSizing: 'border-box',
+        }}
+      />
+      {open && matches.length > 0 && createPortal(
+        <div className={portalClass} style={{
+          position: 'fixed', top: pos.top, left: pos.left, width: Math.max(pos.width, 200),
+          zIndex: 9999,
+          background: 'rgba(22,22,28,0.97)',
+          backdropFilter: 'blur(24px) saturate(200%)',
+          WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+          borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.8)',
+          padding: 5, maxHeight: 200, overflowY: 'auto',
+        }}>
+          {matches.map((opt, i) => (
+            <button key={opt} type="button" onMouseDown={e => { e.preventDefault(); select(opt); }}
+              style={{
+                display: 'block', width: '100%', textAlign: 'left',
+                padding: '8px 12px', border: 'none', borderRadius: 8,
+                background: i === highlighted ? 'rgba(232,124,58,0.15)' : 'transparent',
+                color: i === highlighted ? 'var(--accent)' : 'var(--text-2)',
+                fontSize: 12, cursor: 'pointer',
+              }}
+              onMouseEnter={() => setHi(i)}
+            >
+              {/* Bold matching part */}
+              {query ? opt.split(new RegExp(`(${query})`, 'i')).map((part, j) =>
+                part.toLowerCase() === query.toLowerCase()
+                  ? <strong key={j} style={{ color: 'var(--text-1)' }}>{part}</strong>
+                  : part
+              ) : opt}
+            </button>
+          ))}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
+
+// ─── Accounting Amount Input ──────────────────────────────────────
+const AmountInput = React.forwardRef(function AmountInput({ value, onChange, onEnter, style = {} }, ref) {
+  function handleChange(e) {
+    // numbers + one decimal point only
+    let v = e.target.value.replace(/[^0-9.]/g, '');
+    const parts = v.split('.');
+    if (parts.length > 2) v = parts[0] + '.' + parts.slice(1).join('');
+    onChange(v);
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter(); }
+  }
+
+  return (
+    <input
+      ref={ref}
+      type="text"
+      inputMode="decimal"
+      value={value || ''}
+      onChange={handleChange}
+      onKeyDown={handleKey}
+      placeholder="0.00"
+      style={{
+        background: 'var(--surface-2)', border: '1px solid var(--border)',
+        borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)',
+        fontSize: 12, outline: 'none', textAlign: 'right',
+        width: '100%', boxSizing: 'border-box', ...style,
+      }}
+    />
+  );
+});
 
 // ─── Summary KPI ──────────────────────────────────────────────────
 function KPI({ label, value, color, count }) {
@@ -416,15 +608,45 @@ function KPI({ label, value, color, count }) {
 
 // ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingTransactions() {
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry } = useApp();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, importLedgerEntries, deleteLedgerEntries, bulkUpdateLedgerEntries, chartOfAccounts } = useApp();
+  const fileInputRef = useRef(null);
+
+  function handleImportFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-importing same file
+    if (!file) return;
+    if (!fAcct) { alert('Select an account first (RCBC, Cash, or GCash), then import.'); return; }
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const entries = parseBankCSV(String(ev.target.result));
+        if (!entries.length) { alert('No transactions found in this file.'); return; }
+        const accLabel = ACCOUNTS.find(a => a.value === fAcct)?.label || fAcct;
+        if (!window.confirm(`Import ${entries.length} transactions into ${accLabel}? Categories will be left blank for you to fill in.`)) return;
+        const n = importLedgerEntries(entries.map(x => ({ ...x, account: fAcct })));
+        alert(`Imported ${n} transactions into ${accLabel}.`);
+      } catch (err) {
+        alert('Could not read this CSV: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+  }
 
   const [modal,       setModal]       = useState(null); // null | entry object (edit only)
   const [addingInline, setAddingInline] = useState(false);
 
   // ── Inline new row state ──────────────────────────────────────
   const today = format(new Date(), 'yyyy-MM-dd');
+  // Refs for tab navigation between inline fields
+  const typeBtnRef = useRef(null);
+  const payeeRef   = useRef(null);
+  const catInputRef = useRef(null);
+  const amountRef  = useRef(null);
+  const saveRef    = useRef(null);
+
   const [inType,    setInType]    = useState('expense');
   const [inAccount, setInAccount] = useState('rcbc');
+  const [inToAccount, setInToAccount] = useState('');
   const [inDate,    setInDate]    = useState(today);
   const [inPayee,   setInPayee]   = useState('');
   const [inCat,     setInCat]     = useState('');
@@ -433,7 +655,7 @@ export default function AccountingTransactions() {
   const [inStatus,  setInStatus]  = useState('uncleared');
 
   function openInline() {
-    setInType('expense'); setInAccount(fAcct || 'rcbc');
+    setInType('expense'); setInAccount(fAcct || 'rcbc'); setInToAccount('');
     setInDate(today); setInPayee(''); setInCat('');
     setInDesc(''); setInAmount(''); setInStatus('uncleared');
     setAddingInline(true);
@@ -441,7 +663,14 @@ export default function AccountingTransactions() {
 
   function saveInline() {
     if (!inDate || !inAmount || isNaN(parseFloat(inAmount))) return;
-    addLedgerEntry({ type: inType, account: fAcct || inAccount, date: inDate, payee: inPayee.trim(), category: inCat, description: inDesc.trim(), amount: parseFloat(inAmount), status: 'uncleared' });
+    if (inType === 'transfer' && !inToAccount) return; // require destination
+    addLedgerEntry({
+      type: inType, account: fAcct || inAccount, date: inDate,
+      payee: inPayee.trim(),
+      category: inType === 'transfer' ? 'Internal Transfer' : inCat,
+      description: inDesc.trim(), amount: parseFloat(inAmount), status: 'uncleared',
+      ...(inType === 'transfer' ? { toAccount: inToAccount } : {}),
+    });
     setAddingInline(false);
   }
   const [search,  setSearch]  = useState('');
@@ -449,10 +678,30 @@ export default function AccountingTransactions() {
   const [fAcct,   setFAcct]   = useState('');   // '' | 'cash' | 'rcbc'
   const [fCat,    setFCat]    = useState('');
   const [fStatus,   setFStatus]   = useState('');
+  const [viewTab,   setViewTab]   = useState('uncategorized'); // 'uncategorized' | 'categorized' | 'excluded'
   const [dRangeKey, setDRangeKey] = useState('');
   const [dStart,    setDStart]    = useState('');
   const [dEnd,      setDEnd]      = useState('');
   const [delConfirm, setDel]  = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkCat, setBulkCat]   = useState('');
+  const [sortKey, setSortKey]   = useState('date');
+  const [sortDir, setSortDir]   = useState('desc');
+  const [page, setPage]         = useState(1);
+  const [pageSize, setPageSize] = useState(30);
+  const [expandedId, setExpandedId] = useState(null);
+  const [collapsingId, setCollapsingId] = useState(null);
+
+  function toggleExpand(id) {
+    if (expandedId === id) {
+      setCollapsingId(id);
+      setExpandedId(null);
+      setTimeout(() => setCollapsingId(c => (c === id ? null : c)), 180);
+    } else {
+      setCollapsingId(null);
+      setExpandedId(id);
+    }
+  }
 
   const sorted = useMemo(() =>
     [...(ledgerEntries || [])].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt?.localeCompare(a.createdAt || '') || 0),
@@ -460,10 +709,13 @@ export default function AccountingTransactions() {
   );
 
   const filtered = useMemo(() => sorted.filter(e => {
+    // View tab
+    if (viewTab === 'excluded')     { if (!e.excluded) return false; }
+    else if (viewTab === 'categorized') { if (e.excluded || !e.category) return false; }
+    else /* uncategorized */        { if (e.excluded || e.category) return false; }
     if (fType   && e.type    !== fType)    return false;
     if (fAcct   && e.account !== fAcct)    return false;
     if (fCat    && e.category !== fCat)    return false;
-    if (fStatus && e.status  !== fStatus)  return false;
     if (dStart  && e.date < dStart)        return false;
     if (dEnd    && e.date > dEnd)          return false;
     if (search) {
@@ -473,7 +725,45 @@ export default function AccountingTransactions() {
             (e.category || '').toLowerCase().includes(q))) return false;
     }
     return true;
-  }), [sorted, fType, fAcct, fCat, fStatus, dStart, dEnd, search]);
+  }), [sorted, fType, fAcct, fCat, fStatus, viewTab, dStart, dEnd, search]);
+
+  // ── Sort ──────────────────────────────────────────────────────
+  const sortedFiltered = useMemo(() => {
+    const arr = [...filtered];
+    const dir = sortDir === 'asc' ? 1 : -1;
+    arr.sort((a, b) => {
+      let av, bv;
+      switch (sortKey) {
+        case 'amount': av = a.amount || 0; bv = b.amount || 0; break;
+        case 'type':   av = a.type || '';  bv = b.type || ''; break;
+        case 'payee':  av = (a.payee || '').toLowerCase(); bv = (b.payee || '').toLowerCase(); break;
+        case 'category': av = (a.category || '').toLowerCase(); bv = (b.category || '').toLowerCase(); break;
+        case 'date':
+        default: av = a.date || ''; bv = b.date || ''; break;
+      }
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      // tiebreaker by createdAt
+      return ((b.createdAt || '').localeCompare(a.createdAt || '')) * dir;
+    });
+    return arr;
+  }, [filtered, sortKey, sortDir]);
+
+  // ── Pagination ────────────────────────────────────────────────
+  const totalPages = Math.max(1, Math.ceil(sortedFiltered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = useMemo(
+    () => sortedFiltered.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [sortedFiltered, safePage, pageSize]
+  );
+
+  // Reset to page 1 when filters/sort/pageSize change
+  useEffect(() => { setPage(1); }, [fType, fAcct, fCat, fStatus, viewTab, dStart, dEnd, search, sortKey, sortDir, pageSize]);
+
+  function toggleSort(key) {
+    if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setSortKey(key); setSortDir(key === 'date' || key === 'amount' ? 'desc' : 'asc'); }
+  }
 
   const totals = useMemo(() => {
     const income   = filtered.filter(e => e.type === 'income').reduce((s, e)  => s + e.amount, 0);
@@ -483,7 +773,7 @@ export default function AccountingTransactions() {
 
   const accountTotals = useMemo(() => {
     return ACCOUNTS.map(a => {
-      const entries = (ledgerEntries || []).filter(e => e.account === a.value && e.type !== 'transfer');
+      const entries = (ledgerEntries || []).filter(e => e.account === a.value && e.type !== 'transfer' && !e.excluded);
       const inAmt  = entries.filter(e => e.type === 'income').reduce((s, e) => s + e.amount, 0);
       const outAmt = entries.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
       // Most recently updated entry
@@ -521,6 +811,42 @@ export default function AccountingTransactions() {
 
   function handleDelete(id) { deleteLedgerEntry(id); setDel(null); }
 
+  // ── Multi-select ──────────────────────────────────────────────
+  function toggleRow(id) {
+    setSelected(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+  function toggleAll(rows) {
+    setSelected(prev => {
+      const allSelected = rows.length > 0 && rows.every(r => prev.has(r.id));
+      if (allSelected) return new Set();
+      return new Set(rows.map(r => r.id));
+    });
+  }
+  function clearSelection() { setSelected(new Set()); setBulkCat(''); }
+  function bulkDelete() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} selected transaction${ids.length > 1 ? 's' : ''}? This cannot be undone.`)) return;
+    deleteLedgerEntries(ids);
+    clearSelection();
+  }
+  function bulkSetCategory(cat) {
+    const ids = [...selected];
+    if (!ids.length || !cat) return;
+    bulkUpdateLedgerEntries(ids, { category: cat });
+    clearSelection();
+  }
+  function bulkSetStatus(status) {
+    const ids = [...selected];
+    if (!ids.length) return;
+    bulkUpdateLedgerEntries(ids, { status });
+    clearSelection();
+  }
+
   return (
     <div>
       {/* Page header */}
@@ -530,17 +856,29 @@ export default function AccountingTransactions() {
           <div className="page-subtitle">All income, expenses, and transfers</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-          <button onClick={fAcct ? openInline : undefined} style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            background: fAcct ? 'var(--accent)' : 'var(--surface-2)',
-            color: fAcct ? '#fff' : 'var(--text-3)',
-            border: 'none', borderRadius: 10, padding: '10px 18px',
-            fontSize: 13, fontWeight: 700,
-            cursor: fAcct ? 'pointer' : 'not-allowed',
-            opacity: fAcct ? 1 : 0.6,
-          }}>
-            <Plus size={16} /> New Transaction
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportFile} style={{ display: 'none' }} />
+            <button onClick={() => (fAcct ? fileInputRef.current?.click() : null)} style={{
+              display: 'flex', alignItems: 'center', gap: 7,
+              background: 'var(--surface-2)', color: fAcct ? 'var(--text-1)' : 'var(--text-3)',
+              border: '1px solid var(--border)', borderRadius: 10, padding: '10px 16px',
+              fontSize: 13, fontWeight: 600,
+              cursor: fAcct ? 'pointer' : 'not-allowed', opacity: fAcct ? 1 : 0.6,
+            }}>
+              <Upload size={15} /> Import CSV
+            </button>
+            <button onClick={fAcct ? openInline : undefined} style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              background: fAcct ? 'var(--accent)' : 'var(--surface-2)',
+              color: fAcct ? '#fff' : 'var(--text-3)',
+              border: 'none', borderRadius: 10, padding: '10px 18px',
+              fontSize: 13, fontWeight: 700,
+              cursor: fAcct ? 'pointer' : 'not-allowed',
+              opacity: fAcct ? 1 : 0.6,
+            }}>
+              <Plus size={16} /> New Transaction
+            </button>
+          </div>
           {!fAcct && <div style={{ fontSize: 11, color: 'var(--text-3)' }}>Select an account first</div>}
         </div>
       </div>
@@ -610,18 +948,6 @@ export default function AccountingTransactions() {
             onChange={handleDateChange}
           />
 
-          {/* Status */}
-          <Dropdown
-            value={fStatus}
-            onChange={setFStatus}
-            placeholder="All Status"
-            options={[
-              { v: '', l: 'All Status' },
-              { v: 'cleared', l: 'Cleared' },
-              { v: 'uncleared', l: 'Uncleared' },
-            ]}
-          />
-
           {hasFilters && (
             <button onClick={clearFilters} style={{
               display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none',
@@ -630,12 +956,97 @@ export default function AccountingTransactions() {
           )}
         </div>
 
+        {/* View tabs */}
+        {fAcct && (
+        <div key={'tabs-' + fAcct} className="anim-fade" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)' }}>
+          {[
+            { v: 'uncategorized', l: 'Uncategorized' },
+            { v: 'categorized', l: 'Categorized' },
+            { v: 'excluded', l: 'Excluded' },
+          ].map(t => {
+            const active = viewTab === t.v;
+            const count = (ledgerEntries || []).filter(e => {
+              if (fAcct && e.account !== fAcct) return false;
+              if (t.v === 'excluded') return e.excluded;
+              if (t.v === 'categorized') return !e.excluded && e.category;
+              return !e.excluded && !e.category;
+            }).length;
+            return (
+              <button key={t.v} onClick={() => setViewTab(t.v)} style={{
+                background: 'none', border: 'none', cursor: 'pointer',
+                padding: '8px 14px', fontSize: 13, fontWeight: active ? 700 : 500,
+                color: active ? 'var(--accent)' : 'var(--text-2)',
+                borderBottom: `2px solid ${active ? 'var(--accent)' : 'transparent'}`,
+                marginBottom: -1, display: 'flex', alignItems: 'center', gap: 6,
+              }}>
+                {t.l}
+                <span style={{ fontSize: 11, fontWeight: 600, color: active ? 'var(--accent)' : 'var(--text-3)', background: active ? 'rgba(232,124,58,0.12)' : 'var(--surface-3)', borderRadius: 10, padding: '1px 7px' }}>{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        )}
+
+        {/* Bulk action bar */}
+        {selected.size > 0 && (
+          <div className="anim-pop" style={{
+            display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
+            background: 'var(--surface)', border: '1px solid var(--accent)',
+            borderRadius: 'var(--radius-lg)', padding: '10px 16px',
+          }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>
+              {selected.size} selected
+            </span>
+            <div style={{ width: 1, height: 20, background: 'var(--border)' }} />
+
+            {/* Bulk set category */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Set category:</span>
+              <select value={bulkCat} onChange={e => { bulkSetCategory(e.target.value); }} style={{
+                background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7,
+                padding: '6px 10px', color: 'var(--text-2)', fontSize: 12, outline: 'none', cursor: 'pointer', colorScheme: 'dark',
+              }}>
+                <option value="">Choose…</option>
+                {[...chartOfAccounts].sort((a,b)=>a.name.localeCompare(b.name)).map(a => (
+                  <option key={a.id} value={a.name}>{a.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Exclude / Include */}
+            <button onClick={() => { bulkUpdateLedgerEntries([...selected], { excluded: viewTab !== 'excluded' }); clearSelection(); }} style={{
+              background: viewTab === 'excluded' ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)',
+              border: `1px solid ${viewTab === 'excluded' ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
+              borderRadius: 7, padding: '6px 12px', color: viewTab === 'excluded' ? '#34d399' : '#f87171', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+            }}>{viewTab === 'excluded' ? 'Include' : 'Exclude'}</button>
+
+            {/* Delete */}
+            <button onClick={bulkDelete} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 12px', color: 'var(--text-3)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              <Trash2 size={13} /> Delete
+            </button>
+
+            <button onClick={clearSelection} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <X size={13} /> Clear
+            </button>
+          </div>
+        )}
+
         {/* Transaction table */}
-        <div style={{
+        <div key={'tbl-' + (fAcct || 'none')} className="anim-fade" style={{
           background: 'var(--surface)', border: '1px solid var(--border)',
           borderRadius: 'var(--radius-lg)', overflow: 'visible',
         }}>
-          {filtered.length === 0 && !addingInline ? (
+          {!fAcct ? (
+            <div style={{ textAlign: 'center', padding: '72px 24px' }}>
+              <div style={{ fontSize: 40, marginBottom: 14 }}>🏦</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>
+                Select an account
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--text-3)' }}>
+                Click a bank card above (RCBC, Cash, or GCash) to view its transactions.
+              </div>
+            </div>
+          ) : filtered.length === 0 && !addingInline ? (
             <div style={{ textAlign: 'center', padding: '72px 24px' }}>
               <div style={{ fontSize: 40, marginBottom: 14 }}>📒</div>
               <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>
@@ -647,18 +1058,22 @@ export default function AccountingTransactions() {
             </div>
           ) : filtered.length === 0 && addingInline ? (
             <>
-              <div className="tx-header" style={{ display: 'grid', gridTemplateColumns: '120px 90px 1fr 160px 120px 64px', padding: '10px 16px', borderBottom: '1px solid var(--border)', gap: 8 }}>
+              <div className="tx-header" style={{ display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px', padding: '9px 16px', borderBottom: '1px solid var(--border)', gap: 8, alignItems: 'center' }}>
+                <div />
                 {['Date','Type','Payee / Memo','Category','Amount',''].map(h => (
                   <div key={h} style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>
                 ))}
               </div>
               {/* inline row rendered below in the else branch — re-render here */}
-              <div className="inline-row" style={{ display: 'grid', gridTemplateColumns: '120px 90px 1fr 160px 120px 64px', padding: '8px 16px', gap: 8, alignItems: 'center', background: 'rgba(232,124,58,0.04)', borderLeft: '2px solid var(--accent)' }}>
+              <div className="inline-row" style={{ display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px', padding: '8px 16px', gap: 8, alignItems: 'center', background: 'rgba(232,124,58,0.04)', borderLeft: '2px solid var(--accent)' }}>
+                <div />
                 <InlineDatePicker value={inDate} onChange={setInDate} />
                 <ModalSelect compact value={inType} onChange={v => { setInType(v); setInCat(''); }} options={[{ value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'transfer', label: 'Transfer' }]} />
                 <input type="text" value={inPayee} onChange={e => setInPayee(e.target.value)} placeholder="Payee / memo" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', width: '100%', boxSizing: 'border-box' }} />
-                <ModalSelect compact value={inCat} onChange={setInCat} placeholder="Category" options={categoriesFor(inType).map(c => ({ value: c, label: c }))} />
-                <input type="number" value={inAmount} onChange={e => setInAmount(e.target.value)} placeholder="0.00" min="0.01" step="0.01" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', textAlign: 'right', width: '100%', boxSizing: 'border-box' }} />
+                {inType === 'transfer'
+                  ? <ModalSelect compact value={inToAccount} onChange={setInToAccount} placeholder="Transfer to…" options={ACCOUNTS.filter(a => a.value !== (fAcct || inAccount)).map(a => ({ value: a.value, label: `→ ${a.label}` }))} />
+                  : <ModalSelect compact value={inCat} onChange={setInCat} placeholder="Category" options={categoriesForTxType(chartOfAccounts, inType).map(c => ({ value: c, label: c }))} />}
+                <AmountInput value={inAmount} onChange={setInAmount} onEnter={saveInline} />
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button onClick={saveInline} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Save</button>
                   <button onClick={() => setAddingInline(false)} style={{ background: 'var(--surface-3)', border: 'none', borderRadius: 6, padding: '5px 6px', color: 'var(--text-2)', fontSize: 11, cursor: 'pointer' }}><X size={11} /></button>
@@ -669,43 +1084,100 @@ export default function AccountingTransactions() {
             <>
               {/* Table header */}
               <div className="tx-header" style={{
-                display: 'grid', gridTemplateColumns: '120px 90px 1fr 160px 120px 64px',
-                padding: '10px 16px', borderBottom: '1px solid var(--border)', gap: 8,
+                display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
+                padding: '9px 16px', borderBottom: '1px solid var(--border)', gap: 8, alignItems: 'center',
               }}>
-                {['Date','Type','Payee / Memo','Category','Amount',''].map(h => (
-                  <div key={h} style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>
+                <Checkbox
+                  checked={paged.length > 0 && paged.every(r => selected.has(r.id))}
+                  indeterminate={paged.some(r => selected.has(r.id)) && !paged.every(r => selected.has(r.id))}
+                  onChange={() => toggleAll(paged)}
+                />
+                {[
+                  { key: 'date', label: 'Date', align: 'left' },
+                  { key: 'type', label: 'Type', align: 'left' },
+                  { key: 'payee', label: 'Payee / Memo', align: 'left' },
+                  { key: 'category', label: 'Category', align: 'left' },
+                  { key: 'amount', label: 'Amount', align: 'right' },
+                ].map(col => (
+                  <button key={col.key} onClick={() => toggleSort(col.key)} style={{
+                    display: 'flex', alignItems: 'center', gap: 3, background: 'none', border: 'none',
+                    cursor: 'pointer', padding: 0, fontSize: 10, fontWeight: 700,
+                    color: sortKey === col.key ? 'var(--accent)' : 'var(--text-3)',
+                    textTransform: 'uppercase', letterSpacing: '0.06em',
+                    justifyContent: col.align === 'right' ? 'flex-end' : 'flex-start',
+                  }}>
+                    {col.label}
+                    {sortKey === col.key && <ChevronDown size={11} style={{ transform: sortDir === 'asc' ? 'rotate(180deg)' : 'none' }} />}
+                  </button>
                 ))}
+                <div />
               </div>
 
               {/* Inline new row */}
               {addingInline && (
                 <div style={{
-                  display: 'grid', gridTemplateColumns: '120px 90px 1fr 160px 120px 64px',
+                  display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
                   padding: '8px 16px', borderBottom: '1px solid var(--border)',
                   gap: 8, alignItems: 'center',
                   background: 'rgba(232,124,58,0.04)', borderLeft: '2px solid var(--accent)',
-                }} className="inline-row">
-                  <InlineDatePicker value={inDate} onChange={setInDate} />
-                  <ModalSelect compact value={inType} onChange={v => { setInType(v); setInCat(''); }} options={[{ value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'transfer', label: 'Transfer' }]} />
-                  <input type="text" value={inPayee} onChange={e => setInPayee(e.target.value)} placeholder="Payee / memo" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', width: '100%', boxSizing: 'border-box' }} />
-                  <ModalSelect compact value={inCat} onChange={setInCat} placeholder="Category" options={categoriesFor(inType).map(c => ({ value: c, label: c }))} />
-                  <input type="text" inputMode="decimal" value={inAmount} onChange={e => setInAmount(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', textAlign: 'right', width: '100%', boxSizing: 'border-box' }} />
+                }} className="inline-row anim-pop">
+                  <div />
+                  {/* Date */}
+                  <InlineDatePicker autoFocus value={inDate} onChange={setInDate} onTabNext={() => typeBtnRef.current?.focus()} />
+                  {/* Type */}
+                  <ModalSelect compact triggerRef={typeBtnRef} value={inType}
+                    onChange={v => { setInType(v); setInCat(''); }}
+                    onTabNext={() => payeeRef.current?.focus()}
+                    options={[{ value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'transfer', label: 'Transfer' }]} />
+                  {/* Payee */}
+                  <input
+                    ref={payeeRef}
+                    type="text" value={inPayee} onChange={e => setInPayee(e.target.value)}
+                    placeholder="Payee / memo"
+                    onKeyDown={e => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); (catInputRef.current || document.querySelector('.typeahead-portal-input'))?.focus(); } }}
+                    style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', width: '100%', boxSizing: 'border-box' }}
+                  />
+                  {/* Category (or Transfer-To when type is transfer) */}
+                  {inType === 'transfer'
+                    ? <ModalSelect compact triggerRef={catInputRef} value={inToAccount} onChange={setInToAccount} onTabNext={() => amountRef.current?.focus()} placeholder="Transfer to…" options={ACCOUNTS.filter(a => a.value !== (fAcct || inAccount)).map(a => ({ value: a.value, label: `→ ${a.label}` }))} />
+                    : <TypeaheadCategory
+                        inputRef={catInputRef}
+                        value={inCat}
+                        onChange={setInCat}
+                        options={categoriesForTxType(chartOfAccounts, inType)}
+                        onTab={() => amountRef.current?.focus()}
+                        onEnter={() => amountRef.current?.focus()}
+                      />}
+                  {/* Amount */}
+                  <AmountInput
+                    ref={amountRef}
+                    value={inAmount}
+                    onChange={setInAmount}
+                    onEnter={saveInline}
+                  />
+                  {/* Save / Cancel */}
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button onClick={saveInline} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Save</button>
+                    <button ref={saveRef} onClick={saveInline} onKeyDown={e => e.key === 'Enter' && saveInline()} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Save</button>
                     <button onClick={() => setAddingInline(false)} style={{ background: 'var(--surface-3)', border: 'none', borderRadius: 6, padding: '5px 6px', color: 'var(--text-2)', fontSize: 11, cursor: 'pointer' }}><X size={11} /></button>
                   </div>
                 </div>
               )}
 
               {/* Rows */}
-              {filtered.map(entry => {
+              {paged.map(entry => {
                 const tc = typeConfig(entry.type);
+                const isExpanded = expandedId === entry.id;
+                const isCollapsing = collapsingId === entry.id;
+                const showPanel = isExpanded || isCollapsing;
                 return (
-                  <div key={entry.id} className="tx-row" style={{
-                    display: 'grid', gridTemplateColumns: '120px 90px 1fr 160px 120px 64px',
-                    padding: '12px 16px', borderBottom: '1px solid var(--border)',
-                    gap: 8, alignItems: 'center', transition: 'background 0.1s',
+                  <React.Fragment key={entry.id}>
+                  <div className="tx-row" onClick={() => toggleExpand(entry.id)} style={{
+                    display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
+                    padding: '7px 16px', borderBottom: showPanel ? 'none' : '1px solid var(--border)',
+                    gap: 8, alignItems: 'center', transition: 'background 0.1s', cursor: 'pointer',
+                    background: selected.has(entry.id) ? 'rgba(232,124,58,0.07)' : (showPanel ? 'var(--surface-2)' : undefined),
                   }}>
+                    <Checkbox checked={selected.has(entry.id)} onChange={() => toggleRow(entry.id)} />
                     <div style={{ fontSize: 12, color: 'var(--text-2)', fontVariantNumeric: 'tabular-nums' }}>
                       {format(parseISO(entry.date), 'MMM d, yyyy')}
                     </div>
@@ -721,7 +1193,9 @@ export default function AccountingTransactions() {
                       )}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {entry.category}
+                      {entry.type === 'transfer' && entry.toAccount
+                        ? `→ ${accountConfig(entry.toAccount).label}`
+                        : entry.category}
                     </div>
                     <div style={{
                       fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums',
@@ -730,34 +1204,87 @@ export default function AccountingTransactions() {
                     }}>
                       {entry.type === 'income' ? '+' : entry.type === 'expense' ? '−' : ''}{peso(entry.amount)}
                     </div>
-                    <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                      {delConfirm === entry.id ? (
-                        <>
-                          <button onClick={() => handleDelete(entry.id)} style={{ background: 'rgba(248,113,113,0.15)', border: '1px solid rgba(248,113,113,0.3)', color: '#f87171', borderRadius: 6, padding: '4px 8px', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}>Del</button>
-                          <button onClick={() => setDel(null)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text-2)', borderRadius: 6, padding: '4px 8px', fontSize: 10, cursor: 'pointer' }}>No</button>
-                        </>
-                      ) : (
-                        <>
-                          <button onClick={() => setModal(entry)} className="row-action" style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', padding: 5, borderRadius: 6, display: 'flex' }} title="Edit">
-                            <Pencil size={12} />
-                          </button>
-                          <button onClick={() => setDel(entry.id)} className="row-action" style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', padding: 5, borderRadius: 6, display: 'flex' }} title="Delete">
-                            <Trash2 size={12} />
-                          </button>
-                        </>
-                      )}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', color: 'var(--text-3)' }}>
+                      <ChevronDown size={14} style={{ transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'none' }} />
                     </div>
                   </div>
+
+                  {/* Expanded detail panel (QBO-style) */}
+                  {showPanel && (
+                    <div className={isCollapsing ? 'anim-collapse' : 'anim-expand'} style={{
+                      borderBottom: '1px solid var(--border)', borderLeft: '2px solid var(--accent)',
+                      background: 'var(--surface-2)', padding: '14px 20px 16px 50px',
+                    }}>
+                      <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                        {/* Date */}
+                        <div style={{ width: 130 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Date</div>
+                          <InlineDatePicker value={entry.date} onChange={d => updateLedgerEntry(entry.id, { date: d })} />
+                        </div>
+                        {/* Type */}
+                        <div style={{ width: 110 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Type</div>
+                          <ModalSelect compact value={entry.type}
+                            onChange={v => updateLedgerEntry(entry.id, { type: v, category: '' })}
+                            options={[{ value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'transfer', label: 'Transfer' }]} />
+                        </div>
+                        {/* Category or Transfer-To */}
+                        <div style={{ width: 200 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
+                            {entry.type === 'transfer' ? 'Transfer To' : 'Category'}
+                          </div>
+                          {entry.type === 'transfer'
+                            ? <ModalSelect compact value={entry.toAccount} onChange={v => updateLedgerEntry(entry.id, { toAccount: v })} placeholder="Transfer to…" options={ACCOUNTS.filter(a => a.value !== entry.account).map(a => ({ value: a.value, label: `→ ${a.label}` }))} />
+                            : <TypeaheadCategory value={entry.category} onChange={v => updateLedgerEntry(entry.id, { category: v })} options={categoriesForTxType(chartOfAccounts, entry.type)} />}
+                        </div>
+                        {/* Amount */}
+                        <div style={{ width: 120 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Amount</div>
+                          <AmountInput value={String(entry.amount)} onChange={v => updateLedgerEntry(entry.id, { amount: parseFloat(v) || 0 })} />
+                        </div>
+                        {/* Payee */}
+                        <div style={{ width: 170 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Payee</div>
+                          <input defaultValue={entry.payee || ''} onBlur={e => { if (e.target.value !== (entry.payee || '')) updateLedgerEntry(entry.id, { payee: e.target.value }); }}
+                            placeholder="Payee" style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', boxSizing: 'border-box' }} />
+                        </div>
+                        {/* Memo */}
+                        <div style={{ flex: '1 1 170px', minWidth: 150 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Memo</div>
+                          <input defaultValue={entry.description || ''} onBlur={e => { if (e.target.value !== (entry.description || '')) updateLedgerEntry(entry.id, { description: e.target.value }); }}
+                            placeholder="Memo" style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', boxSizing: 'border-box' }} />
+                        </div>
+                      </div>
+                      <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <button onClick={() => updateLedgerEntry(entry.id, { excluded: !entry.excluded })} style={{
+                          display: 'flex', alignItems: 'center', gap: 6,
+                          background: entry.excluded ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)',
+                          color: entry.excluded ? '#34d399' : '#f87171',
+                          border: `1px solid ${entry.excluded ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
+                          borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                        }}>
+                          {entry.excluded ? 'Include' : 'Exclude'}
+                        </button>
+                        <span style={{ fontSize: 11, color: 'var(--text-3)' }}>Changes save automatically</span>
+                        {(entry.updatedBy || entry.createdBy) && (
+                          <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-3)' }}>
+                            Last updated by {entry.updatedBy || entry.createdBy}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  </React.Fragment>
                 );
               })}
 
               {/* Footer totals */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '120px 90px 1fr 160px 120px 64px',
-                padding: '12px 16px', gap: 8, alignItems: 'center',
+                display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
+                padding: '10px 16px', gap: 8, alignItems: 'center',
                 background: 'var(--surface-2)', borderTop: '1px solid var(--border)',
               }}>
-                <div style={{ gridColumn: '1 / 5', fontSize: 11, color: 'var(--text-3)', fontWeight: 500 }}>
+                <div style={{ gridColumn: '1 / 6', fontSize: 11, color: 'var(--text-3)', fontWeight: 500 }}>
                   {filtered.length} transaction{filtered.length !== 1 ? 's' : ''}
                   {hasFilters && ` (filtered from ${sorted.length})`}
                 </div>
@@ -767,7 +1294,57 @@ export default function AccountingTransactions() {
                 }}>
                   {totals.net >= 0 ? '+' : ''}{peso(totals.net)}
                 </div>
-                <div /><div />
+                <div />
+              </div>
+
+              {/* Pagination bar */}
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
+                padding: '12px 16px', borderTop: '1px solid var(--border)',
+              }}>
+                {/* Page size */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-3)' }}>
+                  <span>Show</span>
+                  {[30, 50, 100].map(n => (
+                    <button key={n} onClick={() => setPageSize(n)} style={{
+                      padding: '4px 10px', borderRadius: 7, border: '1px solid',
+                      borderColor: pageSize === n ? 'var(--accent)' : 'var(--border)',
+                      background: pageSize === n ? 'rgba(232,124,58,0.12)' : 'transparent',
+                      color: pageSize === n ? 'var(--accent)' : 'var(--text-2)',
+                      fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                    }}>{n}</button>
+                  ))}
+                  <span>per page</span>
+                </div>
+
+                {/* Page numbers */}
+                {totalPages > 1 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={safePage === 1} style={{
+                      padding: '5px 10px', borderRadius: 7, border: '1px solid var(--border)',
+                      background: 'transparent', color: safePage === 1 ? 'var(--text-3)' : 'var(--text-2)',
+                      fontSize: 12, cursor: safePage === 1 ? 'not-allowed' : 'pointer', opacity: safePage === 1 ? 0.5 : 1,
+                    }}>Prev</button>
+
+                    {getPageNumbers(safePage, totalPages).map((p, i) => (
+                      p === '…'
+                        ? <span key={`e${i}`} style={{ color: 'var(--text-3)', fontSize: 12, padding: '0 4px' }}>…</span>
+                        : <button key={p} onClick={() => setPage(p)} style={{
+                            minWidth: 30, padding: '5px 8px', borderRadius: 7, border: '1px solid',
+                            borderColor: safePage === p ? 'var(--accent)' : 'var(--border)',
+                            background: safePage === p ? 'rgba(232,124,58,0.12)' : 'transparent',
+                            color: safePage === p ? 'var(--accent)' : 'var(--text-2)',
+                            fontSize: 12, fontWeight: safePage === p ? 700 : 500, cursor: 'pointer',
+                          }}>{p}</button>
+                    ))}
+
+                    <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={safePage === totalPages} style={{
+                      padding: '5px 10px', borderRadius: 7, border: '1px solid var(--border)',
+                      background: 'transparent', color: safePage === totalPages ? 'var(--text-3)' : 'var(--text-2)',
+                      fontSize: 12, cursor: safePage === totalPages ? 'not-allowed' : 'pointer', opacity: safePage === totalPages ? 0.5 : 1,
+                    }}>Next</button>
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -779,6 +1356,38 @@ export default function AccountingTransactions() {
         input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         input[type=number] { -moz-appearance: textfield; }
         .account-card:hover { filter: brightness(1.08); }
+
+        /* ── Animations ── */
+        @keyframes popIn {
+          from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+          to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes expandIn {
+          from { opacity: 0; max-height: 0; transform: translateY(-4px); }
+          to   { opacity: 1; max-height: 420px; transform: translateY(0); }
+        }
+        @keyframes collapseOut {
+          from { opacity: 1; max-height: 420px; }
+          to   { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; }
+        }
+        /* Smooth, springy easing */
+        @keyframes fadeSlide {
+          from { opacity: 0; transform: translateY(10px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        .anim-fade { animation: fadeSlide 0.32s cubic-bezier(0.16, 1, 0.3, 1); }
+        .anim-pop { animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+        .anim-expand { animation: expandIn 0.32s cubic-bezier(0.16, 1, 0.3, 1); overflow: hidden; }
+        .anim-collapse { animation: collapseOut 0.26s cubic-bezier(0.4, 0, 0.2, 1) forwards; overflow: hidden; }
+        .modal-select-portal, .inline-cal-portal, .typeahead-portal { animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1); transform-origin: top; }
+        .tx-row { transition: background 0.2s ease, border-color 0.2s ease; }
+        .detail-edit:hover { background: var(--surface-3); }
+
+        /* Active field highlight in the inline new-transaction row */
+        .inline-row input:focus,
+        .inline-row button:focus {
+          border-color: var(--accent) !important;
+        }
         .tx-row:hover { background: var(--surface-2) !important; }
         .row-action:hover { color: var(--text-1) !important; background: var(--surface-3) !important; }
 
@@ -818,6 +1427,7 @@ export default function AccountingTransactions() {
           entry={modal === 'new' ? null : modal}
           onClose={() => setModal(null)}
           onSave={handleSave}
+          accounts={chartOfAccounts}
         />
       )}
     </div>

@@ -4,6 +4,7 @@ import { Plus, Trash2, Pencil, X, ChevronDown, ChevronLeft, Check, ArrowDownLeft
 import { useApp } from '../context/AppContext';
 import { format, parseISO } from 'date-fns';
 import DateRangePicker from '../components/DateRangePicker';
+import { categoriesForTxType } from '../lib/accounts';
 
 // ─── Constants ────────────────────────────────────────────────────
 const ACCOUNTS = {
@@ -12,21 +13,11 @@ const ACCOUNTS = {
   gcash: { label: 'GCash', color: '#34d399', sub: 'GCash Wallet' },
 };
 
-const INCOME_CATEGORIES  = ['Cash Sales', 'Online Sales — GHL', 'Online Sales — Grab', 'Other Income', 'Interest Income'];
-const EXPENSE_CATEGORIES = ['Payroll', 'Purchase Orders', 'Supplies', 'Utilities', 'Rent', 'Marketing', 'Bank Fees', 'Service Charge Disbursement', 'Miscellaneous'];
-const TRANSFER_CATEGORIES = ['Internal Transfer'];
-
 const TYPES = [
   { value: 'income',   label: 'Money In',  icon: ArrowDownLeft,  color: '#34d399', bg: 'rgba(52,211,153,0.12)' },
   { value: 'expense',  label: 'Money Out', icon: ArrowUpRight,   color: '#f87171', bg: 'rgba(248,113,113,0.12)' },
   { value: 'transfer', label: 'Transfer',  icon: ArrowLeftRight, color: '#a78bfa', bg: 'rgba(167,139,250,0.12)' },
 ];
-
-function categoriesFor(type) {
-  if (type === 'income')   return INCOME_CATEGORIES;
-  if (type === 'expense')  return EXPENSE_CATEGORIES;
-  return TRANSFER_CATEGORIES;
-}
 
 function peso(n) {
   return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -43,8 +34,8 @@ function TypeBadge({ type }) {
 }
 
 // ─── Inline category select ───────────────────────────────────────
-function CatSelect({ value, type, onChange }) {
-  const cats = categoriesFor(type);
+function CatSelect({ value, type, onChange, accounts }) {
+  const cats = categoriesForTxType(accounts, type);
   return (
     <div style={{ position: 'relative' }}>
       <select value={value || ''} onChange={e => onChange(e.target.value)} style={{
@@ -63,7 +54,7 @@ function CatSelect({ value, type, onChange }) {
 }
 
 // ─── Add / Edit Modal ─────────────────────────────────────────────
-function EntryModal({ entry, accountId, onClose, onSave }) {
+function EntryModal({ entry, accountId, onClose, onSave, accounts }) {
   const today = format(new Date(), 'yyyy-MM-dd');
   const isEdit = !!entry?.id;
 
@@ -166,7 +157,7 @@ function EntryModal({ entry, accountId, onClose, onSave }) {
                 fontSize: 13, outline: 'none', appearance: 'none', cursor: 'pointer', boxSizing: 'border-box',
               }}>
                 <option value="">Uncategorized</option>
-                {categoriesFor(type).map(c => <option key={c} value={c}>{c}</option>)}
+                {categoriesForTxType(accounts, type).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <ChevronDown size={13} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-3)', pointerEvents: 'none' }} />
             </div>
@@ -227,7 +218,7 @@ function EntryModal({ entry, accountId, onClose, onSave }) {
 export default function BankRegister() {
   const { accountId } = useParams();
   const navigate = useNavigate();
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry } = useApp();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts } = useApp();
 
   const acct = ACCOUNTS[accountId];
 
@@ -420,6 +411,7 @@ export default function BankRegister() {
                     <CatSelect
                       value={entry.category}
                       type={entry.type}
+                      accounts={chartOfAccounts}
                       onChange={cat => handleCategorize(entry.id, cat)}
                     />
                   </div>
@@ -500,6 +492,7 @@ export default function BankRegister() {
         <EntryModal
           entry={modal === 'new' ? null : modal}
           accountId={accountId}
+          accounts={chartOfAccounts}
           onClose={() => setModal(null)}
           onSave={handleSave}
         />

@@ -4,6 +4,7 @@ import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedCh
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
+import { DEFAULT_ACCOUNTS } from '../lib/accounts';
 
 const AppContext = createContext(null);
 
@@ -35,6 +36,7 @@ export function AppProvider({ children }) {
   const [expenses, setExpenses]                 = useState([]);
   const [incomeEntries, setIncomeEntries]       = useState([]);
   const [ledgerEntries, setLedgerEntries]       = useState([]);
+  const [chartOfAccounts, setChartOfAccounts]   = useState(DEFAULT_ACCOUNTS);
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
   const [pricelist, setPricelist]               = useState([]);
@@ -56,6 +58,7 @@ export function AppProvider({ children }) {
   const expensesRef        = useRef(expenses);        expensesRef.current = expenses;
   const incomeEntriesRef   = useRef(incomeEntries);   incomeEntriesRef.current = incomeEntries;
   const ledgerEntriesRef   = useRef(ledgerEntries);   ledgerEntriesRef.current = ledgerEntries;
+  const chartOfAccountsRef = useRef(chartOfAccounts); chartOfAccountsRef.current = chartOfAccounts;
   const otApprovalsRef     = useRef(otApprovals);     otApprovalsRef.current = otApprovals;
   const lateForgivenRef    = useRef(lateForgivenKeys); lateForgivenRef.current = lateForgivenKeys;
   const pricelistRef       = useRef(pricelist);       pricelistRef.current = pricelist;
@@ -115,6 +118,7 @@ export function AppProvider({ children }) {
       setTransactions([]); setLineItems([]); setStaffRecords([]);
       setEmployees(DEFAULT_EMPLOYEES); setExpenses([]); setIncomeEntries([]);
       setOtApprovals({}); setLateForgivenKeys([]); setHolidays({});
+      setLedgerEntries([]); setChartOfAccounts(DEFAULT_ACCOUNTS);
       return;
     }
     if (roleLoading || syncingRef.current) return;
@@ -172,13 +176,14 @@ export function AppProvider({ children }) {
             getFromFirestore('recipes'),
             getFromFirestore('holidays'),
             getFromFirestore('ledgerEntries'),
+            getFromFirestore('chartOfAccounts'),
           ]);
 
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData] =
+          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
             results.map(r => r.status === 'fulfilled' ? r.value : null);
 
           // Log any individual fetch failures
-          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries'];
+          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
           results.forEach((r, i) => {
             if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
           });
@@ -243,6 +248,8 @@ export function AppProvider({ children }) {
           if (rcData?.length)     setRecipes(rcData);
           if (holData && typeof holData === 'object') setHolidays(holData);
           if (ledgerData?.length) setLedgerEntries(ledgerData);
+          if (coaData?.length)    setChartOfAccounts(coaData);
+          else if (isOwner)       saveToFirestore('chartOfAccounts', DEFAULT_ACCOUNTS).catch(() => {});
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -273,6 +280,7 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user, hasSynced]);
   useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('ledgerEntries',   ledgerEntriesRef);   }, [ledgerEntries,   user, hasSynced]);
+  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user, hasSynced]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -564,6 +572,22 @@ export function AppProvider({ children }) {
     if (user && emp) logAction(user.uid, user.email, user.displayName, 'employee_delete', getEmployeeDisplayName(emp), { id, role: emp.role });
   }
 
+  // Soft-archive: keeps the record (and all its history) but flags it inactive.
+  // active === false means archived; missing/true means active.
+  function setEmployeeActive(id, active) {
+    const emp = employees.find(e => e.id === id);
+    setEmployees(prev => prev.map(e => {
+      if (e.id !== id) return e;
+      const next = { ...e, active };
+      if (active) delete next.resignedDate;
+      else if (!next.resignedDate) next.resignedDate = new Date().toISOString().slice(0, 10);
+      return next;
+    }));
+    if (user && emp) logAction(user.uid, user.email, user.displayName,
+      active ? 'employee_reactivate' : 'employee_archive',
+      getEmployeeDisplayName(emp), { id, role: emp.role });
+  }
+
   function updateEmployeeRate(id, newRate, effectiveDate, note) {
     setEmployees(prev => prev.map(e => {
       if (e.id !== id) return e;
@@ -606,6 +630,51 @@ export function AppProvider({ children }) {
     const entry = ledgerEntriesRef.current.find(e => e.id === id);
     setLedgerEntries(prev => prev.filter(e => e.id !== id));
     if (user && entry) logAction(user.uid, user.email, user.displayName, 'ledger_delete', entry.payee || '', { type: entry.type, amount: entry.amount });
+  }
+  function deleteLedgerEntries(ids) {
+    const idSet = new Set(ids);
+    setLedgerEntries(prev => prev.filter(e => !idSet.has(e.id)));
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_delete', '', { count: ids.length });
+  }
+  function bulkUpdateLedgerEntries(ids, updates) {
+    const idSet = new Set(ids);
+    const now = new Date().toISOString();
+    const byName = user?.displayName || user?.email || 'Unknown';
+    setLedgerEntries(prev => prev.map(e => idSet.has(e.id) ? { ...e, ...updates, updatedAt: now, updatedBy: byName } : e));
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_edit', '', { count: ids.length, updates });
+  }
+  function importLedgerEntries(entries) {
+    const now = new Date().toISOString();
+    const byName = user?.displayName || user?.email || 'Unknown';
+    const base = Date.now();
+    const stamped = entries.map((e, i) => ({
+      ...e,
+      id: `imp-${base}-${i}`,
+      createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName,
+    }));
+    setLedgerEntries(prev => [...stamped, ...prev]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_import', '', { count: stamped.length });
+    return stamped.length;
+  }
+
+  // ─── Chart of Accounts ────────────────────────────────────
+  function addAccount(entry) {
+    const item = { ...entry, id: `acc-${Date.now()}` };
+    setChartOfAccounts(prev => [...prev, item]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'account_add', entry.name || '', { type: entry.type });
+  }
+  function updateAccount(id, updates) {
+    setChartOfAccounts(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
+    if (user) logAction(user.uid, user.email, user.displayName, 'account_edit', updates.name || '', { id });
+  }
+  function deleteAccount(id) {
+    const acc = chartOfAccountsRef.current.find(a => a.id === id);
+    setChartOfAccounts(prev => prev.filter(a => a.id !== id));
+    if (user && acc) logAction(user.uid, user.email, user.displayName, 'account_delete', acc.name || '', { id, type: acc.type });
+  }
+  function resetAccounts() {
+    setChartOfAccounts(DEFAULT_ACCOUNTS);
+    if (user) logAction(user.uid, user.email, user.displayName, 'account_reset', '', { count: DEFAULT_ACCOUNTS.length });
   }
 
   function deleteIncomeEntry(id) {
@@ -745,6 +814,8 @@ export function AppProvider({ children }) {
 
   // ─── Role-filtered state (staff sees only own data, owner sees all) ──
   const filteredEmployees   = isStaff ? (staffEmployee ? [staffEmployee] : []) : employees;
+  // Active roster (archived excluded) — use this for payroll, attendance entry, exports, linking.
+  const activeEmployees     = filteredEmployees.filter(e => e.active !== false);
   const filteredStaffRecords = isStaff ? staffRecords.filter(r => r.staff === staffName) : staffRecords;
 
   const filteredOtApprovals = isStaff ? Object.fromEntries(
@@ -792,7 +863,7 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider value={{
       transactions: filteredTransactions, lineItems: filteredLineItems,
-      staffRecords: filteredStaffRecords, employees: filteredEmployees,
+      staffRecords: filteredStaffRecords, employees: filteredEmployees, activeEmployees,
       expenses: filteredExpenses, incomeEntries: filteredIncomeEntries,
       otApprovals: filteredOtApprovals, lateForgivenKeys: filteredLateForgivenKeys,
       loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
@@ -805,6 +876,7 @@ export function AppProvider({ children }) {
       upsertEmployee: guardedUpsertEmployee,
       reorderEmployees: guard(reorderEmployees),
       deleteEmployee: guard(deleteEmployee),
+      setEmployeeActive: guard(setEmployeeActive),
       updateEmployeeSchedule: guard(updateEmployeeSchedule),
       updateEmployeeRate: guard(updateEmployeeRate),
       saveWeekSchedule: guard(saveWeekSchedule),
@@ -832,6 +904,14 @@ export function AppProvider({ children }) {
       addLedgerEntry: guard(addLedgerEntry),
       updateLedgerEntry: guard(updateLedgerEntry),
       deleteLedgerEntry: guard(deleteLedgerEntry),
+      importLedgerEntries: guard(importLedgerEntries),
+      deleteLedgerEntries: guard(deleteLedgerEntries),
+      bulkUpdateLedgerEntries: guard(bulkUpdateLedgerEntries),
+      chartOfAccounts,
+      addAccount: guard(addAccount),
+      updateAccount: guard(updateAccount),
+      deleteAccount: guard(deleteAccount),
+      resetAccounts: guard(resetAccounts),
       addExpense: guard(addExpense),
       deleteExpense: guard(deleteExpense),
       addIncomeEntry: guard(addIncomeEntry),

@@ -92,7 +92,7 @@ export default function UserManagement() {
     ...users.map(u => u.employeeId),
     ...invites.map(i => i.employeeId),
   ]);
-  const unlinkedEmployees = employees.filter(e => !linkedIds.has(e.id));
+  const unlinkedEmployees = employees.filter(e => !linkedIds.has(e.id) && e.active !== false);
 
   return (
     <div>
