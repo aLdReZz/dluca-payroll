@@ -236,6 +236,10 @@ function ProtectedApp() {
       import('./pages/Pricelist');
       import('./pages/StockSupplies');
       import('./pages/Costing');
+      import('./pages/AccountingTransactions');
+      import('./pages/AccountingPnL');
+      import('./pages/AccountingAccounts');
+      import('./pages/BankRegister');
       import('./pages/MyAttendance');
       import('./pages/MyPayslips');
       import('./pages/MyProfile');
