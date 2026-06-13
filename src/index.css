@@ -605,11 +605,13 @@ select.input optgroup {
   background: rgb(20, 20, 20);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-  overflow: visible;
+  overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .floating-nav-items {
+  position: relative;
+  z-index: 2;
   display: flex;
   justify-content: space-around;
   align-items: center;
@@ -623,7 +625,7 @@ select.input optgroup {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   padding: 4px 0;
   flex: 1;
   min-width: 0;
@@ -631,7 +633,7 @@ select.input optgroup {
   text-decoration: none;
   font-size: 10px;
   font-weight: 500;
-  transition: color 0.2s ease, transform 0.2s ease;
+  transition: color 0.25s ease;
   z-index: 2;
   -webkit-tap-highlight-color: transparent;
 }
@@ -642,36 +644,35 @@ select.input optgroup {
   justify-content: center;
   width: 44px;
   height: 24px;
-  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .floating-nav-label {
   transition: opacity 0.2s ease;
 }
 
-/* Active state */
+/* Active state — color shift + subtle icon lift, no displacement */
 .floating-nav-item.active {
-  color: #60A5FA;
+  color: var(--accent);
 }
 
 .floating-nav-item.active .floating-nav-icon {
-  transform: translateY(-18px);
-  z-index: 3;
-  color: #fff;
+  transform: translateY(-1px) scale(1.08);
+  color: var(--accent);
 }
 
-/* Elevated indicator circle — sits in the cutout, extends above navbar */
-.floating-nav-circle {
+/* Sliding highlight pill — measured to the active tab, glides between tabs */
+.floating-nav-pill {
   position: absolute;
-  top: -26px;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: #60A5FA;
-  box-shadow: 0 0 20px rgba(96, 165, 250, 0.35), 0 4px 12px rgba(0, 0, 0, 0.3);
-  pointer-events: none;
+  top: 50%;
+  height: 46px;
+  transform: translateY(-50%);
+  background: var(--accent-hover);
+  border-radius: 999px;
   z-index: 1;
-  transition: left 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+  transition: left 0.34s cubic-bezier(0.65, 0.05, 0.36, 1),
+              width 0.34s cubic-bezier(0.65, 0.05, 0.36, 1);
 }
 
 /* ─── Legacy Bottom Nav (kept for reference, hidden) ──────── */

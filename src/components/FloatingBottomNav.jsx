@@ -1,20 +1,24 @@
 import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
-const CIRCLE_SIZE = 52;
-const CUTOUT_R = CIRCLE_SIZE / 2 + 2;
+const PILL_INSET = 4; // horizontal gap between the sliding pill and the tab edges
 
 export default function FloatingBottomNav({ items }) {
   const navRef = useRef(null);
-  const [cutoutX, setCutoutX] = useState(null);
+  const [pill, setPill] = useState(null); // { left, width } of the active tab, measured
   const location = useLocation();
 
+  // Measure the active tab so the highlight pill can slide to it. Measured
+  // positions (not index math) keep this correct across breakpoints/safe-area.
   const measure = useCallback(() => {
     const el = navRef.current?.querySelector('.floating-nav-item.active');
     if (el && navRef.current) {
       const navRect = navRef.current.getBoundingClientRect();
       const itemRect = el.getBoundingClientRect();
-      setCutoutX(itemRect.left + itemRect.width / 2 - navRect.left);
+      setPill({
+        left: itemRect.left - navRect.left + PILL_INSET,
+        width: itemRect.width - PILL_INSET * 2,
+      });
     }
   }, []);
 
@@ -28,17 +32,15 @@ export default function FloatingBottomNav({ items }) {
   }, [measure]);
 
   return (
-    <nav
-      className="floating-bottom-nav"
-      ref={navRef}
-      style={
-        cutoutX != null
-          ? {
-              background: `radial-gradient(circle ${CUTOUT_R}px at ${cutoutX}px 0%, transparent ${CUTOUT_R}px, rgb(20,20,20) ${CUTOUT_R}px)`,
-            }
-          : undefined
-      }
-    >
+    <nav className="floating-bottom-nav" ref={navRef}>
+      {pill != null && (
+        <span
+          className="floating-nav-pill"
+          style={{ left: pill.left, width: pill.width }}
+          aria-hidden
+        />
+      )}
+
       <div className="floating-nav-items">
         {items.map(item => (
           <NavLink
@@ -49,20 +51,12 @@ export default function FloatingBottomNav({ items }) {
             }
           >
             <span className="floating-nav-icon">
-              <item.icon size={22} strokeWidth={1.5} />
+              <item.icon size={22} strokeWidth={1.8} />
             </span>
             <span className="floating-nav-label">{item.label}</span>
           </NavLink>
         ))}
       </div>
-
-      {cutoutX != null && (
-        <span
-          className="floating-nav-circle"
-          style={{ left: cutoutX - CIRCLE_SIZE / 2 }}
-          aria-hidden
-        />
-      )}
     </nav>
   );
 }
