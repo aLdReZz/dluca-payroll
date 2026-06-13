@@ -69,7 +69,12 @@ export function AppProvider({ children }) {
 
   const { user } = useAuth();
   const { isStaff, isOwner, employeeId, roleLoading } = useUserRole();
-  const [hasSynced, setHasSynced] = useState(false);
+  // Write effects read this in their GUARD without depending on it. If it were a
+  // state value in the dependency arrays, the false→true flip after initial load
+  // would re-run every write effect and save the just-loaded data straight back
+  // to Firestore on every boot. Gating on a ref + data-only deps means saves fire
+  // ONLY on genuine post-load data changes.
+  const hasSyncedRef  = useRef(false);
   const syncingRef    = useRef(false);
   const loadingRef    = useRef(true); // blocks write effects during initial Firestore load
   const dataLoadOkRef = useRef(false); // true only when Firestore data was successfully loaded
@@ -110,7 +115,7 @@ export function AppProvider({ children }) {
   // ─── Load all data from Firestore on login ───────────────────
   useEffect(() => {
     if (!user) {
-      setHasSynced(false);
+      hasSyncedRef.current = false;
       setLoading(true);
       loadingRef.current = true;
       syncingRef.current = false;
@@ -217,39 +222,40 @@ export function AppProvider({ children }) {
           const baseStaff = staffData || [];
           const empIdsForRecovery = migratedEmp.map(e => e.id);
           (async () => {
-            const recoveredMap = new Map();
-            const addToMap = (items) => {
+            // Compare by record key, but only ever APPEND genuinely-missing
+            // records — never re-dedupe the base (it may legitimately hold two
+            // records that share a staff+date key, e.g. a split shift). This
+            // keeps recovery idempotent: once the missing records are saved,
+            // the next boot finds nothing new and does not write.
+            const recordKey = (r) => r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
+            const seen = new Set(baseStaff.map(recordKey));
+            const recovered = [];
+            const collectNew = (items) => {
               for (const r of items) {
-                const key = r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
-                if (!recoveredMap.has(key)) recoveredMap.set(key, r);
+                const key = recordKey(r);
+                if (!seen.has(key)) { seen.add(key); recovered.push(r); }
               }
             };
-            if (baseStaff.length) addToMap(baseStaff);
 
             try {
               const orphaned = await recoverOrphanedChunks('staffRecords');
-              if (orphaned?.items?.length) {
-                addToMap(orphaned.items);
-                console.log(`[App] Recovered records from ${orphaned.orphanCount} orphaned chunks`);
-              }
+              if (orphaned?.items?.length) collectNew(orphaned.items);
             } catch (e) {
               console.warn('[App] Orphaned chunk recovery failed:', e);
             }
 
             try {
               const copies = await recoverFromAttendanceCopies(empIdsForRecovery);
-              if (copies?.length) {
-                addToMap(copies);
-                console.log('[App] Recovered records from per-employee attendance copies');
-              }
+              if (copies?.length) collectNew(copies);
             } catch (e) {
               console.warn('[App] Per-employee recovery failed:', e);
             }
 
-            const finalRecords = Array.from(recoveredMap.values());
-            if (finalRecords.length > baseStaff.length) {
-              setStaffRecords(finalRecords);
-              saveToFirestore('staffRecords', finalRecords).catch(() => {});
+            if (recovered.length > 0) {
+              console.log(`[App] Recovery restored ${recovered.length} missing attendance record(s)`);
+              const merged = [...baseStaff, ...recovered];
+              setStaffRecords(merged);
+              saveToFirestore('staffRecords', merged).catch(() => {});
             }
           })();
           if (txData?.length)     startTransition(() => setTransactions(txData));
@@ -273,8 +279,10 @@ export function AppProvider({ children }) {
       } finally {
         loadingRef.current = false;
         setLoading(false);
-        // Small delay so state commits before write effects can fire
-        setTimeout(() => { setHasSynced(true); syncingRef.current = false; }, 100);
+        // Small delay so the load-induced state commits (and their write
+        // effects, which see hasSyncedRef=false and no-op) settle BEFORE we
+        // arm saving. Arming via the ref does not re-run the write effects.
+        setTimeout(() => { hasSyncedRef.current = true; syncingRef.current = false; }, 100);
       }
     }
     applyData();
@@ -284,19 +292,19 @@ export function AppProvider({ children }) {
   // Each save is serialized through a queue — only one in-flight write per key,
   // and the latest data ref ensures stale writes never overwrite fresh data.
   // transactions + lineItems are excluded — written directly via importTransactions
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('staffRecords',     staffRecordsRef);    }, [staffRecords,     user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('employees',        employeesRef);       }, [employees,        user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('ledgerEntries',   ledgerEntriesRef);   }, [ledgerEntries,   user, hasSynced]);
-  useEffect(() => { if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user, hasSynced]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('staffRecords',     staffRecordsRef);    }, [staffRecords,     user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('employees',        employeesRef);       }, [employees,        user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('ledgerEntries',   ledgerEntriesRef);   }, [ledgerEntries,   user]);
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -851,10 +859,10 @@ export function AppProvider({ children }) {
   const filteredStaffRef = useRef(filteredStaffRecords);
   filteredStaffRef.current = filteredStaffRecords;
   useEffect(() => {
-    if (hasSynced && user && !loadingRef.current && dataLoadOkRef.current && staffName) {
+    if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current && staffName) {
       enqueueSave(`attendance_${employeeId}`, filteredStaffRef);
     }
-  }, [staffRecords, staffName, employeeId, user, hasSynced]);
+  }, [staffRecords, staffName, employeeId, user]);
 
   // ─── Write guards for staff ────────────────────────────────────
   function guard(fn) {
