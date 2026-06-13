@@ -190,52 +190,53 @@ export function AppProvider({ children }) {
 
           dataLoadOkRef.current = true;
 
-          // ─── Multi-source recovery ─────────────────────────────
-          // Merge data from all available sources, deduplicating by record key
-          const recoveredMap = new Map();
-          const addToMap = (items, source) => {
-            let added = 0;
-            for (const r of items) {
-              const key = r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
-              if (!recoveredMap.has(key)) { recoveredMap.set(key, r); added++; }
+          // Show attendance records immediately so boot isn't blocked.
+          if (staffData?.length) setStaffRecords(staffData);
+
+          // ─── Multi-source recovery (BACKGROUND) ────────────────
+          // Orphaned-chunk + per-employee recovery are expensive extra Firestore
+          // reads that used to gate first paint. They're a data-integrity safety
+          // net, not boot-critical, so run them after the app is interactive and
+          // merge any extra records in once they arrive. In the normal case (no
+          // lost data) nothing is found and the UI never changes.
+          const baseStaff = staffData || [];
+          const empIdsForRecovery = migratedEmp.map(e => e.id);
+          (async () => {
+            const recoveredMap = new Map();
+            const addToMap = (items) => {
+              for (const r of items) {
+                const key = r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
+                if (!recoveredMap.has(key)) recoveredMap.set(key, r);
+              }
+            };
+            if (baseStaff.length) addToMap(baseStaff);
+
+            try {
+              const orphaned = await recoverOrphanedChunks('staffRecords');
+              if (orphaned?.items?.length) {
+                addToMap(orphaned.items);
+                console.log(`[App] Recovered records from ${orphaned.orphanCount} orphaned chunks`);
+              }
+            } catch (e) {
+              console.warn('[App] Orphaned chunk recovery failed:', e);
             }
-            return added;
-          };
 
-          // Layer 1: what we just loaded from Firestore (may be partial)
-          if (staffData?.length) addToMap(staffData, 'firestore');
-
-          // Layer 2: orphaned chunks (overwritten meta, chunks still intact)
-          try {
-            const orphaned = await recoverOrphanedChunks('staffRecords');
-            if (orphaned?.items?.length) {
-              const n = addToMap(orphaned.items, 'orphaned-chunks');
-              console.log(`[App] Recovered ${n} new records from ${orphaned.orphanCount} orphaned chunks`);
+            try {
+              const copies = await recoverFromAttendanceCopies(empIdsForRecovery);
+              if (copies?.length) {
+                addToMap(copies);
+                console.log('[App] Recovered records from per-employee attendance copies');
+              }
+            } catch (e) {
+              console.warn('[App] Per-employee recovery failed:', e);
             }
-          } catch (e) {
-            console.warn('[App] Orphaned chunk recovery failed:', e);
-          }
 
-          // Layer 3: per-employee attendance copies (attendance_{employeeId})
-          try {
-            const empIds = migratedEmp.map(e => e.id);
-            const copies = await recoverFromAttendanceCopies(empIds);
-            if (copies?.length) {
-              const n = addToMap(copies, 'attendance-copies');
-              console.log(`[App] Recovered ${n} new records from per-employee attendance copies`);
+            const finalRecords = Array.from(recoveredMap.values());
+            if (finalRecords.length > baseStaff.length) {
+              setStaffRecords(finalRecords);
+              saveToFirestore('staffRecords', finalRecords).catch(() => {});
             }
-          } catch (e) {
-            console.warn('[App] Per-employee recovery failed:', e);
-          }
-
-          const finalRecords = Array.from(recoveredMap.values());
-          if (finalRecords.length > (staffData?.length || 0)) {
-            setStaffRecords(finalRecords);
-            // Persist the merged recovery result back to Firestore
-            saveToFirestore('staffRecords', finalRecords).catch(() => {});
-          } else if (staffData?.length) {
-            setStaffRecords(staffData);
-          }
+          })();
           if (txData?.length)     startTransition(() => setTransactions(txData));
           if (liData?.length)     startTransition(() => setLineItems(liData));
           if (expData?.length)    setExpenses(expData);
