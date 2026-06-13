@@ -129,7 +129,36 @@ export function AppProvider({ children }) {
       setLoading(true);
       dataLoadOkRef.current = false;
       try {
-        const empData = await getFromFirestore('employees');
+        // Single parallel round-trip: employees + every other collection.
+        // Folding employees in here (instead of a separate sequential read first)
+        // removes one network round-trip from the boot critical path.
+        // allSettled so one failure doesn't block the rest.
+        const results = await Promise.allSettled([
+          getFromFirestore('employees'),
+          getFromFirestore('staffRecords'),
+          getFromFirestore('transactions'),
+          getFromFirestore('lineItems'),
+          getFromFirestore('expenses'),
+          getFromFirestore('incomeEntries'),
+          getFromFirestore('otApprovals'),
+          getFromFirestore('lateForgivenKeys'),
+          getFromFirestore('pricelist'),
+          getFromFirestore('stockItems'),
+          getFromFirestore('stockLogs'),
+          getFromFirestore('recipes'),
+          getFromFirestore('holidays'),
+          getFromFirestore('ledgerEntries'),
+          getFromFirestore('chartOfAccounts'),
+        ]);
+
+        const [empData, staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
+          results.map(r => r.status === 'fulfilled' ? r.value : null);
+
+        // Log any individual fetch failures
+        const keys = ['employees','staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
+        results.forEach((r, i) => {
+          if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
+        });
 
         if (empData === null) {
           // Only first-time owners can seed defaults — staff must never trigger seeding
@@ -160,33 +189,6 @@ export function AppProvider({ children }) {
             return updated;
           });
           setEmployees(migratedEmp);
-
-          // Load everything else in parallel — allSettled so one failure doesn't block the rest
-          const results = await Promise.allSettled([
-            getFromFirestore('staffRecords'),
-            getFromFirestore('transactions'),
-            getFromFirestore('lineItems'),
-            getFromFirestore('expenses'),
-            getFromFirestore('incomeEntries'),
-            getFromFirestore('otApprovals'),
-            getFromFirestore('lateForgivenKeys'),
-            getFromFirestore('pricelist'),
-            getFromFirestore('stockItems'),
-            getFromFirestore('stockLogs'),
-            getFromFirestore('recipes'),
-            getFromFirestore('holidays'),
-            getFromFirestore('ledgerEntries'),
-            getFromFirestore('chartOfAccounts'),
-          ]);
-
-          const [staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
-            results.map(r => r.status === 'fulfilled' ? r.value : null);
-
-          // Log any individual fetch failures
-          const keys = ['staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
-          results.forEach((r, i) => {
-            if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
-          });
 
           dataLoadOkRef.current = true;
 
