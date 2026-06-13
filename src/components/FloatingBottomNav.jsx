@@ -1,6 +1,5 @@
 import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { useViewTransitionNav } from '../lib/useViewTransitionNav';
 
 const PILL_INSET = 1; // horizontal gap between the sliding pill and the tab edges (only one pill shows at a time, so it can run nearly tab-width for label breathing room)
 
@@ -8,7 +7,6 @@ export default function FloatingBottomNav({ items }) {
   const navRef = useRef(null);
   const [pill, setPill] = useState(null); // { left, width } of the active tab, measured
   const location = useLocation();
-  const navWithTransition = useViewTransitionNav();
 
   // Measure the active tab so the highlight pill can slide to it. Measured
   // positions (not index math) keep this correct across breakpoints/safe-area.
@@ -48,7 +46,6 @@ export default function FloatingBottomNav({ items }) {
           <NavLink
             key={item.to}
             to={item.to}
-            onClick={(e) => navWithTransition(e, item.to)}
             className={({ isActive }) =>
               `floating-nav-item${isActive ? ' active' : ''}`
             }

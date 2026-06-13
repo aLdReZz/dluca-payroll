@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import FloatingBottomNav from './components/FloatingBottomNav';
@@ -221,6 +221,7 @@ function StaffRoutes() {
 function ProtectedApp() {
   const { user } = useAuth();
   const { role, roleLoading, isStaff } = useUserRole();
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
 
   // Preload all page chunks silently after app is ready, so navigation is instant
@@ -253,7 +254,9 @@ function ProtectedApp() {
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
 
       <main className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
-        {isStaff ? <StaffRoutes /> : <OwnerRoutes />}
+        <div className="route-fade" key={location.pathname}>
+          {isStaff ? <StaffRoutes /> : <OwnerRoutes />}
+        </div>
       </main>
 
       <FloatingBottomNav items={bottomNav} />
