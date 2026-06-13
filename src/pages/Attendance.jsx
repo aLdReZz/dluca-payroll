@@ -464,7 +464,7 @@ export default function Attendance() {
     }},
     { label: 'Export Schedule', icon: <Download size={14} />, onClick: () => { setExportSelectedIds(null); setExportFilterOpen(true); } },
     { label: 'Holidays', icon: <Calendar size={14} />, onClick: () => setShowHolidayPanel(p => !p) },
-    ...(archivedCount > 0 ? [{ label: `Archived Employees (${archivedCount})`, icon: <Archive size={14} />, onClick: () => setShowArchivedModal(true) }] : []),
+    ...(archivedCount > 0 ? [{ label: 'Archived Employees', icon: <Archive size={14} />, onClick: () => setShowArchivedModal(true) }] : []),
     { label: 'Activity Log', icon: <Clock size={14} />, onClick: () => setActivityOpen(true) },
     { label: 'Test Notification', icon: <CheckCircle size={14} />, onClick: async () => {
       const sendPush = httpsCallable(functions, "sendPushNotification");
