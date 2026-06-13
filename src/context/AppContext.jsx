@@ -73,6 +73,7 @@ export function AppProvider({ children }) {
   const syncingRef    = useRef(false);
   const loadingRef    = useRef(true); // blocks write effects during initial Firestore load
   const dataLoadOkRef = useRef(false); // true only when Firestore data was successfully loaded
+  const fetchPromiseRef = useRef(null); // in-flight initial fetch { uid, promise }, started in parallel with role resolution
 
   // ─── Serialized save queue (prevents concurrent writes from racing) ──
   // Each save waits for the previous to complete. Data is read from
@@ -114,6 +115,7 @@ export function AppProvider({ children }) {
       loadingRef.current = true;
       syncingRef.current = false;
       dataLoadOkRef.current = false;
+      fetchPromiseRef.current = null; // drop any in-flight fetch so the next login refetches
       // Reset all state on sign-out
       setTransactions([]); setLineItems([]); setStaffRecords([]);
       setEmployees(DEFAULT_EMPLOYEES); setExpenses([]); setIncomeEntries([]);
@@ -121,19 +123,19 @@ export function AppProvider({ children }) {
       setLedgerEntries([]); setChartOfAccounts(DEFAULT_ACCOUNTS);
       return;
     }
-    if (roleLoading || syncingRef.current) return;
-    syncingRef.current = true;
-
-    async function loadFromFirestore() {
-      loadingRef.current = true;
+    // Start the read-only Firestore fetch as soon as we have an authenticated
+    // user — in PARALLEL with role resolution. The reads don't depend on role
+    // (role-based filtering happens at render); only the seeding/apply step
+    // below needs isOwner, and that stays gated on roleLoading. Overlapping the
+    // two removes the role round-trip from the boot critical path. Tagged by
+    // uid so a different account never reuses a stale in-flight fetch.
+    if (fetchPromiseRef.current?.uid !== user.uid) {
       setLoading(true);
+      loadingRef.current = true;
       dataLoadOkRef.current = false;
-      try {
-        // Single parallel round-trip: employees + every other collection.
-        // Folding employees in here (instead of a separate sequential read first)
-        // removes one network round-trip from the boot critical path.
-        // allSettled so one failure doesn't block the rest.
-        const results = await Promise.allSettled([
+      fetchPromiseRef.current = {
+        uid: user.uid,
+        promise: Promise.allSettled([
           getFromFirestore('employees'),
           getFromFirestore('staffRecords'),
           getFromFirestore('transactions'),
@@ -149,7 +151,18 @@ export function AppProvider({ children }) {
           getFromFirestore('holidays'),
           getFromFirestore('ledgerEntries'),
           getFromFirestore('chartOfAccounts'),
-        ]);
+        ]),
+      };
+    }
+
+    // Apply + seed only once the role is resolved — staff must never seed,
+    // and owner-only writes (employees/chartOfAccounts defaults) need isOwner.
+    if (roleLoading || syncingRef.current) return;
+    syncingRef.current = true;
+
+    async function applyData() {
+      try {
+        const results = await fetchPromiseRef.current.promise;
 
         const [empData, staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
           results.map(r => r.status === 'fulfilled' ? r.value : null);
@@ -264,7 +277,7 @@ export function AppProvider({ children }) {
         setTimeout(() => { setHasSynced(true); syncingRef.current = false; }, 100);
       }
     }
-    loadFromFirestore();
+    applyData();
   }, [user, roleLoading]);
 
   // ─── Write to Firestore on state change (after initial load only) ──
