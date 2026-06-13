@@ -668,7 +668,7 @@ select.input optgroup {
   height: 46px;
   transform: translateY(-50%);
   background: var(--accent-hover);
-  border-radius: 999px;
+  border-radius: 14px;
   z-index: 1;
   pointer-events: none;
   transition: left 0.34s cubic-bezier(0.65, 0.05, 0.36, 1),

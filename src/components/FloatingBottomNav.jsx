@@ -1,7 +1,7 @@
 import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
-const PILL_INSET = 4; // horizontal gap between the sliding pill and the tab edges
+const PILL_INSET = 1; // horizontal gap between the sliding pill and the tab edges (only one pill shows at a time, so it can run nearly tab-width for label breathing room)
 
 export default function FloatingBottomNav({ items }) {
   const navRef = useRef(null);
