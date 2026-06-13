@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical, Archive } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical, Archive, ArchiveRestore } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -167,7 +167,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeActive, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
   const { user } = useAuth();
   const userEmail = user?.email || '';
 
@@ -205,10 +205,10 @@ export default function Attendance() {
   const holidayCalRef = useRef(null);
   const holidayPortalRef = useRef(null);
   const holidayDateRef = useRef(null);
-  const [showArchived, setShowArchived] = useState(false);
-  // Roster shown in the on-screen views; archived hidden unless toggled on.
-  const visibleEmployees = showArchived ? employees : activeEmployees;
-  const archivedCount = employees.length - activeEmployees.length;
+  const [showArchivedModal, setShowArchivedModal] = useState(false);
+  // Archived staff are kept out of the on-screen roster; viewed via the 3-dots menu popup.
+  const archivedEmployees = employees.filter(e => e.active === false);
+  const archivedCount = archivedEmployees.length;
   const [exportFilterOpen, setExportFilterOpen] = useState(false);
   const [exportSelectedIds, setExportSelectedIds] = useState(null); // null = all employees
   const fileInputRef = useRef(null);
@@ -464,6 +464,7 @@ export default function Attendance() {
     }},
     { label: 'Export Schedule', icon: <Download size={14} />, onClick: () => { setExportSelectedIds(null); setExportFilterOpen(true); } },
     { label: 'Holidays', icon: <Calendar size={14} />, onClick: () => setShowHolidayPanel(p => !p) },
+    ...(archivedCount > 0 ? [{ label: `Archived Employees (${archivedCount})`, icon: <Archive size={14} />, onClick: () => setShowArchivedModal(true) }] : []),
     { label: 'Activity Log', icon: <Clock size={14} />, onClick: () => setActivityOpen(true) },
     { label: 'Test Notification', icon: <CheckCircle size={14} />, onClick: async () => {
       const sendPush = httpsCallable(functions, "sendPushNotification");
@@ -733,21 +734,6 @@ export default function Attendance() {
             ))}
           </div>
 
-          {/* Archived roster toggle */}
-          {archivedCount > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
-              <button onClick={() => setShowArchived(v => !v)} style={{
-                display: 'flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 14,
-                border: `1px solid ${showArchived ? 'var(--accent)' : 'var(--border)'}`,
-                background: showArchived ? 'var(--accent-light)' : 'var(--surface)',
-                color: showArchived ? 'var(--accent)' : 'var(--text-3)',
-                fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
-              }}>
-                <Archive size={12} />{showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
-              </button>
-            </div>
-          )}
-
           {/* ── DAY VIEW ── */}
           {viewMode === 'day' && (
             <>
@@ -773,7 +759,7 @@ export default function Attendance() {
 
               {/* Employee cards for selected day */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%', boxSizing: 'border-box' }}>
-                {visibleEmployees.map(emp => {
+                {activeEmployees.map(emp => {
                   const dateStr = format(selectedDay, 'yyyy-MM-dd');
                   const dayName = format(selectedDay, 'EEE');
                   const selDayWeekStart = startOfWeek(selectedDay, { weekStartsOn: 1 });
@@ -818,7 +804,7 @@ export default function Attendance() {
             <>
               {/* Employee pill selector */}
               <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 10, width: '100%', boxSizing: 'border-box' }}>
-                {visibleEmployees.map(emp => {
+                {activeEmployees.map(emp => {
                   const isActive = selectedEmp?.id === emp.id;
                   return (
                     <button key={emp.id} onClick={() => setSelectedEmp(emp)} style={{
@@ -956,19 +942,6 @@ export default function Attendance() {
 
         {/* ─────────────── DESKTOP TABLE ─────────────── */}
         <div className="card full attendance-desktop" style={{ padding: 0, overflow: 'hidden' }}>
-          {archivedCount > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
-              <button onClick={() => setShowArchived(v => !v)} style={{
-                display: 'flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 14,
-                border: `1px solid ${showArchived ? 'var(--accent)' : 'var(--border)'}`,
-                background: showArchived ? 'var(--accent-light)' : 'var(--surface)',
-                color: showArchived ? 'var(--accent)' : 'var(--text-3)',
-                fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
-              }}>
-                <Archive size={12} />{showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
-              </button>
-            </div>
-          )}
           <div className="table-wrapper">
             <table>
               <thead>
@@ -1005,7 +978,7 @@ export default function Attendance() {
                 </tr>
               </thead>
               <tbody>
-                {visibleEmployees.map((emp, idx) => {
+                {activeEmployees.map((emp, idx) => {
                   let weeklyPaidMins = 0;
                   let weeklySchedMins = 0;
                   const isDragging = dragIndex === idx;
@@ -1028,10 +1001,10 @@ export default function Attendance() {
                       onDrop={e => {
                         e.preventDefault();
                         if (dragIndex !== null && dragIndex !== idx) {
-                          // idx values index into visibleEmployees; translate to the
+                          // idx values index into activeEmployees; translate to the
                           // real employees array so reordering survives the archived filter.
-                          const from = employees.findIndex(x => x.id === visibleEmployees[dragIndex].id);
-                          const to = employees.findIndex(x => x.id === visibleEmployees[idx].id);
+                          const from = employees.findIndex(x => x.id === activeEmployees[dragIndex].id);
+                          const to = employees.findIndex(x => x.id === activeEmployees[idx].id);
                           if (from !== -1 && to !== -1) reorderEmployees(from, to);
                         }
                         setDragIndex(null);
@@ -1043,7 +1016,7 @@ export default function Attendance() {
                         setDragOverIndex(null);
                       }}
                       style={{
-                        opacity: isDragging ? 0.4 : (emp.active === false ? 0.55 : 1),
+                        opacity: isDragging ? 0.4 : 1,
                         borderTop: isDragOver ? '2px solid var(--accent)' : '1px solid transparent',
                         transition: 'opacity 0.15s',
                       }}
@@ -1064,10 +1037,7 @@ export default function Attendance() {
                               {getEmployeeDisplayName(emp)[0]}
                             </div>
                             <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</span>
-                                {emp.active === false && <span style={{ fontSize: 8, fontWeight: 800, letterSpacing: 0.3, textTransform: 'uppercase', color: '#d9a441', background: 'rgba(217,164,65,0.14)', border: '1px solid rgba(217,164,65,0.3)', borderRadius: 4, padding: '1px 5px' }}>Archived</span>}
-                              </div>
+                              <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
                               <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.role || 'Staff'}</div>
                             </div>
                           </div>
@@ -1547,6 +1517,49 @@ export default function Attendance() {
           dateRange={{ start: weekStart, end: weekEnd }}
           staffRecords={staffRecords}
         />
+      )}
+
+      {/* ─── Archived Employees Modal ─── */}
+      {showArchivedModal && (
+        <div className="modal-overlay" onClick={() => setShowArchivedModal(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 400, width: '100%', padding: 0, overflow: 'hidden', borderRadius: 16 }}>
+            {/* Header */}
+            <div style={{ padding: '16px 18px 12px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <Archive size={17} style={{ color: '#d9a441' }} />
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>Archived Employees</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>Hidden from payroll & attendance</div>
+                </div>
+              </div>
+              <button className="btn-icon" onClick={() => setShowArchivedModal(false)} style={{ width: 30, height: 30, flexShrink: 0 }}><XCircle size={18} /></button>
+            </div>
+
+            {/* List */}
+            <div style={{ padding: '8px 12px 12px', maxHeight: 360, overflowY: 'auto' }}>
+              {archivedEmployees.length === 0 ? (
+                <div style={{ padding: '28px 12px', textAlign: 'center', color: 'var(--text-3)', fontSize: 13 }}>No archived employees.</div>
+              ) : archivedEmployees.map(emp => (
+                <div key={emp.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 8px', borderRadius: 10 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 800, color: 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{getEmployeeDisplayName(emp)}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-3)' }}>{emp.role || 'Staff'}{emp.resignedDate ? ` · archived ${emp.resignedDate}` : ''}</div>
+                  </div>
+                  <button onClick={() => { setProfileEmp(emp); setShowArchivedModal(false); }} style={{
+                    flexShrink: 0, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)',
+                    background: 'var(--surface)', color: 'var(--text-2)', fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                  }}>View info</button>
+                  <button onClick={() => setEmployeeActive(emp.id, true)} style={{
+                    flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 8,
+                    border: '1px solid rgba(110,231,168,0.3)', background: 'var(--green-light)', color: 'var(--green)',
+                    fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                  }}><ArchiveRestore size={12} />Retrieve</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Hidden file inputs for CSV upload */}
