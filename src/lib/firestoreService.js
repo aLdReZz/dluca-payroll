@@ -49,7 +49,7 @@ export async function saveToFirestore(key, value) {
       const metaRef = doc(firestoreDb, COLLECTION, `${key}__meta`);
 
       // Build batch groups. Firestore writeBatch max = 500 ops.
-      // We group up to 490 chunk-writes per batch, then commit all batches in parallel.
+      // We group up to 490 chunk-writes per batch.
       const BATCH_LIMIT = 490;
       const batchPromises = [];
       let batch = writeBatch(firestoreDb);
@@ -64,13 +64,14 @@ export async function saveToFirestore(key, value) {
           ops = 0;
         }
       }
+      if (ops > 0) batchPromises.push(batch.commit());
 
-      // Write meta in the final batch
-      batch.set(metaRef, { chunkCount: chunks.length, total: value.length, updatedAt: Date.now() });
-      batchPromises.push(batch.commit());
-
-      // Commit all batches in parallel instead of sequentially
+      // Write ALL chunks first; only then update meta. Meta (chunkCount/total) is
+      // the source of truth on read, so writing it last means a partial chunk
+      // failure never points meta at half-written data — the previous consistent
+      // dataset stays readable and the new chunks are recoverable.
       await Promise.all(batchPromises);
+      await setDoc(metaRef, { chunkCount: chunks.length, total: value.length, updatedAt: Date.now() });
 
       console.log(`[Firestore] Saved "${key}": ${value.length} items in ${chunks.length} chunks`);
       return;
@@ -224,15 +225,17 @@ export async function appendToFirestore(key, _ignoredExistingCount, newItems) {
         ops = 0;
       }
     }
+    if (ops > 0) batchPromises.push(batch.commit());
 
-    batch.set(doc(firestoreDb, COLLECTION, `${key}__meta`), {
+    // Commit all chunk writes first, then bump meta last — a partial chunk
+    // failure leaves meta (the read source of truth) pointing at the prior
+    // consistent total rather than at half-written new chunks.
+    await Promise.all(batchPromises);
+    await setDoc(doc(firestoreDb, COLLECTION, `${key}__meta`), {
       chunkCount: totalChunks,
       total:      totalItems,
       updatedAt:  Date.now(),
     });
-    batchPromises.push(batch.commit());
-
-    await Promise.all(batchPromises);
 
     console.log(`[Firestore] Appended ${newItems.length} items to "${key}" — Firestore total now ${totalItems} in ${totalChunks} chunks`);
     return totalItems;
