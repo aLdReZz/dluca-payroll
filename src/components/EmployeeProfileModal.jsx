@@ -98,9 +98,12 @@ function SchedDropdown({ value, onChange, placeholder = '—' }) {
 }
 
 // ─── Status Badge ──────────────────────────────────────────────────────────────
-function StatusBadge({ status }) {
+function StatusBadge({ status, initial }) {
   const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], LATE:['rgba(245,158,11,0.15)','#f59e0b'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
   const [bg, color] = map[status] || map.OFF;
+  if (initial) {
+    return <span title={status||'—'} style={{ background:bg, color, width:22, height:22, borderRadius:6, fontSize:11, fontWeight:700, display:'inline-flex', alignItems:'center', justifyContent:'center' }}>{(status||'—')[0]}</span>;
+  }
   return <span style={{ background:bg, color, padding:'3px 8px', borderRadius:6, fontSize:10, fontWeight:700 }}>{status||'—'}</span>;
 }
 
@@ -560,7 +563,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         {isMobile ? (
           <div style={{ background:'var(--bg-2)' }}>
             {/* Universal column header */}
-            <div style={{ display:'grid', gridTemplateColumns:'40px 62px 1fr 1fr 62px', gap:6, alignItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
+            <div style={{ display:'grid', gridTemplateColumns:'42px 36px 1fr 1fr 56px', gap:6, alignItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
               {[['Date','left'],['Status','left'],['Sched','left'],['In/Out','left'],['Paid','right']].map(([h,al]) => (
                 <span key={h} style={{ fontSize:8.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.04em', textAlign:al }}>{h}</span>
               ))}
@@ -572,9 +575,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'40px 62px 1fr 1fr 62px', gap:6, alignItems:'center', padding:'7px 12px' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'42px 36px 1fr 1fr 56px', gap:6, alignItems:'center', padding:'7px 12px' }}>
                     <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)' }}>{log.date}</span>
-                    <span style={{ minWidth:0 }}><StatusBadge status={log.status} /></span>
+                    <span style={{ minWidth:0 }}><StatusBadge status={log.status} initial /></span>
                     <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', fontSize:10.5, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{compactTime(log.scheduled)}</span>
                     <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', fontSize:10.5, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{compactTime(log.timeInOut)}</span>
                     <span style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:1 }}>
@@ -1169,7 +1172,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     </div>
   );
 
-  return (
+  return createPortal(
     <>
       {profilePayslip && (
         <PayslipModal
@@ -1188,6 +1191,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
             </div>
           </div>
         )}
-    </>
+    </>,
+    document.body
   );
 }
