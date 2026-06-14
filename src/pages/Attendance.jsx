@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Papa from 'papaparse';
 import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
-import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, Edit2, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical, Archive, ArchiveRestore } from 'lucide-react';
+import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical, Archive, ArchiveRestore } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
@@ -233,9 +233,10 @@ export default function Attendance() {
   const [editingScheduleWeek, setEditingScheduleWeek] = useState(''); // weekStart string for week-specific save
   const [scheduleRows, setScheduleRows] = useState({});
 
-  // View mode toggle
-  const [viewMode, setViewMode] = useState('day'); // 'day' | 'employee'
-  const [selectedEmp, setSelectedEmp] = useState(null);
+  // Mobile view: 'week' grid (default) | 'day' all-staff timeline.
+  // weekEmp, when set, shows one employee's week as shift bars (Option A).
+  const [mobileView, setMobileView] = useState('week');
+  const [weekEmp, setWeekEmp] = useState(null);
 
   // ─── Drag and drop employee reorder ───────────────────────────
   const [dragIndex, setDragIndex] = useState(null);
@@ -320,24 +321,6 @@ export default function Attendance() {
     } catch {
       return null;
     }
-  };
-
-  const getStatusColor = (record, scheduleStartStr) => {
-    return 'transparent';
-  };
-
-  const getStatusTextColor = (record, daySched) => {
-    if (!record) return 'var(--text-3)';
-    if (record.missingClockOut) return 'var(--red)';
-    
-    if (record.inTime && daySched && !daySched.isOff) {
-      const actualIn = parseTime(record.inTime);
-      const schedIn = parseTime(daySched.in);
-      if (actualIn && schedIn && differenceInMinutes(actualIn, schedIn) > LATE_THRESHOLD_MINUTES) {
-        return 'var(--accent)'; // Late
-      }
-    }
-    return 'var(--green)'; // On time
   };
 
   const to24Hour = (timeStr) => {
@@ -519,6 +502,57 @@ export default function Attendance() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [holidayCalOpen]);
+
+  // ─── Mobile schedule view helpers ─────────────────────────────
+  const SCHED_WIN_START = 9;   // timeline window: 9am …
+  const SCHED_WIN_SPAN  = 16;  // … to 1am (16h)
+  const mHourOf = (timeStr) => {
+    const d = parseTime(timeStr);
+    if (!d || isNaN(d)) return null;
+    return d.getHours() + d.getMinutes() / 60;
+  };
+  const barFill = (status) => ({
+    on: 'rgba(110,231,168,0.8)', late: 'rgba(255,217,122,0.85)',
+    scheduled: 'rgba(91,156,255,0.55)', missing: 'rgba(240,128,128,0.8)',
+  }[status] || 'rgba(255,255,255,0.2)');
+  const cellTint = (status) => ({
+    on: 'rgba(110,231,168,0.16)', late: 'rgba(255,217,122,0.16)',
+    absent: 'rgba(240,128,128,0.16)', missing: 'rgba(240,128,128,0.16)',
+    scheduled: 'rgba(91,156,255,0.10)',
+  }[status] || 'rgba(255,255,255,0.035)');
+  const statusColor = (status) => ({
+    on: '#6ee7a8', late: '#ffd97a', absent: '#f08080', missing: '#f08080', scheduled: '#5b9cff',
+  }[status] || 'transparent');
+  // Status + timeline geometry for one employee on one day.
+  const getDayInfo = (emp, day) => {
+    const dateStr = format(day, 'yyyy-MM-dd');
+    const dayName = format(day, 'EEE');
+    const wkStart = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    const daySched = getWeekSchedule(emp, wkStart)?.[dayName] || null;
+    const record = recordMap.get(`${getEmployeeMatchKey(emp)}_${dateStr}`);
+    const isOff = daySched?.isOff || !daySched?.in;
+    const isFuture = dateStr > todayPHStr;
+    let status, label, lateMins = 0;
+    if (isOff) { status = 'off'; label = 'Off'; }
+    else if (record?.missingClockOut) { status = 'missing'; label = `${record.inTime} – ???`; }
+    else if (record?.inTime) {
+      const ai = parseTime(record.inTime), si = parseTime(daySched.in);
+      if (ai && si) { const d = differenceInMinutes(ai, si); if (d > LATE_THRESHOLD_MINUTES) lateMins = d; }
+      status = lateMins > 0 ? 'late' : 'on';
+      label = `${record.inTime} – ${record.outTime || '???'}`;
+    } else if (isFuture) { status = 'scheduled'; label = 'Scheduled'; }
+    else { status = 'absent'; label = 'No clock-in'; }
+    let left = 0, width = 0;
+    if (!isOff) {
+      let s = mHourOf(daySched.in), e = mHourOf(daySched.out);
+      if (s != null && e != null) {
+        if (e <= s) e += 24;
+        left = Math.max(0, (s - SCHED_WIN_START) / SCHED_WIN_SPAN * 100);
+        width = Math.max(2, Math.min(100 - left, (e - s) / SCHED_WIN_SPAN * 100));
+      }
+    }
+    return { dateStr, dayName, daySched, record, isOff, isFuture, status, label, lateMins, left, width };
+  };
 
   return (
     <div className="fade-in">
@@ -712,24 +746,133 @@ export default function Attendance() {
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
         <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
 
-          {/* View Toggle */}
-          <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 10, boxSizing: 'border-box' }}>
-            {[['day', 'Day View'], ['employee', 'Employee View']].map(([mode, label]) => (
-              <button key={mode} onClick={() => setViewMode(mode)} style={{
-                flex: '1 1 0', minWidth: 0, padding: '6px 0', borderRadius: 8, border: 'none',
-                background: viewMode === mode ? 'var(--accent)' : 'transparent',
-                color: viewMode === mode ? '#fff' : 'var(--text-3)',
+          {/* Week / Day toggle */}
+          <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 12, boxSizing: 'border-box' }}>
+            {[['week', 'Week'], ['day', 'Day']].map(([mode, label]) => (
+              <button key={mode} onClick={() => {
+                setMobileView(mode);
+                setWeekEmp(null);
+                if (mode === 'day' && (selectedDay < weekStart || selectedDay > weekEnd)) setSelectedDay(weekStart);
+              }} style={{
+                flex: '1 1 0', minWidth: 0, padding: '7px 0', borderRadius: 8, border: 'none',
+                background: mobileView === mode ? 'var(--accent)' : 'transparent',
+                color: mobileView === mode ? '#fff' : 'var(--text-3)',
                 fontSize: 13, fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s',
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               }}>{label}</button>
             ))}
           </div>
 
-          {/* ── DAY VIEW ── */}
-          {viewMode === 'day' && (
+          {/* ── WEEK GRID (default) ── */}
+          {mobileView === 'week' && !weekEmp && (
             <>
-              {/* Day tab selector */}
-              <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 8, width: '100%', boxSizing: 'border-box' }}>
+              {/* Day header — tap a day to open everyone for that day */}
+              <div style={{ display: 'grid', gridTemplateColumns: '76px repeat(7, 1fr)', gap: 4, alignItems: 'center', marginBottom: 6 }}>
+                <span />
+                {daysInWeek.map(day => {
+                  const isToday = format(day, 'yyyy-MM-dd') === todayPHStr;
+                  return (
+                    <button key={day.toString()} onClick={() => { setSelectedDay(day); setMobileView('day'); }} style={{
+                      border: 'none', background: isToday ? 'rgba(91,156,255,0.14)' : 'transparent',
+                      borderRadius: 6, padding: '3px 0', cursor: 'pointer',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1,
+                    }}>
+                      <span style={{ fontSize: 9, color: isToday ? 'var(--accent)' : 'var(--text-3)' }}>{format(day, 'EEEEE')}</span>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: isToday ? 'var(--accent)' : 'var(--text-2)' }}>{format(day, 'd')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Employee rows — tap a name for their week, tap a cell to edit */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {activeEmployees.map(emp => (
+                  <div key={emp.id} style={{ display: 'grid', gridTemplateColumns: '76px repeat(7, 1fr)', gap: 4, alignItems: 'center' }}>
+                    <button onClick={() => setWeekEmp(emp)} style={{
+                      display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, border: 'none',
+                      background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left',
+                    }}>
+                      <span style={{ width: 20, height: 20, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</span>
+                      <span style={{ fontSize: 12, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{getEmployeeMatchKey(emp)}</span>
+                    </button>
+                    {daysInWeek.map(day => {
+                      const info = getDayInfo(emp, day);
+                      return (
+                        <button key={day.toString()} onClick={() => openScheduleModal(emp, day)} style={{
+                          height: 26, borderRadius: 7, border: 'none', cursor: 'pointer', padding: 0,
+                          background: cellTint(info.status),
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        }}>
+                          {!info.isOff && (info.status === 'scheduled'
+                            ? <span style={{ width: 8, height: 8, borderRadius: 3, border: '1.5px solid var(--accent)', boxSizing: 'border-box' }} />
+                            : <span style={{ width: 9, height: 9, borderRadius: 3, background: statusColor(info.status) }} />)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+
+              {/* Legend + hint */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                {[['On time', '#6ee7a8'], ['Late', '#ffd97a'], ['Absent', '#f08080']].map(([l, c]) => (
+                  <span key={l} style={{ fontSize: 11, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 3, background: c }} />{l}
+                  </span>
+                ))}
+                <span style={{ fontSize: 11, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 3, border: '1.5px solid var(--accent)', boxSizing: 'border-box' }} />Scheduled
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 10, lineHeight: 1.6 }}>
+                Tap a <span style={{ color: 'var(--text-2)' }}>name</span> for their week · tap a <span style={{ color: 'var(--accent)' }}>day</span> for everyone · tap a cell to edit
+              </div>
+            </>
+          )}
+
+          {/* ── EMPLOYEE WEEK DETAIL (tap a name) ── */}
+          {mobileView === 'week' && weekEmp && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 14 }}>
+                <button className="btn-icon" onClick={() => setWeekEmp(null)} style={{ flexShrink: 0 }}><ChevronLeft size={18} /></button>
+                <button onClick={() => setProfileEmp(weekEmp)} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, flex: 1, minWidth: 0, textAlign: 'left' }}>
+                  <span style={{ width: 28, height: 28, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>{getEmployeeDisplayName(weekEmp)[0]}</span>
+                  <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>{getEmployeeMatchKey(weekEmp)} <span style={{ color: 'var(--text-3)', fontWeight: 400, fontSize: 12 }}>· {weekEmp.role}</span></span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {daysInWeek.map(day => {
+                  const info = getDayInfo(weekEmp, day);
+                  const labelColor = info.status === 'on' ? 'var(--green)' : info.status === 'late' ? 'var(--yellow)' : (info.status === 'absent' || info.status === 'missing') ? 'var(--red)' : 'var(--text-3)';
+                  return (
+                    <button key={day.toString()} onClick={() => openScheduleModal(weekEmp, day)} style={{
+                      border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%',
+                      opacity: info.isOff ? 0.5 : 1,
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{format(day, 'EEE d')}</span>
+                        <span style={{ fontSize: 11, color: labelColor }}>{info.isOff ? 'Off' : (info.daySched ? `${info.label} · sched ${info.daySched.in}–${info.daySched.out}` : info.label)}</span>
+                      </div>
+                      <div style={{ position: 'relative', height: 9, background: 'rgba(255,255,255,0.06)', borderRadius: 999 }}>
+                        {!info.isOff && info.width > 0 && (
+                          <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${info.left}%`, width: `${info.width}%`, borderRadius: 999,
+                            ...(info.status === 'absent'
+                              ? { background: 'rgba(240,128,128,0.22)', border: '1px dashed rgba(240,128,128,0.6)', boxSizing: 'border-box' }
+                              : { background: barFill(info.status) }) }} />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* ── ALL-STAFF DAY (Option A) ── */}
+          {mobileView === 'day' && (
+            <>
+              {/* Day selector */}
+              <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 14, width: '100%', boxSizing: 'border-box' }}>
                 {daysInWeek.map(day => {
                   const isActive = format(day, 'yyyy-MM-dd') === format(selectedDay, 'yyyy-MM-dd');
                   return (
@@ -748,184 +891,35 @@ export default function Attendance() {
                 })}
               </div>
 
-              {/* Employee cards for selected day */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%', boxSizing: 'border-box' }}>
+              {/* Everyone's shift bars for the selected day */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {activeEmployees.map(emp => {
-                  const dateStr = format(selectedDay, 'yyyy-MM-dd');
-                  const dayName = format(selectedDay, 'EEE');
-                  const selDayWeekStart = startOfWeek(selectedDay, { weekStartsOn: 1 });
-                  const weekSched = getWeekSchedule(emp, format(selDayWeekStart, 'yyyy-MM-dd'));
-                  const daySched = weekSched?.[dayName] || null;
-                  const empKey = getEmployeeMatchKey(emp);
-                  const record = recordMap.get(`${empKey}_${dateStr}`);
-                  const isOff = daySched?.isOff || (!daySched?.in);
-                  const isFuture = dateStr > todayPHStr;
-                  const color = getStatusTextColor(record, daySched);
+                  const info = getDayInfo(emp, selectedDay);
+                  const labelColor = info.status === 'on' ? 'var(--green)' : info.status === 'late' ? 'var(--yellow)' : (info.status === 'absent' || info.status === 'missing') ? 'var(--red)' : 'var(--text-3)';
                   return (
-                    <div key={emp.id} className="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', overflow: 'hidden', opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined }}>
-                      <div style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', border: '1.5px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)}</div>
-                        <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 1 }}>{emp.role}</div>
+                    <button key={emp.id} onClick={() => openScheduleModal(emp, selectedDay)} style={{
+                      border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%',
+                      opacity: info.isOff ? 0.5 : 1,
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)} <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>· {emp.role}</span></span>
+                        <span style={{ fontSize: 11, color: labelColor }}>{info.isOff ? 'Off' : info.label}</span>
                       </div>
-                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                        {isOff ? (
-                          <span style={{ padding: '3px 10px', background: 'rgba(255,255,255,0.05)', borderRadius: 20, fontSize: 11, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
-                        ) : isFuture ? (
-                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)' }}>—</span>
-                        ) : (
-                          <>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: (record && record.inTime) ? color : 'var(--text-3)', lineHeight: 1.5 }}>
-                              {(record && record.inTime) ? (record.missingClockOut ? `${record.inTime} – ???` : `${record.inTime} – ${record.outTime}`) : 'No Data'}
-                            </div>
-                            {daySched?.in && <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 2 }}>Sched: {daySched.in} – {daySched.out}</div>}
-                          </>
+                      <div style={{ position: 'relative', height: 9, background: 'rgba(255,255,255,0.06)', borderRadius: 999 }}>
+                        {!info.isOff && info.width > 0 && (
+                          <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${info.left}%`, width: `${info.width}%`, borderRadius: 999,
+                            ...(info.status === 'absent'
+                              ? { background: 'rgba(240,128,128,0.22)', border: '1px dashed rgba(240,128,128,0.6)', boxSizing: 'border-box' }
+                              : { background: barFill(info.status) }) }} />
                         )}
                       </div>
-                      <button className="btn-icon" style={{ flexShrink: 0 }} onClick={() => openScheduleModal(emp, selectedDay)}><Edit2 size={15} /></button>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {/* ── EMPLOYEE VIEW ── */}
-          {viewMode === 'employee' && (
-            <>
-              {/* Employee pill selector */}
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 10, width: '100%', boxSizing: 'border-box' }}>
-                {activeEmployees.map(emp => {
-                  const isActive = selectedEmp?.id === emp.id;
-                  return (
-                    <button key={emp.id} onClick={() => setSelectedEmp(emp)} style={{
-                      flexShrink: 0, padding: '6px 12px', borderRadius: 16,
-                      border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
-                      background: isActive ? 'var(--accent)' : 'var(--surface)',
-                      color: isActive ? '#fff' : 'var(--text-2)',
-                      fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s',
-                      display: 'flex', alignItems: 'center', gap: 6,
-                    }}>
-                      <span style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0, background: isActive ? 'rgba(255,255,255,0.2)' : 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 800, color: isActive ? '#fff' : 'var(--accent)' }}>{getEmployeeDisplayName(emp)[0]}</span>
-                      {getEmployeeMatchKey(emp)}
+                      {!info.isOff && info.daySched && (
+                        <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>sched {info.daySched.in} – {info.daySched.out}</div>
+                      )}
                     </button>
                   );
                 })}
               </div>
-
-              {/* Week breakdown for selected employee */}
-              {(() => {
-                if (!selectedEmp) return (
-                  <div className="card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-3)', fontSize: 13 }}>
-                    Select an employee above to see their week
-                  </div>
-                );
-                let mPaid = 0;
-                let mSched = 0;
-                daysInWeek.forEach(day => {
-                  const dateStr = format(day, 'yyyy-MM-dd');
-                  const dayName = format(day, 'EEE');
-                  const daySched = selectedEmp.schedule?.[dayName] || null;
-                  const empKey = getEmployeeMatchKey(selectedEmp);
-                  const record = recordMap.get(`${empKey}_${dateStr}`);
-                  if (record) mPaid += (record.paidMinutes || 0);
-
-                  let sInStr = '10:00 AM';
-                  let sOutStr = '07:00 PM';
-                  let isOff = false;
-                  if (daySched) {
-                    if (daySched.in) sInStr = daySched.in;
-                    if (daySched.out) sOutStr = daySched.out;
-                    isOff = daySched.isOff;
-                  }
-                  if (!isOff) {
-                    const sIn = parseTime(sInStr);
-                    const sOut = parseTime(sOutStr);
-                    if (sIn && sOut) {
-                      let diff = differenceInMinutes(sOut, sIn);
-                      if (diff < 0) diff += 24 * 60;
-                      mSched += diff;
-                    }
-                  }
-                });
-
-                return (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%', boxSizing: 'border-box' }}>
-                  {/* Employee header card */}
-                  <div 
-                    className="card" 
-                    style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, marginBottom: 2, cursor: 'pointer' }}
-                    onClick={() => setProfileEmp(selectedEmp)}
-                  >
-                    <div style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0, background: 'var(--surface-3)', border: '2px solid var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 800, color: 'var(--accent)' }}>{(getEmployeeMatchKey(selectedEmp))[0]}</div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-1)' }}>{getEmployeeMatchKey(selectedEmp)}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{selectedEmp.role} · Tap for full profile</div>
-                    </div>
-                    <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 3, paddingRight: 4 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>{(mPaid / 60).toFixed(1)}h</div>
-                      <div style={{ height: 1, background: 'rgba(255,255,255,0.05)', width: '100%' }} />
-                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-3)', lineHeight: 1 }}>{(mSched / 60).toFixed(1)}h sched</div>
-                    </div>
-                  </div>
-
-                  {daysInWeek.map(day => {
-                    const dateStr = format(day, 'yyyy-MM-dd');
-                    const dayName = format(day, 'EEE');
-                    const empDayWeekStart = startOfWeek(day, { weekStartsOn: 1 });
-                    const weekSched = getWeekSchedule(selectedEmp, format(empDayWeekStart, 'yyyy-MM-dd'));
-                    const daySched = weekSched?.[dayName] || null;
-                    const empKey2 = getEmployeeMatchKey(selectedEmp);
-                    const record = recordMap.get(`${empKey2}_${dateStr}`);
-                    const isOff = daySched?.isOff || !daySched?.in;
-                    const isFuture = dateStr > todayPHStr;
-                    const color = getStatusTextColor(record, daySched);
-                    const borderColor = isOff || isFuture ? 'var(--border)' : record ? color : 'rgba(255,255,255,0.08)';
-                    return (
-                      <div key={day.toString()} className="card" style={{
-                        padding: '8px 10px', display: 'flex', alignItems: 'stretch', gap: 10,
-                        borderLeft: `3px solid ${borderColor}`, width: '100%', boxSizing: 'border-box', overflow: 'hidden',
-                        opacity: isOff ? 0.55 : 1, background: isOff ? 'rgba(255,255,255,0.02)' : undefined,
-                      }}>
-                        {/* Day number */}
-                        <div style={{ textAlign: 'center', minWidth: 28, flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                          <div style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{format(day, 'EEE')}</div>
-                          <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-1)', lineHeight: 1 }}>{format(day, 'd')}</div>
-                        </div>
-
-                        {/* Vertical divider */}
-                        <div style={{ width: 1, background: 'var(--border)', flexShrink: 0 }} />
-
-                        {/* Stacked content */}
-                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {/* Attendance row */}
-                          <div>
-                            <div style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 1 }}>Attendance</div>
-                            {record?.missingClockOut
-                              ? <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--red)' }}>⚠ Missing clock-out ({record.inTime})</div>
-                              : record
-                                ? <div style={{ fontSize: 12, fontWeight: 700, color }}>{record.inTime} – {record.outTime}</div>
-                                : isFuture
-                                  ? <span style={{ fontSize: 11, color: 'var(--text-3)' }}>—</span>
-                                  : <span style={{ fontSize: 11, color: 'var(--text-3)' }}>No Data</span>
-                            }
-                          </div>
-
-                          {/* Schedule row */}
-                          <div>
-                            <div style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 1 }}>Schedule</div>
-                            {isOff
-                              ? <span style={{ display: 'inline-block', padding: '1px 6px', background: 'rgba(255,255,255,0.05)', borderRadius: 8, fontSize: 9, fontWeight: 700, color: 'var(--text-3)' }}>OFF</span>
-                              : <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{daySched?.in} – {daySched?.out}</div>
-                            }
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                );
-              })()}
             </>
           )}
         </div>
