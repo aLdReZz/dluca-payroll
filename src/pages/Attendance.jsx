@@ -193,7 +193,6 @@ export default function Attendance() {
   const [toast, setToast] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [showHolidayPanel, setShowHolidayPanel] = useState(false);
   const [holidayDate, setHolidayDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [holidayType, setHolidayType] = useState('regular');
@@ -473,6 +472,14 @@ export default function Attendance() {
         console.log('[Push] Test response:', res.data);
       } catch(e) { console.warn('[Push] Test failed:', e); }
     }},
+    // Destructive — lives inside the menu (not exposed as a bare icon) and is
+    // gated behind an explicit confirm so it can't be triggered accidentally.
+    { label: 'Clear All Data', icon: <Trash2 size={14} />, danger: true, onClick: () => {
+      if (window.confirm('Clear ALL attendance data? Every imported record will be removed and you will need to re-import. This cannot be undone.')) {
+        clearStaffData();
+        showToast('All attendance data cleared. Re-import now.', 'success');
+      }
+    }},
   ];
 
   // ESC closes the schedule modal
@@ -554,17 +561,6 @@ export default function Attendance() {
           }}><ChevronRight size={18}/></button>
 
           <MoreMenu items={moreItems} />
-
-          {!confirmClear ? (
-            <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(true)} style={{ color: 'var(--red)' }}>
-              <Trash2 size={14} />
-            </button>
-          ) : (
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(false)}>No</button>
-              <button className="btn btn-sm" onClick={() => { clearStaffData(); setConfirmClear(false); showToast('All attendance data cleared. Re-import now.', 'success'); }} style={{ background: 'var(--red)', color: '#fff', border: 'none' }}>Clear All?</button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -715,11 +711,6 @@ export default function Attendance() {
 
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
         <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
-
-          {/* Mobile actions row */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-            <MoreMenu items={moreItems} />
-          </div>
 
           {/* View Toggle */}
           <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 10, boxSizing: 'border-box' }}>

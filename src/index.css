@@ -210,6 +210,9 @@ button:active { transform: scale(0.97); }
 .page-subtitle { font-size: 11px; color: var(--text-2); margin-top: 1px; }
 .page-body { padding: 16px 20px; flex: 1; overflow-x: hidden; box-sizing: border-box; }
 
+/* Page-header action buttons (Import / New / etc.) — never wrap their label */
+.hdr-action { white-space: nowrap; flex-shrink: 0; }
+
 /* ─── Glass Cards ────────────────────────────────────────── */
 .card {
   background: var(--glass);
@@ -796,6 +799,14 @@ select.input optgroup {
   }
   .page-header .page-subtitle { display: none; }
   .page-title { font-size: 14px; flex-shrink: 0; }
+  /* On the compact layout, header action buttons collapse to icon-only so they
+     never collide with the title or wrap to two lines. min-height keeps them a
+     comfortable tap target. */
+  .hdr-action { padding: 9px 11px !important; min-height: 40px; }
+  .hdr-action .hdr-action-label { display: none; }
+  /* Larger touch targets on the compact (touch) layout — 32px is too small to
+     reliably tap on a phone. */
+  .btn-icon { width: 40px; height: 40px; }
   .date-range-wrapper { flex-shrink: 0; }
   .date-range-btn { width: auto; font-size: 10.5px; padding: 6px 10px; gap: 4px; justify-content: center; }
   .date-range-dropdown { left: auto; right: 0; min-width: 280px; flex-direction: column; }

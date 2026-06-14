@@ -858,16 +858,16 @@ export default function AccountingTransactions() {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportFile} style={{ display: 'none' }} />
-            <button onClick={() => (fAcct ? fileInputRef.current?.click() : null)} style={{
+            <button className="hdr-action" title="Import CSV" onClick={() => (fAcct ? fileInputRef.current?.click() : null)} style={{
               display: 'flex', alignItems: 'center', gap: 7,
               background: 'var(--surface-2)', color: fAcct ? 'var(--text-1)' : 'var(--text-3)',
               border: '1px solid var(--border)', borderRadius: 10, padding: '10px 16px',
               fontSize: 13, fontWeight: 600,
               cursor: fAcct ? 'pointer' : 'not-allowed', opacity: fAcct ? 1 : 0.6,
             }}>
-              <Upload size={15} /> Import CSV
+              <Upload size={15} /> <span className="hdr-action-label">Import CSV</span>
             </button>
-            <button onClick={fAcct ? openInline : undefined} style={{
+            <button className="hdr-action" title="New Transaction" onClick={fAcct ? openInline : undefined} style={{
               display: 'flex', alignItems: 'center', gap: 8,
               background: fAcct ? 'var(--accent)' : 'var(--surface-2)',
               color: fAcct ? '#fff' : 'var(--text-3)',
@@ -876,7 +876,7 @@ export default function AccountingTransactions() {
               cursor: fAcct ? 'pointer' : 'not-allowed',
               opacity: fAcct ? 1 : 0.6,
             }}>
-              <Plus size={16} /> New Transaction
+              <Plus size={16} /> <span className="hdr-action-label">New Transaction</span>
             </button>
           </div>
           {!fAcct && <div style={{ fontSize: 11, color: 'var(--text-3)' }}>Select an account first</div>}
@@ -1417,8 +1417,12 @@ export default function AccountingTransactions() {
         }
 
         @media (max-width: 480px) {
-          /* Filter bar: stack search full width */
+          /* Filter bar: stack search full width. Children must size to their
+             content height — otherwise the search wrapper's row-oriented
+             flex-basis (180px) becomes a 180px-tall column item and the
+             absolutely-positioned search icon floats away from its input. */
           .filter-bar { flex-direction: column !important; align-items: stretch !important; }
+          .filter-bar > * { flex: 0 0 auto !important; }
         }
       `}</style>
 
