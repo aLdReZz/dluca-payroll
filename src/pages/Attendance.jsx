@@ -1254,9 +1254,9 @@ export default function Attendance() {
       )}
 
       {/* Edit Schedule Modal */}
-      {editingScheduleEmp && (
-        <div className="modal-overlay" onClick={() => setEditingScheduleEmp(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, width: '100%', padding: 16 }}>
+      {editingScheduleEmp && createPortal((
+        <div className="modal-overlay" onClick={() => setEditingScheduleEmp(null)} style={{ alignItems: 'center' }}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, width: '100%', padding: 16, borderRadius: 'var(--radius-lg)' }}>
 
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
@@ -1380,7 +1380,7 @@ export default function Attendance() {
             </form>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* Hidden export table for PNG capture — Excel-style */}
       <div ref={exportRef} style={{
