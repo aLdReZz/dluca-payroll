@@ -159,9 +159,12 @@ function StatusPill({ status }) {
 export default function Payroll() {
   const { employees, activeEmployees, staffRecords, transactions, otApprovals, lateForgivenKeys, holidays, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
 
-  const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
+  // Switch at 900px to match the app's chrome breakpoint (sidebar ↔ bottom nav).
+  // Previously 768px, which left a 768–899px gap where the mobile bottom-nav
+  // showed alongside the desktop payroll table.
+  const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 900);
   useEffect(() => {
-    const h = () => setIsDesktop(window.innerWidth >= 768);
+    const h = () => setIsDesktop(window.innerWidth >= 900);
     window.addEventListener('resize', h);
     return () => window.removeEventListener('resize', h);
   }, []);
@@ -656,39 +659,17 @@ export default function Payroll() {
   // MOBILE LAYOUT
   // ════════════════════════════════════════════════════════════════
   return (
-    <div style={{
-      background: C.bg,
-      fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-      paddingBottom: 32,
-      position: 'relative',
-    }}>
-      {/* ── Ambient background glows ────────────────────────────── */}
-      <div style={{ position: 'fixed', top: '-15%', right: '-25%', width: '65vw', height: '65vw', maxWidth: 480, maxHeight: 480, borderRadius: '50%', background: `radial-gradient(circle, ${C.accentG} 0%, transparent 65%)`, pointerEvents: 'none', zIndex: 0 }} />
-      <div style={{ position: 'fixed', bottom: '5%', left: '-15%', width: '55vw', height: '55vw', maxWidth: 380, maxHeight: 380, borderRadius: '50%', background: 'radial-gradient(circle, rgba(110,231,168,0.07) 0%, transparent 65%)', pointerEvents: 'none', zIndex: 0 }} />
-
-      {/* ── Header ─────────────────────────────────────────────── */}
-      <div style={{
-        padding: '20px 16px 12px',
-        position: 'sticky', top: 0, zIndex: 50,
-        background: 'rgba(7,8,14,0.72)',
-        backdropFilter: 'blur(20px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-        borderBottom: `1px solid ${C.border}`,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: C.text1, letterSpacing: '-0.3px' }}>
-              Payroll
-            </h1>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <MoreMenu items={moreItems} />
-          </div>
+    <div className="fade-in" style={{ paddingBottom: 32 }}>
+      {/* ── Header (shared design system) ──────────────────────── */}
+      <div className="page-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="page-title">Payroll</div>
+          <div className="desktop-only page-subtitle">{periodLabel}</div>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <DateRangePicker value="custom" customOnly={true} customStart={customStart} customEnd={customEnd}
             onChange={(key, cs, ce) => { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); }} />
+          <MoreMenu items={moreItems} />
         </div>
 
         <input type="file" accept=".csv" style={{ display: 'none' }}
@@ -716,15 +697,9 @@ export default function Payroll() {
 
       <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-      {/* ── Summary cards ──────────────────────────────────────── */}
-      <div className="hide-scrollbar" style={{
-        padding: '14px 0',
-        margin: '0 16px',
-        overflowX: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        display: 'flex', gap: 10,
-        position: 'relative', zIndex: 1,
-      }}>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* ── Summary cards (shared metric grid) ─────────────────── */}
+      <div className="metric-grid">
         {[
           { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.green, colorBg: C.greenBg },
           { label: 'OT Pay',     val: peso(totals.otPay),   icon: TrendingUp, color: C.blue, colorBg: 'rgba(125,180,255,0.10)' },
@@ -735,29 +710,18 @@ export default function Payroll() {
         ].map(({ label, val, icon: Icon, color, colorBg, clickable }) => {
           const isGhost = label === 'Ghost SC';
           return (
-          <div key={label} style={{
-            flexShrink: 0,
-            display: 'flex', flexDirection: 'column', gap: 12,
-            padding: '16px 18px',
-            ...glass(),
-            borderRadius: 16,
-            minWidth: 140,
+          <div key={label} className="metric-card fade-in" style={{
             cursor: clickable ? 'pointer' : 'default',
-            border: ghostExpanded && isGhost ? `1px solid ${C.borderLit}` : undefined,
+            border: ghostExpanded && isGhost ? '1px solid var(--glass-hover)' : undefined,
           }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: C.text2, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
-              <div style={{
-                width: 30, height: 30, borderRadius: 10,
-                background: colorBg, color,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                flexShrink: 0,
-              }}>
-                <Icon size={16} />
+            <div className="metric-header">
+              <span className="metric-label">{label}</span>
+              <div className="metric-icon" style={{ background: colorBg, color }}>
+                <Icon size={15} />
                 {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ marginLeft: -2 }} /> : <ChevronRight size={10} style={{ marginLeft: -2 }} />)}
               </div>
             </div>
-            <span style={{ fontSize: 22, fontWeight: 700, color: C.text1, lineHeight: 1 }}>{val}</span>
+            <div className="metric-value" style={{ color }}>{val}</div>
           </div>
           );
         })}
@@ -769,7 +733,7 @@ export default function Payroll() {
           opacity: ghostSC > 0 && ghostExpanded ? 1 : 0,
           overflow: 'hidden',
           transition: 'max-height 0.8s ease, opacity 0.5s ease, margin 0.8s ease, padding 0.8s ease',
-          margin: ghostSC > 0 && ghostExpanded ? '0 16px 10px' : '0 16px',
+          margin: ghostSC > 0 && ghostExpanded ? '-8px 0 0' : '0',
           padding: ghostSC > 0 && ghostExpanded ? '12px 16px' : '0 16px',
           ...glass(true),
           borderRadius: C.radiusSm,
@@ -789,7 +753,7 @@ export default function Payroll() {
         </div>
 
       {/* ── Employee cards ─────────────────────────────────────── */}
-      <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 10, position: 'relative', zIndex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {empPayroll.map(ep => {
           const isExpanded = expandedEmp === ep.emp.id;
           const active = ep.regMinsTotal > 0 || ep.scTotal > 0;
@@ -1008,6 +972,7 @@ export default function Payroll() {
           </div>
         )}
       </div>
+      </div>{/* /page-body */}
 
 
       {/* ── Payslip modal ──────────────────────────────────────── */}
