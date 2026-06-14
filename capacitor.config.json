@@ -9,7 +9,7 @@
   },
   "server": {
     "url": "https://dluca-v2.web.app",
-    "cleartext": true
+    "cleartext": false
   },
   "plugins": {
     "FirebaseAuthentication": {
