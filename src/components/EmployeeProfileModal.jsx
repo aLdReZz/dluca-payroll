@@ -22,6 +22,9 @@ function splitRange(s) {
   const parts = s.split(/\s*[–-]\s*/);
   return parts.length === 2 ? parts : [s];
 }
+
+// Compact OT label: "0h 3m" → "+3m", "3h 23m" → "+3h 23m"
+function otLabel(m) { return '+' + minsToHours(m).replace(/^0h /, ''); }
 function calcMins(inStr, outStr) {
   const i = parseTime(inStr), o = parseTime(outStr);
   if (!i || !o) return 0;
@@ -562,7 +565,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         {isMobile ? (
           <div style={{ background:'var(--bg-2)' }}>
             {/* Universal column header */}
-            <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', justifyItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
+            <div style={{ display:'grid', gridTemplateColumns:'44px 30px 1fr 1fr 66px', gap:10, alignItems:'center', justifyItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
               {['Date','Status','Sched','In/Out','Paid'].map((h) => (
                 <span key={h} style={{ fontSize:8.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.04em', textAlign:'center' }}>{h}</span>
               ))}
@@ -574,7 +577,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', justifyItems:'center', padding:'7px 12px' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'44px 30px 1fr 1fr 66px', gap:10, alignItems:'center', justifyItems:'center', minHeight:46, padding:'4px 10px' }}>
                     <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)', textAlign:'center' }}>{log.date}</span>
                     <span style={{ display:'flex', justifyContent:'center' }}><StatusBadge status={log.status} initial /></span>
                     <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', fontSize:9.5, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', display:'flex', flexDirection:'column', alignItems:'center', lineHeight:1.35 }}>
@@ -586,9 +589,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                     <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
                       <span style={{ fontSize:10.5, fontWeight:700, color: log.paidMins>0?'var(--green)':'var(--text-3)' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
                       {(log.preOTmins>0 || log.postOTmins>0) && (
-                        <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
-                          {log.preOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.preOtKey?null:log.preOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.preOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>+{minsToHours(log.preOTmins)}</span>}
-                          {log.postOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.postOtKey?null:log.postOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.postOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>+{minsToHours(log.postOTmins)}</span>}
+                        <span style={{ display:'flex', alignItems:'center', gap:5 }}>
+                          {log.preOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.preOtKey?null:log.preOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.preOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>{otLabel(log.preOTmins)}</span>}
+                          {log.postOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.postOtKey?null:log.postOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.postOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>{otLabel(log.postOTmins)}</span>}
                         </span>
                       )}
                     </span>
