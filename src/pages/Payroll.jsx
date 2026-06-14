@@ -718,7 +718,6 @@ export default function Payroll() {
               <span className="metric-label">{label}</span>
               <div className="metric-icon" style={{ background: colorBg, color }}>
                 <Icon size={15} />
-                {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ marginLeft: -2 }} /> : <ChevronRight size={10} style={{ marginLeft: -2 }} />)}
               </div>
             </div>
             <div className="metric-value">{val}</div>
