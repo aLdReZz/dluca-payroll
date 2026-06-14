@@ -15,13 +15,12 @@ function minsToHours(m) {
   return min === 0 ? `${h}h` : `${h}h ${min}m`;
 }
 
-// Compact a time range like "4:00 PM – 12:00 AM" → "4p–12a" for tight mobile columns.
-function compactTime(s) {
-  if (!s || s === 'Off' || s === '—' || s === '--') return s;
-  return s
-    .replace(/:00/g, '')
-    .replace(/\s*([AP])M/gi, (_, l) => l.toLowerCase())
-    .replace(/\s*[–-]\s*/g, '–');
+// Split a time range "4:00 PM – 12:00 AM" → ["4:00 PM", "12:00 AM"] so it can
+// stack across two rows; passthrough for "Off" / "—".
+function splitRange(s) {
+  if (!s || s === 'Off' || s === '—' || s === '--') return [s];
+  const parts = s.split(/\s*[–-]\s*/);
+  return parts.length === 2 ? parts : [s];
 }
 function calcMins(inStr, outStr) {
   const i = parseTime(inStr), o = parseTime(outStr);
@@ -563,9 +562,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         {isMobile ? (
           <div style={{ background:'var(--bg-2)' }}>
             {/* Universal column header */}
-            <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
-              {[['Date','left'],['Status','center'],['Sched','left'],['In/Out','left'],['Paid','right']].map(([h,al]) => (
-                <span key={h} style={{ fontSize:8.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.04em', textAlign:al }}>{h}</span>
+            <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', justifyItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
+              {['Date','Status','Sched','In/Out','Paid'].map((h) => (
+                <span key={h} style={{ fontSize:8.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.04em', textAlign:'center' }}>{h}</span>
               ))}
             </div>
             {logs.map((log, i) => {
@@ -575,15 +574,19 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', padding:'7px 12px' }}>
-                    <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)' }}>{log.date}</span>
-                    <span style={{ minWidth:0, display:'flex', justifyContent:'center' }}><StatusBadge status={log.status} initial /></span>
-                    <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', fontSize:10.5, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{compactTime(log.scheduled)}</span>
-                    <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', fontSize:10.5, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{compactTime(log.timeInOut)}</span>
-                    <span style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:1 }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', justifyItems:'center', padding:'7px 12px' }}>
+                    <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)', textAlign:'center' }}>{log.date}</span>
+                    <span style={{ display:'flex', justifyContent:'center' }}><StatusBadge status={log.status} initial /></span>
+                    <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', fontSize:9.5, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', display:'flex', flexDirection:'column', alignItems:'center', lineHeight:1.35 }}>
+                      {splitRange(log.scheduled).map((t,idx) => <span key={idx} style={{ whiteSpace:'nowrap' }}>{t}</span>)}
+                    </span>
+                    <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', fontSize:9.5, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', display:'flex', flexDirection:'column', alignItems:'center', lineHeight:1.35 }}>
+                      {splitRange(log.timeInOut).map((t,idx) => <span key={idx} style={{ whiteSpace:'nowrap' }}>{t}</span>)}
+                    </span>
+                    <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
                       <span style={{ fontSize:10.5, fontWeight:700, color: log.paidMins>0?'var(--green)':'var(--text-3)' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
                       {(log.preOTmins>0 || log.postOTmins>0) && (
-                        <span style={{ display:'flex', flexWrap:'wrap', justifyContent:'flex-end', gap:4 }}>
+                        <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
                           {log.preOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.preOtKey?null:log.preOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.preOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>+{minsToHours(log.preOTmins)}</span>}
                           {log.postOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.postOtKey?null:log.postOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.postOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>+{minsToHours(log.postOTmins)}</span>}
                         </span>
@@ -1165,7 +1168,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       </div>
       )}
       {/* Content */}
-      <div style={{ flex:1, overflowY:'auto', padding:'12px 14px', display:'flex', flexDirection:'column', gap:10, minHeight:0 }}>
+      <div style={{ flex:1, overflowY:'auto', padding: isMobile ? '12px 14px calc(90px + env(safe-area-inset-bottom, 0px))' : '12px 14px', display:'flex', flexDirection:'column', gap:10, minHeight:0 }}>
         {activeTab==='log'     && renderLog()}
         {activeTab==='profile' && renderProfile()}
       </div>
@@ -1182,7 +1185,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         />
       )}
       {isMobile
-        ? <div style={{ position:'fixed', top:0, left:0, right:0, bottom:'calc(72px + env(safe-area-inset-bottom, 0px))', zIndex:2000, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>
+        ? <div style={{ position:'fixed', inset:0, zIndex:90, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>
         : (
           <div style={{ position:'fixed', inset:0, zIndex:2000, background:'rgba(0,0,0,0.6)', backdropFilter:'blur(4px)', display:'flex', alignItems:'center', justifyContent:'center', padding:'20px 16px' }} onClick={onClose}>
             <div onClick={e => e.stopPropagation()}
