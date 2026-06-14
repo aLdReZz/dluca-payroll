@@ -482,7 +482,7 @@ export default function Payroll() {
             ].map(({ label, val, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
               <div key={label} className="metric-card fade-in" style={{ position: 'relative' }}>
                 <div className="metric-header"><span className="metric-label">{label}</span><div className="metric-icon" style={{ background: cl, color: c }}><Icon size={15} /></div></div>
-                <div className="metric-value" style={{ color: c }}>{val}</div>
+                <div className="metric-value">{val}</div>
                 {sub && <div className="metric-sub" style={{ color: c === 'var(--red)' ? 'var(--red)' : 'var(--text-3)' }}>{sub}</div>}
                 {ghost1 !== undefined && (
                   <div className="ghost-tooltip">
@@ -721,7 +721,7 @@ export default function Payroll() {
                 {clickable && (ghostExpanded ? <ChevronDown size={10} style={{ marginLeft: -2 }} /> : <ChevronRight size={10} style={{ marginLeft: -2 }} />)}
               </div>
             </div>
-            <div className="metric-value" style={{ color }}>{val}</div>
+            <div className="metric-value">{val}</div>
           </div>
           );
         })}
