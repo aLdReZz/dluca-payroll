@@ -565,7 +565,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         {isMobile ? (
           <div style={{ background:'var(--bg-2)' }}>
             {/* Universal column header */}
-            <div style={{ display:'grid', gridTemplateColumns:'38px 26px 1fr 1fr 62px', gap:8, alignItems:'center', justifyItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
+            <div style={{ display:'grid', gridTemplateColumns:'38px 26px minmax(0,1fr) minmax(0,1fr) 62px', gap:8, alignItems:'center', justifyItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
               {['Date','Status','Sched','In/Out','Paid'].map((h) => (
                 <span key={h} style={{ fontSize:8.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.04em', textAlign:'center' }}>{h}</span>
               ))}
@@ -577,14 +577,24 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'38px 26px 1fr 1fr 62px', gap:8, alignItems:'center', justifyItems:'center', minHeight:40, padding:'4px 8px' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'38px 26px minmax(0,1fr) minmax(0,1fr) 62px', gap:8, alignItems:'center', justifyItems:'center', minHeight:40, padding:'4px 8px' }}>
                     <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)', textAlign:'center' }}>{log.date}</span>
                     <span style={{ display:'flex', justifyContent:'center' }}><StatusBadge status={log.status} initial /></span>
-                    <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', fontSize:9, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', display:'grid', gridTemplateColumns: splitRange(log.scheduled).length>1?'1fr 1fr':'1fr', gap:3, width:'100%' }}>
-                      {splitRange(log.scheduled).map((t,idx) => <span key={idx} style={{ whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', textAlign:'center' }}>{t}</span>)}
+                    <span style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:9, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', minWidth:0, overflow:'hidden' }}>
+                      {splitRange(log.scheduled).map((t,idx,arr) => (
+                        <React.Fragment key={idx}>
+                          {idx>0 && <span style={{ color:'var(--text-3)' }}>-</span>}
+                          <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', whiteSpace:'nowrap' }}>{t}</span>
+                        </React.Fragment>
+                      ))}
                     </span>
-                    <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', fontSize:9, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', display:'grid', gridTemplateColumns: splitRange(log.timeInOut).length>1?'1fr 1fr':'1fr', gap:3, width:'100%' }}>
-                      {splitRange(log.timeInOut).map((t,idx) => <span key={idx} style={{ whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', textAlign:'center' }}>{t}</span>)}
+                    <span style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:9, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', minWidth:0, overflow:'hidden' }}>
+                      {splitRange(log.timeInOut).map((t,idx,arr) => (
+                        <React.Fragment key={idx}>
+                          {idx>0 && <span style={{ color:'var(--text-3)' }}>-</span>}
+                          <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', whiteSpace:'nowrap' }}>{t}</span>
+                        </React.Fragment>
+                      ))}
                     </span>
                     <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
                       <span style={{ fontSize:10.5, fontWeight:700, color: log.paidMins>0?'var(--green)':'var(--text-3)' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
