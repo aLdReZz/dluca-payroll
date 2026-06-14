@@ -48,6 +48,9 @@ export function AppProvider({ children }) {
   // background — it must not gate the shell. txLoading lets owner pages that
   // read it (Dashboard, Sales, P&L) show a skeleton instead of flashing zeros.
   const [txLoading, setTxLoading]               = useState(true);
+  // true when a Firestore save has failed all retries and hasn't recovered yet —
+  // surfaced to the user so a failed write never looks like a successful one.
+  const [saveError, setSaveError]               = useState(false);
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
   const [scDistribution, setSCDistribution]     = useState(null);
@@ -97,16 +100,26 @@ export function AppProvider({ children }) {
     }
     const q = saveQueuesRef.current[key];
 
-    const doSave = async () => {
+    const doSave = async (attempt = 0) => {
       q.pending = true;
       q.queued = false;
       try {
         await saveToFirestore(key, latestRefsRef.current[key].current);
+        setSaveError(false); // a successful write clears any prior failure state
+        q.pending = false;
+        if (q.queued) doSave(); // another save was requested while this one ran
       } catch (e) {
-        console.warn(`[Firestore] save failed for "${key}":`, e);
+        console.warn(`[Firestore] save failed for "${key}" (attempt ${attempt + 1}):`, e);
+        if (attempt < 3) {
+          // keep pending=true so concurrent edits just queue the latest value;
+          // retry with backoff against the freshest data in latestRefsRef.
+          setTimeout(() => doSave(attempt + 1), 1500 * (attempt + 1));
+        } else {
+          setSaveError(true); // give up after retries — tell the user it didn't save
+          q.pending = false;
+          if (q.queued) doSave(); // a newer change may yet succeed
+        }
       }
-      q.pending = false;
-      if (q.queued) doSave(); // another save was requested while this one ran
     };
 
     if (q.pending) {
@@ -940,7 +953,7 @@ export function AppProvider({ children }) {
       staffRecords: filteredStaffRecords, employees: filteredEmployees, activeEmployees,
       expenses: filteredExpenses, incomeEntries: filteredIncomeEntries,
       otApprovals: filteredOtApprovals, lateForgivenKeys: filteredLateForgivenKeys,
-      loading, txLoading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
+      loading, txLoading, saveError, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
       scDistribution, setSCDistribution,
       clearStaffData: guard(clearStaffData),
       importTransactions: guard(importTransactions),

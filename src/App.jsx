@@ -166,6 +166,24 @@ const Placeholder = ({ name }) => (
   </div>
 );
 
+// Global banner shown when a Firestore save has failed all retries — so a failed
+// write is never mistaken for a successful one. Auto-clears on the next save.
+function SaveErrorBanner() {
+  const { saveError } = useApp();
+  if (!saveError) return null;
+  return (
+    <div style={{
+      position: 'fixed', top: 0, left: 0, right: 0, zIndex: 1500,
+      background: '#f08080', color: '#3a0d0d',
+      padding: 'calc(env(safe-area-inset-top, 0px) + 8px) 16px 8px',
+      fontSize: 12.5, fontWeight: 700, textAlign: 'center',
+      boxShadow: '0 2px 12px rgba(0,0,0,0.35)',
+    }}>
+      ⚠ Couldn't save your latest changes — check your connection. We'll retry automatically.
+    </div>
+  );
+}
+
 const OWNER_BOTTOM_NAV = [
   { label: 'Dashboard',  icon: LayoutDashboard, to: '/' },
   { label: 'Sales',      icon: BarChart2,        to: '/sales' },
@@ -256,6 +274,7 @@ function ProtectedApp() {
 
   return (
     <div className="app-layout">
+      <SaveErrorBanner />
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
 
       <main className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
