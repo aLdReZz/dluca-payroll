@@ -53,19 +53,19 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
         disabled={disabled}
         onClick={() => !disabled && setOpen(o => !o)}
         style={{
-          width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '10px 14px', borderRadius: 'var(--radius)',
+          width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2,
+          padding: '6px 7px', borderRadius: 'var(--radius-sm)',
           background: disabled ? 'rgba(255,255,255,0.03)' : 'var(--surface)',
           border: `1px solid ${open ? 'var(--accent)' : 'var(--border)'}`,
           color: value ? 'var(--text-1)' : 'var(--text-3)',
-          fontSize: 13, fontWeight: value ? 600 : 400,
+          fontSize: 11, fontWeight: value ? 600 : 400,
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.45 : 1,
           transition: 'all 0.15s', textAlign: 'left',
         }}
       >
-        <span>{value || placeholder}</span>
-        <ChevronDown size={14} style={{ flexShrink: 0, color: 'var(--text-3)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value || placeholder}</span>
+        <ChevronDown size={11} style={{ flexShrink: 0, color: 'var(--text-3)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
       </button>
 
       {open && (
@@ -78,7 +78,7 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
           <div
             onClick={() => handleSelect('')}
             style={{
-              padding: '10px 14px', fontSize: 12, color: 'var(--text-3)',
+              padding: '7px 10px', fontSize: 11.5, color: 'var(--text-3)',
               cursor: 'pointer', borderBottom: '1px solid var(--border)',
               background: !value ? 'var(--surface-2)' : 'transparent',
             }}
@@ -88,7 +88,7 @@ function TimeSelect({ value, onChange, options, placeholder = '— Off —', dis
               key={opt}
               onClick={() => handleSelect(opt)}
               style={{
-                padding: '10px 14px', fontSize: 13, fontWeight: 500,
+                padding: '7px 10px', fontSize: 11.5, fontWeight: 500,
                 color: value === opt ? 'var(--accent)' : 'var(--text-1)',
                 background: value === opt ? 'var(--accent-light)' : 'transparent',
                 cursor: 'pointer', transition: 'background 0.1s',
@@ -1256,33 +1256,33 @@ export default function Attendance() {
       {/* Edit Schedule Modal */}
       {editingScheduleEmp && (
         <div className="modal-overlay" onClick={() => setEditingScheduleEmp(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, width: '100%' }}>
-            
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, width: '100%', padding: 16 }}>
+
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
               <div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>
                   Edit Schedule — This Week Only
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
+                <div style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
                   {getEmployeeDisplayName(editingScheduleEmp)} · {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
                 </div>
               </div>
               <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)} style={{ marginLeft: 8, flexShrink: 0 }}>
-                <XCircle size={20} />
+                <XCircle size={18} />
               </button>
             </div>
-            <p style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 20, marginTop: 6 }}>
+            <p style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 10, marginTop: 4 }}>
               Leave In Time blank to mark that day as day off.
             </p>
 
             <form onSubmit={handleSaveSchedule}>
               {/* Column headers */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '54px 40px 1fr 1fr 38px',
-                gap: '0 6px', fontSize: 10, fontWeight: 700,
+                display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                gap: '0 5px', fontSize: 9, fontWeight: 700,
                 color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em',
-                paddingBottom: 8, borderBottom: '1px solid var(--border)', marginBottom: 8,
+                paddingBottom: 6, borderBottom: '1px solid var(--border)', marginBottom: 6,
                 textAlign: 'center',
               }}>
                 <div style={{ textAlign: 'left' }}>Date</div>
@@ -1293,7 +1293,7 @@ export default function Attendance() {
               </div>
 
               {/* Day rows */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 10 }}>
                 {(() => {
                   let weeklyTotal = 0;
                   const dayEls = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => {
@@ -1313,20 +1313,20 @@ export default function Attendance() {
                     const durText = dayMins > 0 ? (dayMins / 60).toFixed(1) + 'h' : '';
                     return (
                       <div key={day} style={{
-                        display: 'grid', gridTemplateColumns: '54px 40px 1fr 1fr 38px',
-                        gap: '0 6px', alignItems: 'center',
-                        padding: '6px 10px', borderRadius: 'var(--radius)',
+                        display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                        gap: '0 5px', alignItems: 'center',
+                        padding: '4px 7px', borderRadius: 'var(--radius-sm)',
                         background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
                         border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,
                         transition: 'all 0.2s',
                       }}>
                         <div style={{
-                          fontSize: 11, fontWeight: 600,
+                          fontSize: 9.5, fontWeight: 600,
                           color: hasIn ? 'var(--text-2)' : 'var(--text-3)',
                           textAlign: 'left',
                         }}>{format(dayDate, 'MMM dd')}</div>
                         <div style={{
-                          fontSize: 13, fontWeight: 700,
+                          fontSize: 11.5, fontWeight: 700,
                           color: hasIn ? 'var(--text-1)' : 'var(--text-3)',
                           textAlign: 'left',
                         }}>{day}</div>
@@ -1357,9 +1357,9 @@ export default function Attendance() {
                   const totalText = weeklyTotal > 0 ? (weeklyTotal / 60).toFixed(1) + 'h' : '';
                   const totalEl = (
                     <div key="total" style={{
-                      display: 'grid', gridTemplateColumns: '54px 40px 1fr 1fr 38px',
-                      gap: '0 6px', alignItems: 'center',
-                      padding: '6px 10px', borderRadius: 'var(--radius)',
+                      display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                      gap: '0 5px', alignItems: 'center',
+                      padding: '4px 7px', borderRadius: 'var(--radius-sm)',
                       borderTop: '1px solid var(--border)',
                     }}>
                       <div />
