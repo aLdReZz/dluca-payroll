@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, startTransition } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
@@ -44,6 +44,10 @@ export function AppProvider({ children }) {
   const [stockLogs, setStockLogs]               = useState([]);
   const [recipes, setRecipes]                   = useState([]);
   const [loading, setLoading]                   = useState(true);
+  // Heavy POS data (transactions/lineItems) loads AFTER first paint, in the
+  // background — it must not gate the shell. txLoading lets owner pages that
+  // read it (Dashboard, Sales, P&L) show a skeleton instead of flashing zeros.
+  const [txLoading, setTxLoading]               = useState(true);
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
   const [scDistribution, setSCDistribution]     = useState(null);
@@ -117,6 +121,7 @@ export function AppProvider({ children }) {
     if (!user) {
       hasSyncedRef.current = false;
       setLoading(true);
+      setTxLoading(true);
       loadingRef.current = true;
       syncingRef.current = false;
       dataLoadOkRef.current = false;
@@ -143,8 +148,6 @@ export function AppProvider({ children }) {
         promise: Promise.allSettled([
           getFromFirestore('employees'),
           getFromFirestore('staffRecords'),
-          getFromFirestore('transactions'),
-          getFromFirestore('lineItems'),
           getFromFirestore('expenses'),
           getFromFirestore('incomeEntries'),
           getFromFirestore('otApprovals'),
@@ -166,14 +169,25 @@ export function AppProvider({ children }) {
     syncingRef.current = true;
 
     async function applyData() {
+      // Owner-only: kick off the heavy POS reads (chunked transactions +
+      // lineItems) concurrently with the essential reads. They DON'T gate the
+      // shell — they're applied in the background below. Staff never touch this
+      // data (filteredTransactions is [] for staff), so we skip the reads
+      // entirely for them.
+      const heavyPromise = isStaff ? null : Promise.allSettled([
+        getFromFirestore('transactions'),
+        getFromFirestore('lineItems'),
+      ]);
+      if (isStaff) setTxLoading(false);
+
       try {
         const results = await fetchPromiseRef.current.promise;
 
-        const [empData, staffData, txData, liData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
+        const [empData, staffData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
           results.map(r => r.status === 'fulfilled' ? r.value : null);
 
         // Log any individual fetch failures
-        const keys = ['employees','staffRecords','transactions','lineItems','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
+        const keys = ['employees','staffRecords','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
         results.forEach((r, i) => {
           if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
         });
@@ -258,8 +272,6 @@ export function AppProvider({ children }) {
               saveToFirestore('staffRecords', merged).catch(() => {});
             }
           })();
-          if (txData?.length)     startTransition(() => setTransactions(txData));
-          if (liData?.length)     startTransition(() => setLineItems(liData));
           if (expData?.length)    setExpenses(expData);
           if (incData?.length)    setIncomeEntries(incData);
           if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
@@ -283,6 +295,26 @@ export function AppProvider({ children }) {
         // effects, which see hasSyncedRef=false and no-op) settle BEFORE we
         // arm saving. Arming via the ref does not re-run the write effects.
         setTimeout(() => { hasSyncedRef.current = true; syncingRef.current = false; }, 100);
+      }
+
+      // ─── Background: heavy POS data (owner only) ───────────────
+      // transactions + lineItems are excluded from the write effects (they're
+      // written directly via importTransactions), so applying them here — even
+      // after saving is armed — never triggers a save-back.
+      if (heavyPromise) {
+        try {
+          const [txR, liR] = await heavyPromise;
+          const txData = txR.status === 'fulfilled' ? txR.value : null;
+          const liData = liR.status === 'fulfilled' ? liR.value : null;
+          startTransition(() => {
+            if (txData?.length) setTransactions(txData);
+            if (liData?.length) setLineItems(liData);
+          });
+        } catch (e) {
+          console.warn('[App] Heavy POS data load failed:', e);
+        } finally {
+          setTxLoading(false);
+        }
       }
     }
     applyData();
@@ -832,28 +864,46 @@ export function AppProvider({ children }) {
   }
 
   // ─── Staff employee resolution ─────────────────────────────────
-  const staffEmployee = isStaff ? employees.find(e => e.id === employeeId) : null;
+  const staffEmployee = useMemo(
+    () => (isStaff ? employees.find(e => e.id === employeeId) : null),
+    [isStaff, employees, employeeId]
+  );
   const staffName = getEmployeeMatchKey(staffEmployee);
   const staffFullName = getEmployeeDisplayName(staffEmployee);
 
   // ─── Role-filtered state (staff sees only own data, owner sees all) ──
-  const filteredEmployees   = isStaff ? (staffEmployee ? [staffEmployee] : []) : employees;
+  // Memoized so these list scans don't re-run on every provider render — only
+  // when their underlying data (or the viewer's role) actually changes.
+  const filteredEmployees = useMemo(
+    () => (isStaff ? (staffEmployee ? [staffEmployee] : []) : employees),
+    [isStaff, staffEmployee, employees]
+  );
   // Active roster (archived excluded) — use this for payroll, attendance entry, exports, linking.
-  const activeEmployees     = filteredEmployees.filter(e => e.active !== false);
-  const filteredStaffRecords = isStaff ? staffRecords.filter(r => r.staff === staffName) : staffRecords;
+  const activeEmployees = useMemo(
+    () => filteredEmployees.filter(e => e.active !== false),
+    [filteredEmployees]
+  );
+  const filteredStaffRecords = useMemo(
+    () => (isStaff ? staffRecords.filter(r => r.staff === staffName) : staffRecords),
+    [isStaff, staffRecords, staffName]
+  );
 
-  const filteredOtApprovals = isStaff ? Object.fromEntries(
-    Object.entries(otApprovals).filter(([key]) => key.startsWith(`${staffName}_`))
-  ) : otApprovals;
+  const filteredOtApprovals = useMemo(
+    () => (isStaff
+      ? Object.fromEntries(Object.entries(otApprovals).filter(([key]) => key.startsWith(`${staffName}_`)))
+      : otApprovals),
+    [isStaff, otApprovals, staffName]
+  );
 
-  const filteredLateForgivenKeys = isStaff
-    ? lateForgivenKeys.filter(k => k.startsWith(`${staffName}_`))
-    : lateForgivenKeys;
+  const filteredLateForgivenKeys = useMemo(
+    () => (isStaff ? lateForgivenKeys.filter(k => k.startsWith(`${staffName}_`)) : lateForgivenKeys),
+    [isStaff, lateForgivenKeys, staffName]
+  );
 
-  const filteredTransactions = isStaff ? [] : transactions;
-  const filteredLineItems    = isStaff ? [] : lineItems;
-  const filteredExpenses     = isStaff ? [] : expenses;
-  const filteredIncomeEntries = isStaff ? [] : incomeEntries;
+  const filteredTransactions  = useMemo(() => (isStaff ? [] : transactions),  [isStaff, transactions]);
+  const filteredLineItems     = useMemo(() => (isStaff ? [] : lineItems),     [isStaff, lineItems]);
+  const filteredExpenses      = useMemo(() => (isStaff ? [] : expenses),      [isStaff, expenses]);
+  const filteredIncomeEntries = useMemo(() => (isStaff ? [] : incomeEntries), [isStaff, incomeEntries]);
 
   // ─── Per-employee attendance sync (for Firestore rule enforcement) ──
   const filteredStaffRef = useRef(filteredStaffRecords);
@@ -890,7 +940,7 @@ export function AppProvider({ children }) {
       staffRecords: filteredStaffRecords, employees: filteredEmployees, activeEmployees,
       expenses: filteredExpenses, incomeEntries: filteredIncomeEntries,
       otApprovals: filteredOtApprovals, lateForgivenKeys: filteredLateForgivenKeys,
-      loading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
+      loading, txLoading, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
       scDistribution, setSCDistribution,
       clearStaffData: guard(clearStaffData),
       importTransactions: guard(importTransactions),

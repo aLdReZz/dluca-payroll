@@ -12,7 +12,6 @@ import { useUserRole } from './context/UserRoleContext';
 const Dashboard       = React.lazy(() => import('./pages/Dashboard'));
 const SalesTracking   = React.lazy(() => import('./pages/SalesTracking'));
 const Attendance      = React.lazy(() => import('./pages/Attendance'));
-const AttendanceTest  = React.lazy(() => import('./pages/AttendanceTest'));
 const Payroll         = React.lazy(() => import('./pages/Payroll'));
 const Login           = React.lazy(() => import('./pages/Login'));
 const MyAttendance    = React.lazy(() => import('./pages/MyAttendance'));
@@ -196,7 +195,6 @@ function OwnerRoutes() {
       <Route path="/accounting/pnl"            element={<AccountingPnL />} />
       <Route path="/accounting/accounts"       element={<AccountingAccounts />} />
       <Route path="/attendance"                element={<Attendance />} />
-      <Route path="/attendance-test"           element={<AttendanceTest />} />
       <Route path="/payroll"                   element={<Payroll />} />
 	            <Route path="/settings/users"            element={<UserManagement />} />
       <Route path="*"                          element={<Navigate to="/" replace />} />
@@ -224,28 +222,31 @@ function ProtectedApp() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
 
-  // Preload all page chunks silently after app is ready, so navigation is instant
+  // Preload only the chunks this role can actually reach, so navigation is
+  // instant without staff downloading owner-only pages (and vice versa).
   useEffect(() => {
     const id = setTimeout(() => {
-      import('./pages/Dashboard');
-      import('./pages/SalesTracking');
-      import('./pages/Attendance');
-      import('./pages/AttendanceTest');
-      import('./pages/Payroll');
-      import('./pages/UserManagement');
-      import('./pages/Pricelist');
-      import('./pages/StockSupplies');
-      import('./pages/Costing');
-      import('./pages/AccountingTransactions');
-      import('./pages/AccountingPnL');
-      import('./pages/AccountingAccounts');
-      import('./pages/BankRegister');
-      import('./pages/MyAttendance');
-      import('./pages/MyPayslips');
-      import('./pages/MyProfile');
+      if (isStaff) {
+        import('./pages/MyAttendance');
+        import('./pages/MyPayslips');
+        import('./pages/MyProfile');
+      } else {
+        import('./pages/Dashboard');
+        import('./pages/SalesTracking');
+        import('./pages/Attendance');
+        import('./pages/Payroll');
+        import('./pages/UserManagement');
+        import('./pages/Pricelist');
+        import('./pages/StockSupplies');
+        import('./pages/Costing');
+        import('./pages/AccountingTransactions');
+        import('./pages/AccountingPnL');
+        import('./pages/AccountingAccounts');
+        import('./pages/BankRegister');
+      }
     }, 1000);
     return () => clearTimeout(id);
-  }, []);
+  }, [isStaff]);
 
   if (!user) return <Navigate to="/login" replace />;
   if (roleLoading) return <SplashScreen />;

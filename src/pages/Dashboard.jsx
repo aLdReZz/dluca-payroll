@@ -230,7 +230,7 @@ function buildAvgTxData(transactions, start, end) {
 
 // ─── Dashboard ────────────────────────────────────────────────
 export default function Dashboard() {
-  const { transactions, lineItems } = useApp();
+  const { transactions, lineItems, txLoading } = useApp();
   const [rangeKey, setRangeKey] = useState('this_month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -260,6 +260,17 @@ export default function Dashboard() {
   const hourlyData  = useMemo(() => buildHourlyData(filteredTx), [filteredTx]);
   const dayData     = useMemo(() => buildDayData(filteredTx), [filteredTx]);
   const avgTxData   = useMemo(() => buildAvgTxData(filteredTx, start, end), [filteredTx, start, end]);
+
+  // Bar-color thresholds — computed once, not re-reduced inside each chart's
+  // per-bar .map() (which was O(n²) on every render).
+  const hourlyAvg = useMemo(
+    () => (hourlyData.length ? hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length : 0),
+    [hourlyData]
+  );
+  const dayAvg = useMemo(
+    () => (dayData.length ? dayData.reduce((s, d) => s + d.sales, 0) / dayData.length : 0),
+    [dayData]
+  );
 
   // Dine-in vs Takeout
   const orderTypeData = useMemo(() => {
@@ -332,6 +343,9 @@ export default function Dashboard() {
   const avgTx = totalTx ? metrics.grossSales / totalTx : 0;
 
   const isEmpty = filteredTx.length === 0;
+  // POS data streams in after first paint — distinguish "still loading" from
+  // "genuinely no data" so the dashboard shows a spinner, not a false empty state.
+  const isLoadingTx = txLoading && transactions.length === 0;
 
   return (
     <div>
@@ -368,7 +382,17 @@ export default function Dashboard() {
             sub={`Avg ${peso(avgTx)} / order`} />
         </div>
 
-        {isEmpty && (
+        {isEmpty && isLoadingTx && (
+          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+            <div style={{ fontSize: 40, marginBottom: 12 }}>⏳</div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>Loading sales data…</div>
+            <div style={{ color: 'var(--text-2)', fontSize: 13 }}>
+              Crunching your transactions — this only takes a moment.
+            </div>
+          </div>
+        )}
+
+        {isEmpty && !isLoadingTx && (
           <div className="card" style={{ textAlign: 'center', padding: 48 }}>
             <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No sales data yet</div>
@@ -463,12 +487,11 @@ export default function Dashboard() {
                     <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <ReferenceLine y={hourlyData.length ? hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length : 0} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
+                    <ReferenceLine y={hourlyAvg} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
                     <Bar dataKey="count" name="Orders" radius={[4,4,0,0]} activeBar={{ fill: '#7df0d5', fillOpacity: 1 }}>
-                      {hourlyData.map((entry, i) => {
-                        const avg = hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length;
-                        return <Cell key={i} fill={entry.count >= avg ? 'url(#gradHours)' : 'url(#gradHoursDim)'} />;
-                      })}
+                      {hourlyData.map((entry, i) => (
+                        <Cell key={i} fill={entry.count >= hourlyAvg ? 'url(#gradHours)' : 'url(#gradHoursDim)'} />
+                      ))}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
@@ -508,12 +531,11 @@ export default function Dashboard() {
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip content={<PesoTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <ReferenceLine y={dayData.reduce((s, d) => s + d.sales, 0) / dayData.length} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
+                    <ReferenceLine y={dayAvg} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
                     <Bar dataKey="sales" name="Sales" radius={[4,4,0,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }}>
-                      {dayData.map((entry, i) => {
-                        const avg = dayData.reduce((s, d) => s + d.sales, 0) / dayData.length;
-                        return <Cell key={i} fill={entry.sales >= avg ? 'url(#gradDays)' : 'url(#gradDaysDim)'} />;
-                      })}
+                      {dayData.map((entry, i) => (
+                        <Cell key={i} fill={entry.sales >= dayAvg ? 'url(#gradDays)' : 'url(#gradDaysDim)'} />
+                      ))}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
