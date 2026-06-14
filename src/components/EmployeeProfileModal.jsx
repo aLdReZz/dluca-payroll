@@ -549,57 +549,54 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         </div>
         
         {isMobile ? (
-          <div style={{ display:'flex', flexDirection:'column', gap:12, padding:'14px', background:'var(--bg-2)' }}>
+          <div style={{ display:'flex', flexDirection:'column', background:'var(--bg-2)' }}>
             {logs.map((log, i) => {
               const isEditSched = editingCell?.dateStr===log.dateStr && editingCell?.field==='schedule';
               const isEditAttn  = editingCell?.dateStr===log.dateStr && editingCell?.field==='attendance';
+              const editing = isEditSched || isEditAttn;
+              const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
               return (
-                <div key={i} style={{ background:'var(--surface-2)', padding:'12px', borderRadius:'12px', border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:10 }}>
-                  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-                    <div style={{ fontSize:13, fontWeight:700, color:'var(--text-1)' }}>{log.date}</div>
-                    <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                      <div style={{ fontSize:10, fontWeight:600, color:'var(--text-3)' }}>
-                        <span>{log.schedMins>0 ? minsToHours(log.schedMins) : '—'}</span>
-                        <span style={{ margin:'0 4px', opacity:0.3 }}>|</span>
-                        <span style={{ color:log.paidMins>0?'var(--green)':'inherit' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
-                      </div>
-                      <StatusBadge status={log.status} />
-                    </div>
+                <div key={i} style={{ borderTop: i ? '1px solid var(--glass-border)' : 'none', padding:'7px 12px', display:'flex', flexDirection:'column', gap: editing ? 8 : 3 }}>
+                  {/* date · status · OT · paid */}
+                  <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                    <span style={{ fontSize:11, fontWeight:700, color:'var(--text-1)', width:42, flexShrink:0 }}>{log.date}</span>
+                    <StatusBadge status={log.status} />
+                    <span style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:8 }}>
+                      {log.preOTmins > 0 && <span onClick={() => setExpandedOT(expandedOT===log.preOtKey?null:log.preOtKey)} style={{ fontSize:9.5, fontWeight:700, color: log.preOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer' }}>+{minsToHours(log.preOTmins)}</span>}
+                      {log.postOTmins > 0 && <span onClick={() => setExpandedOT(expandedOT===log.postOtKey?null:log.postOtKey)} style={{ fontSize:9.5, fontWeight:700, color: log.postOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer' }}>+{minsToHours(log.postOTmins)}</span>}
+                      <span style={{ fontSize:11, fontWeight:700, color: log.paidMins>0?'var(--green)':'var(--text-3)' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
+                    </span>
                   </div>
-                  
-                  <div style={{ display:'grid', gridTemplateColumns:(isEditSched||isEditAttn)?'1fr':'1fr 1fr', gap:10 }}>
-                    <div style={{ background:'var(--bg-1)', padding:'10px', borderRadius:'8px', border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:isEditSched?8:0, cursor:'pointer' }} onClick={() => !isEditSched && openEdit(log,'schedule')}>
-                      {!isEditSched ? (
-                        <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
-                          <div style={{ fontSize:10, color:'var(--text-3)', fontWeight:700, textTransform:'uppercase' }}>Scheduled</div>
-                          <div style={{ fontSize:12, color:'var(--accent)' }}>{log.scheduled}</div>
-                        </div>
-                      ) : (
-                        <>
-                          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-                            <div style={{ fontSize:11, color:'var(--text-3)', fontWeight:600 }}>Scheduled</div>
-                          </div>
-                          {renderEditSched(log)}
-                        </>
-                      )}
-                    </div>
 
-                    <div style={{ background:'var(--bg-1)', padding:'10px', borderRadius:'8px', border:'1px solid var(--glass-border)', display:'flex', flexDirection:'column', gap:isEditAttn?8:0, cursor:'pointer' }} onClick={() => !isEditAttn && openEdit(log,'attendance')}>
-                      {!isEditAttn ? (
-                        <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
-                          <div style={{ fontSize:10, color:'var(--text-3)', fontWeight:700, textTransform:'uppercase' }}>Time In/Out</div>
-                          <div style={{ fontSize:12, color:log.timeInOut==='—'?'var(--text-3)':'var(--accent)', fontWeight:log.timeInOut==='—'?400:600 }}>{log.timeInOut}</div>
-                        </div>
-                      ) : (
-                        <>
-                          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-                            <div style={{ fontSize:11, color:'var(--text-3)', fontWeight:600 }}>Time In/Out</div>
-                          </div>
-                          {renderEditAttn(log)}
-                        </>
-                      )}
+                  {otOpen && (() => {
+                    const key = expandedOT;
+                    const approved = (key===log.preOtKey?log.preOtStatus:log.postOtStatus)==='approved';
+                    return (
+                      <div style={{ display:'flex', gap:6 }}>
+                        {approved
+                          ? <button onClick={() => { rejectOT(key); setExpandedOT(null); }} style={{ padding:'3px 10px', background:'rgba(96,165,250,0.1)', border:'1px solid rgba(96,165,250,0.3)', borderRadius:6, color:'#60a5fa', fontSize:10, fontWeight:700, cursor:'pointer' }}>Reject OT</button>
+                          : <button onClick={() => { approveOT(key); setExpandedOT(null); }} style={{ padding:'3px 10px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:6, color:'var(--green)', fontSize:10, fontWeight:700, cursor:'pointer' }}>Approve OT</button>}
+                      </div>
+                    );
+                  })()}
+
+                  {/* sched + in/out (tap to edit) */}
+                  {!editing ? (
+                    <div style={{ display:'flex', gap:14 }}>
+                      <div onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', display:'flex', alignItems:'baseline', gap:5, minWidth:0 }}>
+                        <span style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', flexShrink:0 }}>Sched</span>
+                        <span style={{ fontSize:11, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{log.scheduled}</span>
+                      </div>
+                      <div onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', display:'flex', alignItems:'baseline', gap:5, minWidth:0 }}>
+                        <span style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', flexShrink:0 }}>In/Out</span>
+                        <span style={{ fontSize:11, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{log.timeInOut}</span>
+                      </div>
                     </div>
-                  </div>
+                  ) : isEditSched ? (
+                    <div><div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:4 }}>Scheduled</div>{renderEditSched(log)}</div>
+                  ) : (
+                    <div><div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:4 }}>Time In/Out</div>{renderEditAttn(log)}</div>
+                  )}
                 </div>
               );
             })}
