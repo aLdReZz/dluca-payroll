@@ -563,8 +563,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         {isMobile ? (
           <div style={{ background:'var(--bg-2)' }}>
             {/* Universal column header */}
-            <div style={{ display:'grid', gridTemplateColumns:'42px 36px 1fr 1fr 56px', gap:6, alignItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
-              {[['Date','left'],['Status','left'],['Sched','left'],['In/Out','left'],['Paid','right']].map(([h,al]) => (
+            <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', padding:'6px 12px', background:'var(--surface-2)', borderBottom:'1px solid var(--glass-border)', position:'sticky', top:0, zIndex:1 }}>
+              {[['Date','left'],['Status','center'],['Sched','left'],['In/Out','left'],['Paid','right']].map(([h,al]) => (
                 <span key={h} style={{ fontSize:8.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.04em', textAlign:al }}>{h}</span>
               ))}
             </div>
@@ -575,9 +575,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'42px 36px 1fr 1fr 56px', gap:6, alignItems:'center', padding:'7px 12px' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'46px 32px 1fr 1fr 56px', gap:12, alignItems:'center', padding:'7px 12px' }}>
                     <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)' }}>{log.date}</span>
-                    <span style={{ minWidth:0 }}><StatusBadge status={log.status} initial /></span>
+                    <span style={{ minWidth:0, display:'flex', justifyContent:'center' }}><StatusBadge status={log.status} initial /></span>
                     <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', fontSize:10.5, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{compactTime(log.scheduled)}</span>
                     <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', fontSize:10.5, color: log.timeInOut==='—'?'var(--text-3)':'var(--accent)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{compactTime(log.timeInOut)}</span>
                     <span style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:1 }}>
@@ -1182,7 +1182,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         />
       )}
       {isMobile
-        ? <div style={{ position:'fixed', inset:0, zIndex:2000, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>
+        ? <div style={{ position:'fixed', top:0, left:0, right:0, bottom:'calc(72px + env(safe-area-inset-bottom, 0px))', zIndex:2000, background:'var(--bg-2)', display:'flex', flexDirection:'column', overflow:'hidden' }}>{inner}</div>
         : (
           <div style={{ position:'fixed', inset:0, zIndex:2000, background:'rgba(0,0,0,0.6)', backdropFilter:'blur(4px)', display:'flex', alignItems:'center', justifyContent:'center', padding:'20px 16px' }} onClick={onClose}>
             <div onClick={e => e.stopPropagation()}
