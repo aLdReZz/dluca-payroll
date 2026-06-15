@@ -108,32 +108,85 @@ function parseHmmA(v) {
   const ap = String(v).match(/(AM|PM)/i);
   return { digits: String(v).replace(/\s*(AM|PM)/i, '').trim(), ampm: ap ? ap[1].toUpperCase() : 'AM' };
 }
-// Format raw typed digits ("1045") into "10:45" as the user types.
-function formatTimeDigits(raw) {
-  const d = String(raw).replace(/\D/g, '').slice(0, 4);
-  if (d.length <= 2) return d;
-  return d.slice(0, d.length - 2) + ':' + d.slice(-2);
-}
-// Numeric time entry + AM/PM toggle. Emits "h:mm a" (or "" when cleared) so the
-// existing save logic (calcMins / parse 'h:mm a') is unchanged. inputMode=numeric
-// opens the number keypad on mobile; AM/PM is a toggle, never free-typed.
-function TimeFieldNumeric({ value, onChange }) {
-  const { digits, ampm } = parseHmmA(value);
-  const emit = (d, ap) => { const dd = d.trim(); onChange(dd ? `${dd} ${ap}` : ''); };
+// ─── Scroll-wheel column (iOS-style time scrubber) ──────────────────────────
+const WHEEL_ITEM = 34, WHEEL_VISIBLE = 3;
+function Wheel({ items, value, onChange, width = 46 }) {
+  const ref = useRef(null);
+  const settle = useRef(null);
+  const programmatic = useRef(false);
+  const idx = Math.max(0, items.indexOf(value));
+
+  // Center the selected item on mount / external value change (not while the
+  // user is scrolling — that path reads the value instead).
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const target = idx * WHEEL_ITEM;
+    if (Math.abs(el.scrollTop - target) > 1) {
+      programmatic.current = true;
+      el.scrollTop = target;
+      setTimeout(() => { programmatic.current = false; }, 80);
+    }
+  }, [idx]);
+
+  const onScroll = () => {
+    if (programmatic.current) return;
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      const el = ref.current; if (!el) return;
+      const i = Math.min(items.length - 1, Math.max(0, Math.round(el.scrollTop / WHEEL_ITEM)));
+      if (items[i] !== value) onChange(items[i]);
+    }, 90);
+  };
+
+  const tapTo = (i) => {
+    const el = ref.current; if (!el) return;
+    programmatic.current = true;
+    el.scrollTo({ top: i * WHEEL_ITEM, behavior: 'smooth' });
+    setTimeout(() => { programmatic.current = false; }, 300);
+    if (items[i] !== value) onChange(items[i]);
+  };
+
   return (
-    <div style={{ display:'flex', alignItems:'center', gap:4 }}>
-      <input
-        type="text" inputMode="numeric" pattern="[0-9]*"
-        value={digits}
-        onChange={e => emit(formatTimeDigits(e.target.value), ampm)}
-        placeholder="0:00"
-        style={{ width:56, padding:'7px 6px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:13, fontWeight:600, outline:'none', textAlign:'center' }}
-      />
-      <div style={{ display:'flex', background:'var(--surface-2)', borderRadius:8, border:'1px solid var(--glass-border)', overflow:'hidden', flexShrink:0 }}>
-        {['AM','PM'].map(p => (
-          <button key={p} type="button" onClick={() => emit(digits, p)}
-            style={{ padding:'7px 9px', border:'none', cursor:'pointer', fontSize:11, fontWeight:700,
-              background: ampm === p ? 'var(--accent)' : 'transparent',
+    <div style={{ position: 'relative', height: WHEEL_ITEM * WHEEL_VISIBLE, width }}>
+      <div style={{ position: 'absolute', top: WHEEL_ITEM, height: WHEEL_ITEM, left: 0, right: 0, background: 'var(--accent-light)', borderRadius: 8, pointerEvents: 'none' }} />
+      <div ref={ref} className="hide-scrollbar" onScroll={onScroll}
+        style={{ height: '100%', overflowY: 'scroll', scrollSnapType: 'y mandatory', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain', position: 'relative' }}>
+        <div style={{ height: WHEEL_ITEM }} />
+        {items.map((it, i) => (
+          <div key={it} onClick={() => tapTo(i)}
+            style={{ height: WHEEL_ITEM, display: 'flex', alignItems: 'center', justifyContent: 'center', scrollSnapAlign: 'center', cursor: 'pointer',
+              fontSize: it === value ? 16 : 13, fontWeight: it === value ? 700 : 400,
+              color: it === value ? 'var(--accent)' : 'var(--text-3)', transition: 'font-size 0.1s, color 0.1s' }}>
+            {it}
+          </div>
+        ))}
+        <div style={{ height: WHEEL_ITEM }} />
+      </div>
+    </div>
+  );
+}
+
+const HOUR_ITEMS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const MIN_ITEMS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+// Time scrubber: hour + minute scroll wheels and an AM/PM toggle. Emits "h:mm a"
+// so the existing save logic (calcMins / parse 'h:mm a') is unchanged.
+function TimeFieldWheel({ value, onChange }) {
+  const { digits, ampm } = parseHmmA(value);
+  const [h, m] = digits ? digits.split(':') : ['', ''];
+  const hour = h || '12';
+  const minute = (m || '00').padStart(2, '0');
+  const emit = (hh, mm, ap) => onChange(`${hh}:${mm} ${ap}`);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+      <Wheel items={HOUR_ITEMS} value={hour} onChange={hh => emit(hh, minute, ampm)} width={40} />
+      <span style={{ color: 'var(--text-3)', fontWeight: 700, fontSize: 16 }}>:</span>
+      <Wheel items={MIN_ITEMS} value={minute} onChange={mm => emit(hour, mm, ampm)} width={44} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginLeft: 6 }}>
+        {['AM', 'PM'].map(p => (
+          <button key={p} type="button" onClick={() => emit(hour, minute, p)}
+            style={{ padding: '5px 9px', border: 'none', borderRadius: 7, cursor: 'pointer', fontSize: 11, fontWeight: 700,
+              background: ampm === p ? 'var(--accent)' : 'var(--surface-2)',
               color: ampm === p ? '#fff' : 'var(--text-3)' }}>{p}</button>
         ))}
       </div>
@@ -572,10 +625,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   const renderEditAttn = (log) => (
     <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
-      <div style={{ display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
-        <TimeFieldNumeric value={editInTime} onChange={setEditInTime} />
-        <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
-        <TimeFieldNumeric value={editOutTime} onChange={setEditOutTime} />
+      <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+          <span style={{ width:26, fontSize:9.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', flexShrink:0 }}>In</span>
+          <TimeFieldWheel value={editInTime} onChange={setEditInTime} />
+        </div>
+        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+          <span style={{ width:26, fontSize:9.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', flexShrink:0 }}>Out</span>
+          <TimeFieldWheel value={editOutTime} onChange={setEditOutTime} />
+        </div>
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:6 }}>
         <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
