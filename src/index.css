@@ -817,6 +817,14 @@ select.input optgroup {
   .date-range-presets .date-range-option { font-size: 11px; padding: 6px 10px; }
   .date-range-calendar { min-width: unset; }
   .page-body { padding: 8px 10px; }
+  /* Attendance: pin the page header on mobile. iOS Safari's position:sticky is
+     unreliable inside the app's nested scroll layout, so instead make the page
+     a flex column that exactly fills the viewport — the header is a fixed-height
+     item and only .page-body scrolls, so the header physically can't move.
+     Scoped to .attendance-page so no other page's scroll model changes. */
+  .route-fade { min-height: 0; }
+  .attendance-page { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .attendance-page .page-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   .metric-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .metric-card { padding: 12px 14px; gap: 8px; }
   .metric-label { font-size: 9px; }

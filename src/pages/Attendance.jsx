@@ -554,7 +554,7 @@ export default function Attendance() {
   };
 
   return (
-    <div className="fade-in">
+    <div className="fade-in attendance-page">
       {toast && <Toast message={toast.msg} type={toast.type} />}
 
       {/* ── Page Header ── */}
