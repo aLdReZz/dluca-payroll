@@ -763,6 +763,11 @@ select.input optgroup {
   from { opacity: 0; transform: translateY(10px) scale(0.85); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes more-pop-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(8px) scale(0.5); }
+}
+@keyframes more-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes spin        { to { transform: rotate(360deg); } }
 
 /* Splash screen animations */
