@@ -1223,8 +1223,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   const inner = (
     <div style={{ display:'flex', flexDirection:'column', overflow:'hidden', height:'100%' }}>
-      {/* Header */}
-      <div style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
+      {/* Header — on mobile this panel is full-screen (fixed inset:0) and draws
+          behind the iOS status bar, so add the safe-area top inset here. */}
+      <div style={{ display:'flex', alignItems:'center', gap:10, padding: isMobile ? 'calc(12px + env(safe-area-inset-top, 0px)) 14px 12px' : '12px 14px', borderBottom:'1px solid var(--glass-border)', flexShrink:0 }}>
         <div style={{ width:36, height:36, borderRadius:'50%', flexShrink:0, background:'var(--surface-3)', border:'2px solid var(--accent)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:14, fontWeight:800, color:'var(--accent)' }}>{getEmployeeDisplayName(employee)[0]}</div>
         <div style={{ flex:1, minWidth:0 }}>
           <div style={{ display:'flex', alignItems:'center', gap:7 }}>

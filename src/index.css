@@ -617,7 +617,9 @@ select.input optgroup {
 .floating-bottom-nav {
   display: none;
   position: fixed;
-  bottom: 12px;
+  /* Float the whole pill above the home indicator — adding the inset here
+     (rather than as inner padding) keeps the 60px content area uncramped. */
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   left: 16px;
   right: 16px;
   height: 60px;
@@ -627,7 +629,6 @@ select.input optgroup {
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
   overflow: hidden;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .floating-nav-items {
