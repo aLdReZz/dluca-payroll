@@ -619,14 +619,14 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
           {which === 'out'
             ? <TimeFieldWheel value={editSchedOut} onChange={setEditSchedOut} />
             : <TimeFieldWheel value={editSchedIn} onChange={setEditSchedIn} />}
-          {which === 'in' && (
-            <button onClick={() => { setEditSchedIn(''); setEditSchedOut(''); }} style={{ padding:'2px 8px', background:'transparent', border:'none', color:'var(--text-3)', fontSize:10, fontWeight:600, cursor:'pointer', textDecoration:'underline' }}>Mark as rest day</button>
-          )}
         </>
       )}
       <div style={{ display:'flex', alignItems:'center', gap:6, width:'100%' }}>
         <button onClick={() => saveSchedule()} style={{ flex:1, padding:'6px 10px', background:'var(--green)', border:'none', borderRadius:8, color:'#05231a', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
-        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
+        {which === 'in' && !isOff && (
+          <button onClick={() => { setEditSchedIn(''); setEditSchedOut(''); }} style={{ flex:'0 0 72px', padding:'6px 6px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, fontWeight:700, cursor:'pointer' }}>Rest Day</button>
+        )}
+        <button onClick={() => setEditingCell(null)} style={{ flex:'0 0 72px', padding:'6px 6px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
       </div>
     </div>
     );
