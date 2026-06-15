@@ -100,6 +100,47 @@ function SchedDropdown({ value, onChange, placeholder = '—' }) {
 }
 
 // ─── Status Badge ──────────────────────────────────────────────────────────────
+// Split a stored "h:mm a" value into editable parts.
+function parseHmmA(v) {
+  if (!v) return { digits: '', ampm: 'AM' };
+  const m = String(v).trim().match(/^(\d{1,2}:\d{2})\s*(AM|PM)$/i);
+  if (m) return { digits: m[1], ampm: m[2].toUpperCase() };
+  const ap = String(v).match(/(AM|PM)/i);
+  return { digits: String(v).replace(/\s*(AM|PM)/i, '').trim(), ampm: ap ? ap[1].toUpperCase() : 'AM' };
+}
+// Format raw typed digits ("1045") into "10:45" as the user types.
+function formatTimeDigits(raw) {
+  const d = String(raw).replace(/\D/g, '').slice(0, 4);
+  if (d.length <= 2) return d;
+  return d.slice(0, d.length - 2) + ':' + d.slice(-2);
+}
+// Numeric time entry + AM/PM toggle. Emits "h:mm a" (or "" when cleared) so the
+// existing save logic (calcMins / parse 'h:mm a') is unchanged. inputMode=numeric
+// opens the number keypad on mobile; AM/PM is a toggle, never free-typed.
+function TimeFieldNumeric({ value, onChange }) {
+  const { digits, ampm } = parseHmmA(value);
+  const emit = (d, ap) => { const dd = d.trim(); onChange(dd ? `${dd} ${ap}` : ''); };
+  return (
+    <div style={{ display:'flex', alignItems:'center', gap:4 }}>
+      <input
+        type="text" inputMode="numeric" pattern="[0-9]*"
+        value={digits}
+        onChange={e => emit(formatTimeDigits(e.target.value), ampm)}
+        placeholder="0:00"
+        style={{ width:56, padding:'7px 6px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:13, fontWeight:600, outline:'none', textAlign:'center' }}
+      />
+      <div style={{ display:'flex', background:'var(--surface-2)', borderRadius:8, border:'1px solid var(--glass-border)', overflow:'hidden', flexShrink:0 }}>
+        {['AM','PM'].map(p => (
+          <button key={p} type="button" onClick={() => emit(digits, p)}
+            style={{ padding:'7px 9px', border:'none', cursor:'pointer', fontSize:11, fontWeight:700,
+              background: ampm === p ? 'var(--accent)' : 'transparent',
+              color: ampm === p ? '#fff' : 'var(--text-3)' }}>{p}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function StatusBadge({ status, initial }) {
   const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], LATE:['rgba(245,158,11,0.15)','#f59e0b'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
   const [bg, color] = map[status] || map.OFF;
@@ -531,12 +572,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
   const renderEditAttn = (log) => (
     <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
-      <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-        <input value={editInTime} onChange={e=>setEditInTime(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveAttendance()}} placeholder="10:45 AM"
-          style={{ width:isMobile?'100%':80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:isMobile?1:0, minWidth:0 }} />
+      <div style={{ display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
+        <TimeFieldNumeric value={editInTime} onChange={setEditInTime} />
         <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
-        <input value={editOutTime} onChange={e=>setEditOutTime(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveAttendance()}} placeholder="8:05 PM"
-          style={{ width:isMobile?'100%':80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:isMobile?1:0, minWidth:0 }} />
+        <TimeFieldNumeric value={editOutTime} onChange={setEditOutTime} />
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:6 }}>
         <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
