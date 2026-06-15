@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-const CLOSE_MS = 300;
+const CLOSE_MS = 240;
 
 // Compact "More" sheet: a frosted-glass panel that pops up from the More button
 // with a liquid (elastic) animation and collapses back into it on close.
@@ -33,8 +33,8 @@ export default function MoreGrid({ open, onClose, items }) {
 
   const backdropAnim = closing ? 'more-fade-out 0.22s ease forwards' : 'fadeIn 0.2s ease';
   const sheetAnim = closing
-    ? 'more-liquid-out 0.3s cubic-bezier(0.5, 0, 0.75, 0) forwards'
-    : 'more-liquid-in 0.5s cubic-bezier(0.22, 1, 0.36, 1)';
+    ? 'more-pop-out 0.24s cubic-bezier(0.5, 0, 0.75, 0) forwards'
+    : 'more-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1)';
 
   return createPortal(
     <>

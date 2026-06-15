@@ -755,24 +755,17 @@ select.input optgroup {
 @keyframes fadeIn      { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes fade-in     { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes slideDown   { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
-/* Liquid escaping from the More button: a droplet bursts out wide-and-short,
-   stretches tall (overshoot), then settles — with the corners morphing from a
-   round blob to the final panel. transform-origin is set to the button corner. */
-@keyframes more-liquid-in {
-  0%   { opacity: 0; transform: translateY(18px) scaleX(0.14) scaleY(0.14); border-radius: 42px; }
-  35%  { opacity: 1; transform: translateY(2px)  scaleX(0.82) scaleY(0.58); border-radius: 32px; }
-  68%  {              transform: translateY(-3px) scaleX(0.97) scaleY(1.07); border-radius: 22px; }
-  100% { opacity: 1; transform: translateY(0)   scaleX(1)    scaleY(1);    border-radius: 18px; }
+@keyframes more-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.5); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes more-tile-in {
   from { opacity: 0; transform: translateY(10px) scale(0.85); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
-/* Reverse: a little anticipation squash, then it gets sucked back into the button. */
-@keyframes more-liquid-out {
-  0%   { opacity: 1; transform: translateY(0)   scaleX(1)    scaleY(1);    border-radius: 18px; }
-  25%  {              transform: translateY(-2px) scaleX(1.03) scaleY(0.95); border-radius: 20px; }
-  100% { opacity: 0; transform: translateY(16px) scaleX(0.12) scaleY(0.10); border-radius: 44px; }
+@keyframes more-pop-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(8px) scale(0.5); }
 }
 @keyframes more-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes spin        { to { transform: rotate(360deg); } }
