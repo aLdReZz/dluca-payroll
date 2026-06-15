@@ -663,6 +663,11 @@ select.input optgroup {
   transition: color 0.25s ease;
   z-index: 2;
   -webkit-tap-highlight-color: transparent;
+  /* reset for the "More" item which is a <button>, not an <a> */
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .floating-nav-icon {

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle } from 'lucide-react';
+import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle, MoreHorizontal, Package, Tag, ShoppingCart, DollarSign, ArrowLeftRight, TrendingUp, ListTree, Settings } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import FloatingBottomNav from './components/FloatingBottomNav';
+import MoreGrid from './components/MoreGrid';
 import NotAuthorizedScreen from './components/NotAuthorizedScreen';
 import { useAuth } from './context/AuthContext';
 import { useApp } from './context/AppContext';
@@ -186,10 +187,23 @@ function SaveErrorBanner() {
 
 const OWNER_BOTTOM_NAV = [
   { label: 'Dashboard',  icon: LayoutDashboard, to: '/' },
-  { label: 'Sales',      icon: BarChart2,        to: '/sales' },
   { label: 'Attendance', icon: Users,            to: '/attendance' },
   { label: 'Payroll',    icon: CreditCard,       to: '/payroll' },
   { label: 'Accounting', icon: BookOpen,         to: '/accounting/transactions' },
+  { label: 'More',       icon: MoreHorizontal,   action: 'more' },
+];
+
+// Pages reachable from the "More" grid (everything not on a quick tab).
+const OWNER_MORE_PAGES = [
+  { label: 'Sales Tracking',    icon: BarChart2,     to: '/sales' },
+  { label: 'Stock & Supplies',  icon: Package,       to: '/inventory/stock' },
+  { label: 'Pricelist',         icon: Tag,           to: '/inventory/pricelist' },
+  { label: 'Purchase Request',  icon: ShoppingCart,  to: '/inventory/purchases' },
+  { label: 'Costing',           icon: DollarSign,    to: '/costing' },
+  { label: 'Transactions',      icon: ArrowLeftRight, to: '/accounting/transactions' },
+  { label: 'Profit & Loss',     icon: TrendingUp,    to: '/accounting/pnl' },
+  { label: 'Chart of Accounts', icon: ListTree,      to: '/accounting/accounts' },
+  { label: 'User Management',   icon: Settings,      to: '/settings/users' },
 ];
 
 const STAFF_BOTTOM_NAV = [
@@ -239,6 +253,10 @@ function ProtectedApp() {
   const { role, roleLoading, isStaff } = useUserRole();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // Close the More grid whenever the route changes (e.g. tapping a quick tab).
+  useEffect(() => { setMoreOpen(false); }, [location.pathname]);
 
   // Preload only the chunks this role can actually reach, so navigation is
   // instant without staff downloading owner-only pages (and vice versa).
@@ -272,6 +290,13 @@ function ProtectedApp() {
 
   const bottomNav = isStaff ? STAFF_BOTTOM_NAV : OWNER_BOTTOM_NAV;
 
+  // "More" is highlighted while its grid is open, or when on a page that lives
+  // inside it (i.e. not one of the four quick-tab routes).
+  const p = location.pathname;
+  const onQuickTab = p === '/' || p.startsWith('/attendance') || p.startsWith('/payroll')
+    || p.startsWith('/accounting/transactions') || p.startsWith('/accounting/bank');
+  const moreActive = !isStaff && (moreOpen || !onQuickTab);
+
   return (
     <div className="app-layout">
       <SaveErrorBanner />
@@ -283,7 +308,8 @@ function ProtectedApp() {
         </div>
       </main>
 
-      <FloatingBottomNav items={bottomNav} />
+      <FloatingBottomNav items={bottomNav} onMore={() => setMoreOpen(o => !o)} moreActive={moreActive} />
+      {!isStaff && <MoreGrid open={moreOpen} onClose={() => setMoreOpen(false)} items={OWNER_MORE_PAGES} />}
     </div>
   );
 }

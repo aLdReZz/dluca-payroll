@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 
 const PILL_INSET = 1; // horizontal gap between the sliding pill and the tab edges (only one pill shows at a time, so it can run nearly tab-width for label breathing room)
 
-export default function FloatingBottomNav({ items }) {
+export default function FloatingBottomNav({ items, onMore, moreActive }) {
   const navRef = useRef(null);
   const [pill, setPill] = useState(null); // { left, width } of the active tab, measured
   const location = useLocation();
@@ -19,12 +19,14 @@ export default function FloatingBottomNav({ items }) {
         left: itemRect.left - navRect.left + PILL_INSET,
         width: itemRect.width - PILL_INSET * 2,
       });
+    } else {
+      setPill(null);
     }
   }, []);
 
   useLayoutEffect(() => {
     measure();
-  }, [location.pathname, items, measure]);
+  }, [location.pathname, items, moreActive, measure]);
 
   useEffect(() => {
     window.addEventListener('resize', measure);
@@ -42,12 +44,25 @@ export default function FloatingBottomNav({ items }) {
       )}
 
       <div className="floating-nav-items">
-        {items.map(item => (
+        {items.map(item => item.action === 'more' ? (
+          <button
+            key="more"
+            type="button"
+            onClick={onMore}
+            className={`floating-nav-item${moreActive ? ' active' : ''}`}
+          >
+            <span className="floating-nav-icon">
+              <item.icon size={22} strokeWidth={1.8} />
+            </span>
+            <span className="floating-nav-label">{item.label}</span>
+          </button>
+        ) : (
           <NavLink
             key={item.to}
             to={item.to}
+            end={item.to === '/'}
             className={({ isActive }) =>
-              `floating-nav-item${isActive ? ' active' : ''}`
+              `floating-nav-item${isActive && !moreActive ? ' active' : ''}`
             }
           >
             <span className="floating-nav-icon">
