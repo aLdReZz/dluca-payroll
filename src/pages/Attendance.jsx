@@ -743,7 +743,7 @@ export default function Attendance() {
         >
 
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
-        <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
+        <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'clip' }}>
 
           {/* Week / Day toggle */}
           <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 12, boxSizing: 'border-box' }}>
