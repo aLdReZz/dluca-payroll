@@ -600,6 +600,24 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const modalMaxW = isEditing ? 870 : 820;
 
   const renderEditSched = (log) => {
+    // Desktop keeps the original dropdown editor (both In and Out at once).
+    if (!isMobile) return (
+      <div style={{ display:'flex', flexDirection:'column', gap:8, width:'max-content' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          <SchedDropdown value={editSchedIn} onChange={handleSchedInChange} placeholder="Off" />
+          {editSchedIn && (
+            <>
+              <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
+              <SchedDropdown value={editSchedOut} onChange={setEditSchedOut} placeholder="Out" />
+            </>
+          )}
+        </div>
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          <button onClick={() => saveSchedule()} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
+          <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+        </div>
+      </div>
+    );
     const which = editingCell?.which === 'out' ? 'out' : 'in';
     const isOff = !editSchedIn;
     return (
@@ -633,6 +651,22 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   };
 
   const renderEditAttn = (log) => {
+    // Desktop keeps the original text-input editor (both In and Out at once).
+    if (!isMobile) return (
+      <div style={{ display:'flex', flexDirection:'column', gap:8, width:'max-content' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          <input value={editInTime} onChange={e=>setEditInTime(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveAttendance()}} placeholder="10:45 AM"
+            style={{ width:80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:0, minWidth:0 }} />
+          <span style={{ color:'var(--text-3)', fontSize:11 }}>–</span>
+          <input value={editOutTime} onChange={e=>setEditOutTime(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveAttendance()}} placeholder="8:05 PM"
+            style={{ width:80, padding:'6px 8px', background:'var(--surface-2)', border:'1px solid var(--accent)', borderRadius:8, color:'var(--text-1)', fontSize:11, outline:'none', flexShrink:0, minWidth:0 }} />
+        </div>
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
+          <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+        </div>
+      </div>
+    );
     const which = editingCell?.which === 'out' ? 'out' : 'in';
     return (
     <div style={{ display:'flex', flexDirection:'column', gap:8, alignItems:'center', width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
