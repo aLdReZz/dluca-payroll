@@ -611,8 +611,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         )}
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-        <button onClick={() => saveSchedule()} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
-        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+        <button onClick={() => saveSchedule()} style={{ flex:1, padding:'6px 10px', background:'var(--green)', border:'none', borderRadius:8, color:'#05231a', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
+        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
       </div>
     </div>
   );
@@ -628,8 +628,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         ? <TimeFieldWheel value={editOutTime} onChange={setEditOutTime} />
         : <TimeFieldWheel value={editInTime} onChange={setEditInTime} />}
       <div style={{ display:'flex', alignItems:'center', gap:6, width:'100%' }}>
-        <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
-        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+        <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--green)', border:'none', borderRadius:8, color:'#05231a', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
+        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
       </div>
     </div>
     );
@@ -711,7 +711,6 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
                   {editing && (
                     <div style={{ padding:'0 12px 10px' }}>
-                      <div style={{ fontSize:9, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:4 }}>{isEditSched ? 'Scheduled' : 'Time In/Out'}</div>
                       {isEditSched ? renderEditSched(log) : renderEditAttn(log)}
                     </div>
                   )}
