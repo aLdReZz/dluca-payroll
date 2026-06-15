@@ -168,8 +168,9 @@ function Wheel({ items, value, onChange, width = 46 }) {
 
 const HOUR_ITEMS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MIN_ITEMS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+const AMPM_ITEMS = ['AM', 'PM'];
 
-// Time scrubber: hour + minute scroll wheels and an AM/PM toggle. Emits "h:mm a"
+// Time scrubber: hour : minute : AM/PM as three scroll wheels. Emits "h:mm a"
 // so the existing save logic (calcMins / parse 'h:mm a') is unchanged.
 function TimeFieldWheel({ value, onChange }) {
   const { digits, ampm } = parseHmmA(value);
@@ -179,17 +180,10 @@ function TimeFieldWheel({ value, onChange }) {
   const emit = (hh, mm, ap) => onChange(`${hh}:${mm} ${ap}`);
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-      <Wheel items={HOUR_ITEMS} value={hour} onChange={hh => emit(hh, minute, ampm)} width={40} />
+      <Wheel items={HOUR_ITEMS} value={hour} onChange={hh => emit(hh, minute, ampm)} width={46} />
       <span style={{ color: 'var(--text-3)', fontWeight: 700, fontSize: 16 }}>:</span>
-      <Wheel items={MIN_ITEMS} value={minute} onChange={mm => emit(hour, mm, ampm)} width={44} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginLeft: 6 }}>
-        {['AM', 'PM'].map(p => (
-          <button key={p} type="button" onClick={() => emit(hour, minute, p)}
-            style={{ padding: '5px 9px', border: 'none', borderRadius: 7, cursor: 'pointer', fontSize: 11, fontWeight: 700,
-              background: ampm === p ? 'var(--accent)' : 'var(--surface-2)',
-              color: ampm === p ? '#fff' : 'var(--text-3)' }}>{p}</button>
-        ))}
-      </div>
+      <Wheel items={MIN_ITEMS} value={minute} onChange={mm => emit(hour, mm, ampm)} width={46} />
+      <Wheel items={AMPM_ITEMS} value={ampm} onChange={ap => emit(hour, minute, ap)} width={50} />
     </div>
   );
 }
@@ -560,8 +554,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     };
   }, [employee, days, staffRecords, otApprovals, lateForgivenKeys, holidays, customStart, customEnd, getWeekSchedule, scDistribution, contextSCDist]);
 
-  function openEdit(log, field) {
-    setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field });
+  function openEdit(log, field, which) {
+    setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field, which });
     if (field === 'schedule') { setEditSchedIn(log.sInStr); setEditSchedOut(log.sOutStr); }
     else { setEditInTime(log.record?.inTime||''); setEditOutTime(log.record?.outTime||''); }
   }
@@ -623,24 +617,23 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     </div>
   );
 
-  const renderEditAttn = (log) => (
-    <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
-      <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
-        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <span style={{ width:26, fontSize:9.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', flexShrink:0 }}>In</span>
-          <TimeFieldWheel value={editInTime} onChange={setEditInTime} />
-        </div>
-        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <span style={{ width:26, fontSize:9.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', flexShrink:0 }}>Out</span>
-          <TimeFieldWheel value={editOutTime} onChange={setEditOutTime} />
-        </div>
+  const renderEditAttn = (log) => {
+    const which = editingCell?.which === 'out' ? 'out' : 'in';
+    return (
+    <div style={{ display:'flex', flexDirection:'column', gap:8, alignItems:'center', width:isMobile?'100%':'max-content' }} onClick={e => e.stopPropagation()}>
+      <div style={{ fontSize:9.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', alignSelf:'flex-start' }}>
+        {which === 'out' ? 'Time Out' : 'Time In'}
       </div>
-      <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+      {which === 'out'
+        ? <TimeFieldWheel value={editOutTime} onChange={setEditOutTime} />
+        : <TimeFieldWheel value={editInTime} onChange={setEditInTime} />}
+      <div style={{ display:'flex', alignItems:'center', gap:6, width:'100%' }}>
         <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
         <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
       </div>
     </div>
-  );
+    );
+  };
 
   const renderLog = () => (
     <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
@@ -689,7 +682,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       {splitRange(log.timeInOut).map((t,idx,arr) => (
                         <React.Fragment key={idx}>
                           {idx>0 && <span style={{ color:'var(--text-3)' }}>-</span>}
-                          <span onClick={() => openEdit(log,'attendance')} style={{ cursor:'pointer', whiteSpace:'nowrap' }}>{t}</span>
+                          <span onClick={() => openEdit(log,'attendance', idx===0?'in':'out')} style={{ cursor:'pointer', whiteSpace:'nowrap' }}>{t}</span>
                         </React.Fragment>
                       ))}
                     </span>
