@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- maximum-scale + user-scalable=no stops mobile browsers from auto-zooming
+         when an input gains focus (e.g. editing in/out times) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 
     <!-- Warm up connections to Firebase backends so the first auth/data read
          doesn't wait on DNS + TLS handshake -->
