@@ -600,26 +600,28 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const modalMaxW = isEditing ? 870 : 820;
 
   const renderEditSched = (log) => {
+    const which = editingCell?.which === 'out' ? 'out' : 'in';
     const isOff = !editSchedIn;
     return (
-    <div style={{ display:'flex', flexDirection:'column', gap:8, width:'100%', alignItems:'center' }} onClick={e => e.stopPropagation()}>
-      {isOff ? (
+    <div style={{ display:'flex', flexDirection:'column', gap:8, width:isMobile?'100%':'max-content', alignItems:'center' }} onClick={e => e.stopPropagation()}>
+      {which === 'in' && isOff ? (
         <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:8, padding:'6px 0' }}>
           <span style={{ fontSize:11, color:'var(--text-3)' }}>Rest day — no shift</span>
           <button onClick={() => handleSchedInChange('9:00 AM')} style={{ padding:'6px 14px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:11, fontWeight:600, cursor:'pointer' }}>+ Set a shift</button>
         </div>
       ) : (
         <>
-          {/* Same scroll-wheel scrubber as the In/Out editor, one wheel per field */}
-          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:2 }}>
-            <span style={{ fontSize:9, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em' }}>In</span>
-            <TimeFieldWheel value={editSchedIn} onChange={setEditSchedIn} />
+          {/* Same scroll-wheel scrubber as the In/Out editor — one wheel for the
+              tapped field only (Sched In or Sched Out edited separately) */}
+          <div style={{ fontSize:9.5, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em', alignSelf:'flex-start' }}>
+            {which === 'out' ? 'Sched Out' : 'Sched In'}
           </div>
-          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:2 }}>
-            <span style={{ fontSize:9, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.06em' }}>Out</span>
-            <TimeFieldWheel value={editSchedOut} onChange={setEditSchedOut} />
-          </div>
-          <button onClick={() => { setEditSchedIn(''); setEditSchedOut(''); }} style={{ padding:'2px 8px', background:'transparent', border:'none', color:'var(--text-3)', fontSize:10, fontWeight:600, cursor:'pointer', textDecoration:'underline' }}>Mark as rest day</button>
+          {which === 'out'
+            ? <TimeFieldWheel value={editSchedOut} onChange={setEditSchedOut} />
+            : <TimeFieldWheel value={editSchedIn} onChange={setEditSchedIn} />}
+          {which === 'in' && (
+            <button onClick={() => { setEditSchedIn(''); setEditSchedOut(''); }} style={{ padding:'2px 8px', background:'transparent', border:'none', color:'var(--text-3)', fontSize:10, fontWeight:600, cursor:'pointer', textDecoration:'underline' }}>Mark as rest day</button>
+          )}
         </>
       )}
       <div style={{ display:'flex', alignItems:'center', gap:6, width:'100%' }}>
@@ -687,7 +689,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       {splitRange(log.scheduled).map((t,idx,arr) => (
                         <React.Fragment key={idx}>
                           {idx>0 && <span style={{ color:'var(--text-3)' }}>-</span>}
-                          <span onClick={() => openEdit(log,'schedule')} style={{ cursor:'pointer', whiteSpace:'nowrap' }}>{t}</span>
+                          <span onClick={() => openEdit(log,'schedule', idx===0?'in':'out')} style={{ cursor:'pointer', whiteSpace:'nowrap' }}>{t}</span>
                         </React.Fragment>
                       ))}
                     </span>
