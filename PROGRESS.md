@@ -9,7 +9,7 @@
 | Page / Feature | Notes |
 |---|---|
 | Project setup (React + Vite) | `C:\Users\Carl\Downloads\New Dluca\dluca-app\` |
-| Design system (`index.css`) | Dark SaaS, amber accent #e87c3a, Inter font |
+| Design system (`index.css`) | Dark SaaS, **powder-blue accent #5b9cff on #0c0c10** (was amber), Inter font |
 | Utility functions (`lib/utils.js`) | CSV parsers, metric formulas, date range helpers |
 | App context (`context/AppContext.jsx`) | Global state, Firestore-only (no local cache) |
 | Sidebar component | Collapsible, all nav groups, responsive |
@@ -25,34 +25,57 @@
 | Routing (App.jsx) | All routes, error boundary, splash screen, loading gate |
 | **Accounting — Transactions** (`/accounting/transactions`) | Manual income/expense ledger. Added `deleteIncomeEntry()` to AppContext. |
 | **Accounting — Profit & Loss** (`/accounting/pnl`) | Auto P&L from sales CSV + ledger. KPI cards, expandable expense/income breakdown, date filter. |
-| **Accounting — Chart of Accounts** (`/accounting/accounts`) | 9 default accounts grouped by type, add/edit/delete custom accounts, stored in localStorage. |
+| **Accounting — Chart of Accounts** (`/accounting/accounts`) | 9 default accounts grouped by type, add/edit/delete custom accounts. |
+| **Accounting — Bank Register** (`/accounting/bank/:accountId`) | Per-account ledger view. |
+| **Inventory — Stock & Supplies** (`/inventory/stock`) | Stock items + in/out/adjust logs. |
+| **Inventory — Pricelist** (`/inventory/pricelist`) | Raw-material pricing. |
+| **Costing / Recipes** (`/costing`) | Recipe cost & margin from pricelist; sub-recipes. |
+| **User Management** (`/settings/users`) | Roles/invites (owner-only). |
+| **Staff self-service** | My Attendance, My Payslips, My Profile. |
+| **Push notifications** | FCM tokens + `sendPushNotification` + daily schedule reminder Cloud Function. |
+| **Payslip email/PDF** | `sendPayslip` Cloud Function (nodemailer + puppeteer PDF). |
 
 ---
 
-## 🔲 NEXT TO BUILD
+## 🔲 NEXT / OPEN
 
-| Page / Feature | Notes |
+| Item | Notes |
 |---|---|
-| **Inventory — Stock & Supplies** (`/inventory/stock`) | **START HERE** — already has placeholder route |
-
----
-
-## ⏳ PENDING (build in this order)
-
-| # | Page / Feature | Notes |
-|---|---|---|
-| 2 | Inventory — Pricelist (`/inventory/pricelist`) | |
-| 3 | Inventory — Purchase Request (`/inventory/purchases`) | |
-| 4 | Inventory — Stock & Supplies (`/inventory/stock`) | Build AFTER Accounting |
-| 5 | Inventory — Pricelist (`/inventory/pricelist`) | |
-| 6 | Inventory — Purchase Request (`/inventory/purchases`) | |
-| 7 | AI Chatbot (sidebar) | Build AFTER Inventory (needs full data layer first). GPT-4.1 mini + DALL-E |
-| 8 | Costing Analysis (`/costing`) | |
-| 9 | PWA service worker | sw.js exists in /public, needs full wiring |
+| **🔴 SECURITY LAUNCH GATE** | Fix before onboarding any non-owner: role-escalation in `firestore.rules`, owner checks in `sendPayslip`/`sendPushNotification`, keystore password in `build.gradle`. See `project_security_launch_gate.md` + plan file. Deferred only because owners-only testing now. |
+| Purchase Requests (`/inventory/purchases`) | Still a placeholder page. |
+| Date-windowed POS loading | All transactions/lineItems load into memory each login; window to recent + lazy-load history as data grows. |
+| Multi-device write safety | Non-chunked collections use last-writer-wins; add optimistic-concurrency before multi-user. |
+| Code health | Lint debt (~170), oversized files (Attendance/Payroll/EmployeeProfileModal), CSV import hardening. |
+| AI Chatbot (sidebar) | Section 18 of HANDOFF. Only on Carl's explicit request. |
 
 ---
 
 ## 📋 SESSION HISTORY
+
+---
+
+### Session 13 — June 15, 2026 (large multi-part session)
+**Performance:**
+- `vite.config.js`: `manualChunks` split firebase/react/recharts/html2canvas/date-fns into cacheable vendor chunks (entry bundle 606KB→70KB; Dashboard 402KB→20KB); strip console in prod; removed unused deps (csv-parser, fs-extra).
+- Deleted dead test pages (AttendanceTest, PayrollTest, EmployeeProfileModalTest, ~2.4k lines); role-aware route preload (staff no longer download owner chunks).
+- AppContext: heavy POS reads (transactions/lineItems) deferred off first paint (`txLoading`); memoized role-filtered selectors.
+- `firebase.json`: immutable cache for `/assets/**`, no-cache for index.html/sw.js/manifest (verified live).
+
+**UI/UX:**
+- Fixed Accounting mobile header collision + a filter-bar flex bug (search icon detaching).
+- Attendance: removed duplicate kebab menu, moved destructive "Clear all data" into the menu behind a confirm; 40px touch targets.
+- Standardized the mobile Payroll to the shared design system (was a separate bespoke tree); summary values white not colored.
+- **Attendance mobile redesign:** week-grid default (employees × 7 days, color-coded); tap day → all-staff day timeline; tap name → opens EmployeeProfileModal. Daily Activity = compact table; per-field time editing via iOS-style 3-wheel scrubber (HH:MM:AM/PM); edits one field at a time.
+- Root-caused & fixed modals clipping: `.fade-in`/`.route-fade` retained an identity transform after their entry animation (trapping `position:fixed`); dropped `forwards`/`both` fill, and portaled the heavy modals to `document.body`.
+- Viewport `maximum-scale=1, user-scalable=no` to stop input-focus auto-zoom on mobile.
+
+**Reliability:**
+- Save failures now retry 3× then surface a global banner (`saveError` in AppContext) — no more silent data loss.
+- Chunked Firestore writes commit chunks first, then meta last (partial-failure safe).
+
+**QA audit (full app):** verified findings against source. Critical security holes (role self-escalation in rules; `sendPayslip`/`sendPushNotification` lack owner checks; keystore password in `build.gradle`) **deferred to a launch gate** per Carl (owners-only testing now) — see `project_security_launch_gate.md` + plan `check-and-review-the-dapper-squid.md`. Debunked agent overclaims (staff CANNOT read others' attendance; rules isolate correctly).
+
+All work committed/pushed to `preserve-1am` and deployed. **Dev note:** preview screenshot tool times out with modals open — verify via DOM `preview_eval`; restart dev server if it serves stale CSS after many HMR edits.
 
 ---
 

@@ -1,6 +1,54 @@
 # D'Luca App — Complete Handoff Document
-**Updated:** May 12, 2026
+**Updated:** June 15, 2026
 **Purpose:** Full context handoff so development can continue on a different account/session without losing anything.
+
+---
+
+## 🟢 LATEST STATE (June 15, 2026) — READ THIS FIRST, supersedes stale sections below
+
+Most of the app is **built and live** (`dluca-v2.web.app`, branch `preserve-1am`). The
+older "build Accounting next / Inventory later" instructions below are **historical** —
+those modules exist now. Current reality:
+
+**Built & deployed:** Dashboard, Sales, Attendance, Payroll, Accounting (Transactions /
+P&L / Chart of Accounts / Bank Register), Inventory (Stock & Supplies, Pricelist),
+Costing/Recipes, User Management, staff self-service (My Attendance / My Payslips /
+My Profile), FCM push + daily schedule reminder Cloud Function, payslip email/PDF.
+
+**Design has evolved** — the theme is now **powder-blue accent `#5b9cff`** on near-black
+`#0c0c10` (NOT the old orange in Section 12 — that section is updated). Fonts: Inter.
+
+**Recent work this session:**
+- Perf: vendor code-splitting (entry bundle 606KB→70KB), role-aware route preload,
+  deleted dead test pages, deferred heavy POS reads off first paint, memoized AppContext
+  selectors, hosting cache headers.
+- UI/UX: fixed mobile header collisions, consolidated Attendance kebab + moved destructive
+  "Clear all" behind confirm, larger touch targets, standardized the mobile Payroll to the
+  shared design system.
+- **Attendance mobile redesigned:** default = week-grid (employees × 7 days, color-coded);
+  tap a day → all-staff day timeline; tap an employee name → opens `EmployeeProfileModal`
+  (Activity Log). The modal's Daily Activity is a compact table; tapping a Sched/In-Out
+  time edits **one field at a time** via an iOS-style 3-wheel scrubber (HH : MM : AM/PM).
+  Schedule edit still uses the `SchedDropdown` picker.
+- Reliability: save failures now surface a global banner (retry + `saveError` in AppContext)
+  instead of silent loss; chunked Firestore writes commit chunks first then meta (atomic-ish).
+- Mobile: viewport `maximum-scale=1, user-scalable=no` to stop input-focus auto-zoom.
+
+**⚠️ SECURITY LAUNCH GATE (do before onboarding any non-owner):** A full QA found critical
+holes left open *intentionally* because only owners test now — see the memory
+`project_security_launch_gate.md` and the plan `C:\Users\Carl\.claude\plans\check-and-review-the-dapper-squid.md`.
+Summary: (1) Firestore rules let anyone self-create an `owner` role doc; (2) `sendPayslip` /
+`sendPushNotification` Cloud Functions lack owner checks; (3) keystore password committed in
+`build.gradle`. Also deferred: multi-device last-writer-wins on non-chunked collections;
+date-windowed loading of transactions (all history loads into memory today).
+
+**Open / next (non-security):** Purchase Requests page (`/inventory/purchases` is still a
+placeholder), AI Chatbot (Section 18, only on request), date-windowed POS loading, code-health
+cleanup (lint debt, oversized files). The QA plan has a prioritized list.
+
+**Dev note:** the preview screenshot tool frequently times out while a modal
+(EmployeeProfileModal / schedule editor) is open — verify those via DOM `preview_eval`
+measurements instead; restart the dev server fresh if it serves stale CSS after many HMR edits.
 
 ---
 
@@ -393,35 +441,38 @@ Flag row red, leave hours blank, admin enters manually. Until entered = 0 hours.
 
 ## 12. DESIGN SYSTEM
 
+> NOTE: theme updated to powder-blue (was orange). Source of truth: `src/index.css`.
 ```css
---bg:           #080808
---bg-2:         #101010
---surface:      #141414
---surface-2:    #1c1c1c
---surface-3:    #242424
---border:       rgba(255,255,255,0.07)
---border-hover: rgba(255,255,255,0.14)
+--bg:           #0c0c10
+--bg-2:         #111116
+--surface:      rgba(255,255,255,0.04)
+--surface-2:    rgba(255,255,255,0.06)
+--surface-3:    rgba(255,255,255,0.09)
+--border:       rgba(255,255,255,0.08)
+--glass-hover:  rgba(255,255,255,0.10)
 
---accent:       #e87c3a    /* Primary orange */
---accent-light: rgba(232,124,58,0.12)
---accent-hover: #f08c4a
+--accent:       #5b9cff    /* Primary powder blue */
+--accent-soft:  #7db4ff
+--accent-light: rgba(91,156,255,0.10)
 
---green:        #34d399    /* Positive/income */
---red:          #f87171    /* Negative/expense/alert */
---blue:         #60a5fa
---purple:       #a78bfa
---yellow:       #fbbf24
+--green:        #6ee7a8    /* Positive/on-time/income */
+--red:          #f08080    /* Negative/absent/alert */
+--blue:         #7db4ff
+--purple:       #bfa3ff
+--yellow:       #ffd97a    /* Late */
+--pink:         #f0a0c0
 
---text-1: #f0ece8
---text-2: #a0998f
---text-3: #5a554f
+--text-1: rgba(255,255,255,0.92)
+--text-2: rgba(255,255,255,0.50)
+--text-3: rgba(255,255,255,0.25)
 
 --font: 'Inter' (Google Fonts)
 --sidebar-w: 240px
---header-h:  60px
---radius-sm: 6px
---radius:    10px
---radius-lg: 14px
+--header-h:  56px
+--radius-sm: 10px
+--radius:    16px
+--radius-lg: 20px
+--radius-xl: 28px
 ```
 
 ---
