@@ -14,14 +14,19 @@ export default function MoreGrid({ open, onClose, items }) {
     <>
       <div onClick={onClose} aria-hidden style={{
         position: 'fixed', inset: 0, zIndex: 94,
-        background: 'rgba(0,0,0,0.5)', animation: 'fadeIn 0.2s ease',
+        background: 'rgba(0,0,0,0.35)',
+        backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
+        animation: 'fadeIn 0.2s ease',
       }} />
       <div role="menu" style={{
         position: 'fixed', left: 16, right: 16,
         bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))',
-        zIndex: 96, background: 'var(--bg-2)', border: '1px solid var(--glass-border)',
+        zIndex: 96,
+        background: 'rgba(22, 22, 26, 0.62)',
+        backdropFilter: 'blur(28px) saturate(180%)', WebkitBackdropFilter: 'blur(28px) saturate(180%)',
+        border: '1px solid rgba(255,255,255,0.14)',
         borderRadius: 18, padding: '16px 14px 8px',
-        boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+        boxShadow: '0 12px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06)',
         animation: 'more-sheet-up 0.26s cubic-bezier(0.22, 1, 0.36, 1)',
       }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', rowGap: 14, columnGap: 6 }}>
