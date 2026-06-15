@@ -308,7 +308,7 @@ function ProtectedApp() {
         </div>
       </main>
 
-      <FloatingBottomNav items={bottomNav} onMore={() => setMoreOpen(o => !o)} moreActive={moreActive} />
+      <FloatingBottomNav items={bottomNav} onMore={() => setMoreOpen(o => !o)} moreActive={moreActive} onTabClick={() => setMoreOpen(false)} />
       {!isStaff && <MoreGrid open={moreOpen} onClose={() => setMoreOpen(false)} items={OWNER_MORE_PAGES} />}
     </div>
   );

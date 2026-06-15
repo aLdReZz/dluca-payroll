@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 
 const PILL_INSET = 1; // horizontal gap between the sliding pill and the tab edges (only one pill shows at a time, so it can run nearly tab-width for label breathing room)
 
-export default function FloatingBottomNav({ items, onMore, moreActive }) {
+export default function FloatingBottomNav({ items, onMore, moreActive, onTabClick }) {
   const navRef = useRef(null);
   const [pill, setPill] = useState(null); // { left, width } of the active tab, measured
   const location = useLocation();
@@ -61,6 +61,7 @@ export default function FloatingBottomNav({ items, onMore, moreActive }) {
             key={item.to}
             to={item.to}
             end={item.to === '/'}
+            onClick={onTabClick}
             className={({ isActive }) =>
               `floating-nav-item${isActive && !moreActive ? ' active' : ''}`
             }
