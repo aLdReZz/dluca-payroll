@@ -86,10 +86,17 @@ export async function saveToFirestore(key, value) {
   }
 }
 
-// ─── Orphaned chunk recovery ────────────────────────────────────
+// ─── Orphaned chunk recovery (READ-ONLY) ───────────────────────
 // When saveToFirestore writes a smaller dataset (or empty array), old chunks
 // are NOT deleted — the meta chunkCount is simply reduced. This function scans
-// for chunks beyond (or instead of) the current meta and recovers the data.
+// for chunks beyond (or instead of) the current meta and returns the data.
+//
+// IMPORTANT: this does NOT write back. It used to call saveToFirestore() here,
+// but that wrote the *scanned* snapshot — which excludes any edit the user just
+// made in the current session — straight to Firestore, racing (and sometimes
+// clobbering) the live save. Persistence is now owned solely by the caller,
+// which merges the returned items onto the CURRENT in-memory state and saves
+// through the serialized write queue.
 // Returns { items, orphanCount } or null if nothing to recover.
 export async function recoverOrphanedChunks(key) {
   if (!CHUNKED_KEYS.has(key)) return null;
@@ -125,11 +132,12 @@ export async function recoverOrphanedChunks(key) {
 
     console.log(
       `[Firestore] Found ${orphanedItems.length} orphaned items in ${orphanCount} chunks for "${key}" ` +
-      `(meta declared ${declaredTotal}) — restoring…`
+      `(meta declared ${declaredTotal}) — returning for caller-side merge…`
     );
 
-    // Restore: rewrite chunks + meta with the recovered data
-    await saveToFirestore(key, orphanedItems);
+    // Read-only: hand the recovered items back to the caller. The caller merges
+    // them onto current state and persists via the serialized write path — we
+    // must NOT write the stale scanned snapshot here (it would clobber edits).
     return { items: orphanedItems, orphanCount };
   } catch (err) {
     console.error(`[Firestore] Orphan recovery failed for "${key}":`, err);

@@ -285,14 +285,16 @@ export function AppProvider({ children }) {
               // from `baseStaff` would silently drop their edit (and then persist
               // the stale array over it). Re-key against the CURRENT records via
               // the functional updater and only append records still missing.
+              // Persistence is handled by the serialized staffRecords write
+              // effect, which fires on this state change and saves the LATEST
+              // ref through the save queue — no out-of-band write that could
+              // race a concurrent edit.
               setStaffRecords(prev => {
                 const have = new Set(prev.map(recordKey));
                 const stillMissing = recovered.filter(r => !have.has(recordKey(r)));
                 if (stillMissing.length === 0) return prev;
                 console.log(`[App] Recovery restored ${stillMissing.length} missing attendance record(s)`);
-                const merged = [...prev, ...stillMissing];
-                saveToFirestore('staffRecords', merged).catch(() => {});
-                return merged;
+                return [...prev, ...stillMissing];
               });
             }
           })();
