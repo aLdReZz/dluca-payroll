@@ -279,10 +279,21 @@ export function AppProvider({ children }) {
             }
 
             if (recovered.length > 0) {
-              console.log(`[App] Recovery restored ${recovered.length} missing attendance record(s)`);
-              const merged = [...baseStaff, ...recovered];
-              setStaffRecords(merged);
-              saveToFirestore('staffRecords', merged).catch(() => {});
+              // Merge onto the LATEST state, never the stale load-time snapshot.
+              // The recovery reads above are async and can take a few seconds; if
+              // the user edited an attendance record in that window, rebuilding
+              // from `baseStaff` would silently drop their edit (and then persist
+              // the stale array over it). Re-key against the CURRENT records via
+              // the functional updater and only append records still missing.
+              setStaffRecords(prev => {
+                const have = new Set(prev.map(recordKey));
+                const stillMissing = recovered.filter(r => !have.has(recordKey(r)));
+                if (stillMissing.length === 0) return prev;
+                console.log(`[App] Recovery restored ${stillMissing.length} missing attendance record(s)`);
+                const merged = [...prev, ...stillMissing];
+                saveToFirestore('staffRecords', merged).catch(() => {});
+                return merged;
+              });
             }
           })();
           if (expData?.length)    setExpenses(expData);
