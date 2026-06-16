@@ -93,6 +93,18 @@ export function AppProvider({ children }) {
   const saveQueuesRef = useRef({}); // key → { pending: bool, queued: bool }
   const latestRefsRef = useRef({}); // key → RefObject<latest data>
 
+  // ─── Concurrent-edit safety for the shared staffRecords document ──
+  // Several owners/managers can have the app open at once. Saves used to rewrite
+  // the ENTIRE staffRecords document from this client's in-memory copy, so
+  // whoever saved last wiped everyone else's edits. We now track which record
+  // keys THIS client changed since its last save and, at save time, merge those
+  // changes onto the LATEST server document — untouched records are taken from
+  // the server, so a concurrent manager's edits to other cells survive.
+  const dirtyStaffKeysRef      = useRef(new Set()); // record keys changed by this client
+  const forceFullStaffWriteRef = useRef(false);     // true => Clear All Data wants a full overwrite
+  const staffRecordKey = (r) => r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
+  const markStaffDirty = (key) => { if (key) dirtyStaffKeysRef.current.add(key); };
+
   function enqueueSave(key, valueRef) {
     latestRefsRef.current[key] = valueRef;
     if (!saveQueuesRef.current[key]) {
@@ -104,7 +116,14 @@ export function AppProvider({ children }) {
       q.pending = true;
       q.queued = false;
       try {
-        await saveToFirestore(key, latestRefsRef.current[key].current);
+        if (key === 'staffRecords') {
+          // Merge this client's changes onto the latest server doc instead of
+          // blindly overwriting — prevents concurrent managers from wiping
+          // each other's edits.
+          await mergeAndSaveStaffRecords(latestRefsRef.current[key].current);
+        } else {
+          await saveToFirestore(key, latestRefsRef.current[key].current);
+        }
         setSaveError(false); // a successful write clears any prior failure state
         q.pending = false;
         if (q.queued) doSave(); // another save was requested while this one ran
@@ -127,6 +146,67 @@ export function AppProvider({ children }) {
       return;
     }
     doSave();
+  }
+
+  // Merge this client's changed records onto the latest server document, then
+  // write. Records the other manager touched (and we didn't) are taken from the
+  // server, so their edits survive. Only same-cell concurrent edits fall back to
+  // last-write-wins.
+  async function mergeAndSaveStaffRecords(localRecords) {
+    // Full-overwrite path (Clear All Data) intentionally bypasses the merge.
+    if (forceFullStaffWriteRef.current) {
+      forceFullStaffWriteRef.current = false;
+      dirtyStaffKeysRef.current.clear();
+      await saveToFirestore('staffRecords', localRecords);
+      return;
+    }
+
+    // Snapshot the keys we're about to persist. Keys dirtied while this write is
+    // in flight stay marked so the queued follow-up save still includes them.
+    const savedKeys = new Set(dirtyStaffKeysRef.current);
+
+    let serverRecords = null;
+    try {
+      serverRecords = await getFromFirestore('staffRecords');
+    } catch {
+      serverRecords = null; // fall through to a plain write below
+    }
+
+    // No server doc yet (or read failed) — nothing to merge against.
+    if (!Array.isArray(serverRecords)) {
+      await saveToFirestore('staffRecords', localRecords);
+      savedKeys.forEach(k => dirtyStaffKeysRef.current.delete(k));
+      return;
+    }
+
+    // Group by record key WITHOUT deduping within a key — split shifts can
+    // legitimately share staff+date, so every record for a key is kept.
+    const groupByKey = (arr) => {
+      const m = new Map();
+      for (const r of arr) {
+        const k = staffRecordKey(r);
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(r);
+      }
+      return m;
+    };
+    const serverByKey = groupByKey(serverRecords);
+    const localByKey  = groupByKey(localRecords);
+
+    const merged = [];
+    const allKeys = new Set([...serverByKey.keys(), ...localByKey.keys()]);
+    for (const k of allKeys) {
+      // For keys this client changed, our version wins; otherwise prefer the
+      // server's latest (picking up other clients' edits), falling back to local
+      // for records the server doesn't have yet.
+      const recs = savedKeys.has(k)
+        ? (localByKey.get(k) || serverByKey.get(k))
+        : (serverByKey.get(k) || localByKey.get(k));
+      if (recs) merged.push(...recs);
+    }
+
+    await saveToFirestore('staffRecords', merged);
+    savedKeys.forEach(k => dirtyStaffKeysRef.current.delete(k));
   }
 
   // ─── Load all data from Firestore on login ───────────────────
@@ -429,6 +509,10 @@ export function AppProvider({ children }) {
       }
     }
 
+    // Mark every imported attendance + schedule key as this client's change.
+    records.forEach(r => markStaffDirty(`${r.staff}_${r.inDate}`));
+    schedEntries.forEach(s => markStaffDirty(s._schedKey));
+
     // Single batched update — attendance records + schedule entries together
     let addedRecords = 0;
     let updatedRecords = 0;
@@ -485,6 +569,8 @@ export function AppProvider({ children }) {
   }
 
   function clearStaffData() {
+    // Intentional full wipe — bypass the merge so the empty set actually sticks.
+    forceFullStaffWriteRef.current = true;
     setStaffRecords([]);
     setEmployees(prev => prev.map(e => ({ ...e, schedule: defaultSchedule })));
   }
@@ -492,6 +578,8 @@ export function AppProvider({ children }) {
   // ─── Import Staff CSV ─────────────────────────────────────────
   function importStaff(parsedRows) {
     const records = parseStaffCSV(parsedRows);
+    // Every imported row is a change this client owns for merge purposes.
+    records.forEach(r => markStaffDirty(`${r.staff}_${r.inDate}`));
     let addedCount = 0;
     let updatedCount = 0;
     setStaffRecords(prev => {
@@ -553,6 +641,7 @@ export function AppProvider({ children }) {
   }
 
   function updateStaffRecord(staff, inDate, updates) {
+    markStaffDirty(`${staff}_${inDate}`);
     let oldRecord = null;
     setStaffRecords(prev => {
       const idx = prev.findIndex(r => r.staff === staff && r.inDate === inDate);
@@ -601,6 +690,7 @@ export function AppProvider({ children }) {
 
   function saveWeekSchedule(empId, weekStart, schedule) {
     const key = `__sched__${empId}__${weekStart}`;
+    markStaffDirty(key);
     setStaffRecords(prev => {
       const idx = prev.findIndex(r => r._schedKey === key);
       const entry = { _schedKey: key, empId, weekStart, schedule, _isSchedule: true };
