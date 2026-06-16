@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies } from '../lib/firestoreService';
+import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies, subscribeToChunkedMeta } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
@@ -104,6 +104,17 @@ export function AppProvider({ children }) {
   const forceFullStaffWriteRef = useRef(false);     // true => Clear All Data wants a full overwrite
   const staffRecordKey = (r) => r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
   const markStaffDirty = (key) => { if (key) dirtyStaffKeysRef.current.add(key); };
+  // Group records by key WITHOUT deduping within a key — split shifts can
+  // legitimately share staff+date, so every record for a key is kept together.
+  const groupStaffByKey = (arr) => {
+    const m = new Map();
+    for (const r of arr) {
+      const k = staffRecordKey(r);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(r);
+    }
+    return m;
+  };
 
   function enqueueSave(key, valueRef) {
     latestRefsRef.current[key] = valueRef;
@@ -179,19 +190,8 @@ export function AppProvider({ children }) {
       return;
     }
 
-    // Group by record key WITHOUT deduping within a key — split shifts can
-    // legitimately share staff+date, so every record for a key is kept.
-    const groupByKey = (arr) => {
-      const m = new Map();
-      for (const r of arr) {
-        const k = staffRecordKey(r);
-        if (!m.has(k)) m.set(k, []);
-        m.get(k).push(r);
-      }
-      return m;
-    };
-    const serverByKey = groupByKey(serverRecords);
-    const localByKey  = groupByKey(localRecords);
+    const serverByKey = groupStaffByKey(serverRecords);
+    const localByKey  = groupStaffByKey(localRecords);
 
     const merged = [];
     const allKeys = new Set([...serverByKey.keys(), ...localByKey.keys()]);
@@ -374,6 +374,8 @@ export function AppProvider({ children }) {
                 const stillMissing = recovered.filter(r => !have.has(recordKey(r)));
                 if (stillMissing.length === 0) return prev;
                 console.log(`[App] Recovery restored ${stillMissing.length} missing attendance record(s)`);
+                // Mark recovered keys dirty so the (dirty-gated) write effect persists them.
+                stillMissing.forEach(r => markStaffDirty(recordKey(r)));
                 return [...prev, ...stillMissing];
               });
             }
@@ -430,7 +432,11 @@ export function AppProvider({ children }) {
   // Each save is serialized through a queue — only one in-flight write per key,
   // and the latest data ref ensures stale writes never overwrite fresh data.
   // transactions + lineItems are excluded — written directly via importTransactions
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('staffRecords',     staffRecordsRef);    }, [staffRecords,     user]);
+  // staffRecords is gated additionally on "this client actually changed something"
+  // (dirty keys present, or an intentional full wipe). Without this, applying a
+  // live remote snapshot below would re-trigger a save → bump meta → other
+  // clients refetch → save → an endless echo loop across clients.
+  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current && (dirtyStaffKeysRef.current.size > 0 || forceFullStaffWriteRef.current)) enqueueSave('staffRecords', staffRecordsRef); }, [staffRecords, user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('employees',        employeesRef);       }, [employees,        user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user]);
@@ -443,6 +449,40 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('ledgerEntries',   ledgerEntriesRef);   }, [ledgerEntries,   user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user]);
+
+  // ─── Live attendance sync (owner/manager only) ────────────────
+  // Watch the staffRecords meta doc — it bumps on every write by any client.
+  // When it changes, refetch and merge into local state so concurrent managers
+  // see each other's attendance/schedule edits WITHOUT reloading. This client's
+  // own unsaved (dirty) records are preserved on top of the server snapshot.
+  // Staff are excluded: Firestore rules forbid them reading staffRecords.
+  useEffect(() => {
+    if (!user || isStaff || loading || !dataLoadOkRef.current) return;
+    let debounce = null;
+    let cancelled = false;
+    const unsub = subscribeToChunkedMeta('staffRecords', () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(async () => {
+        try {
+          const server = await getFromFirestore('staffRecords');
+          if (cancelled || !Array.isArray(server)) return;
+          setStaffRecords(prev => {
+            const dirty = dirtyStaffKeysRef.current;
+            if (dirty.size === 0) return server; // no local pending — adopt server
+            // Keep this client's unsaved records; take everything else from the
+            // server (which already holds everyone's merged edits).
+            const prevByKey = groupStaffByKey(prev);
+            const merged = server.filter(r => !dirty.has(staffRecordKey(r)));
+            for (const k of dirty) { const recs = prevByKey.get(k); if (recs) merged.push(...recs); }
+            return merged;
+          });
+        } catch (e) {
+          console.warn('[App] live staffRecords sync failed:', e);
+        }
+      }, 400);
+    }, (err) => console.warn('[App] staffRecords meta listener error:', err));
+    return () => { cancelled = true; clearTimeout(debounce); unsub(); };
+  }, [user, isStaff, loading]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {

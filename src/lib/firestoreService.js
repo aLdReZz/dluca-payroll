@@ -1,5 +1,5 @@
 import { firestoreDb } from './firebase';
-import { doc, getDoc, setDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, writeBatch, onSnapshot } from 'firebase/firestore';
 
 const COLLECTION   = 'app_data';
 const CHUNK_SIZE   = 900;  // ~900 items per chunk ≈ 700-800KB — well within Firestore's 1MB doc limit
@@ -9,6 +9,19 @@ function chunkArray(arr, size) {
   const chunks = [];
   for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
   return chunks;
+}
+
+// ─── Live subscription ─────────────────────────────────────────
+// Watch a chunked collection's meta doc, which bumps `updatedAt` on every
+// write. Fires `onChange(metaData)` on each change so the caller can refetch
+// via getFromFirestore. Returns an unsubscribe function.
+export function subscribeToChunkedMeta(key, onChange, onError) {
+  const metaRef = doc(firestoreDb, COLLECTION, `${key}__meta`);
+  return onSnapshot(
+    metaRef,
+    (snap) => onChange(snap.exists() ? snap.data() : null),
+    (err) => { if (onError) onError(err); }
+  );
 }
 
 // ─── Read ─────────────────────────────────────────────────────
