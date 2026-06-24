@@ -1,7 +1,13 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag, Minus, Check, ArrowUpDown, Boxes, PackageX } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { UNIT_OPTIONS } from '../lib/utils';
+import { UNIT_OPTIONS, peso } from '../lib/utils';
+
+const SORT_OPTS = [
+  { value: 'lowFirst', label: 'Low stock first' },
+  { value: 'name', label: 'Name (A–Z)' },
+  { value: 'stockHigh', label: 'Stock: high to low' },
+];
 
 const CATEGORY_OPTS = ['Kitchen', 'Bar/Cafe', 'Bakery'];
 const LOCATIONS = [
@@ -22,7 +28,7 @@ function parseCategories(raw) {
 const emptyForm = { name: '', brand: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
 
 export default function StockSupplies() {
-  const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist } = useApp();
+  const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist, loading } = useApp();
   const [locationTab, setLocationTab] = useState('pantry');
   const [catFilter, setCatFilter] = useState({ pantry: '', production: '' });
   const [showForm, setShowForm] = useState(false);
@@ -54,6 +60,12 @@ export default function StockSupplies() {
   const [historyItem, setHistoryItem] = useState(null);
   const [historyAnimateOut, setHistoryAnimateOut] = useState(false);
 
+  // Sort + inline quick-adjust
+  const [sortBy, setSortBy] = useState('lowFirst');
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef(null);
+  const [pending, setPending] = useState({}); // { [itemId]: deltaNumber }
+
   const closeUpdate = () => { setUpdateAnimateOut(true); setTimeout(() => { setShowUpdate(false); setUpdateAnimateOut(false); }, 200); };
   const closeHistory = () => { setHistoryAnimateOut(true); setTimeout(() => { setHistoryItem(null); setHistoryAnimateOut(false); }, 200); };
 
@@ -76,6 +88,16 @@ export default function StockSupplies() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [unitOpen]);
+
+  // Close sort dropdown on click outside
+  useEffect(() => {
+    if (!sortOpen) return;
+    function handler(e) {
+      if (sortRef.current && !sortRef.current.contains(e.target)) setSortOpen(false);
+    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [sortOpen]);
 
   // ESC key closes innermost modal
   useEffect(() => {
@@ -183,7 +205,83 @@ export default function StockSupplies() {
   const pantryCount = countByLoc('pantry');
   const prodCount = countByLoc('production');
 
+  // ─── Status / value helpers ───────────────────────────────────
+  const statusOf = (item) => {
+    if ((item.currentStock || 0) <= 0) return 'out';
+    if (item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold) return 'low';
+    return 'ok';
+  };
+  // Est. value of an item from its linked pricelist entry (₱). Stock is stored
+  // in the pricelist's packageUnit, so value = stock × (packagePrice / packageQty).
+  const itemValue = (item) => {
+    if (!item.pricelistId) return 0;
+    const p = pricelist.find(pl => pl.id === item.pricelistId);
+    if (!p || !p.packageQty) return 0;
+    return (item.currentStock || 0) * ((p.packagePrice || 0) / p.packageQty);
+  };
+
+  // Summary metrics for the visible (location + category) list
+  const metrics = useMemo(() => {
+    let low = 0, out = 0, value = 0;
+    itemsByLocation.forEach(it => {
+      const s = statusOf(it);
+      if (s === 'out') out++; else if (s === 'low') low++;
+      value += itemValue(it);
+    });
+    return { total: itemsByLocation.length, low, out, value };
+  }, [itemsByLocation, pricelist]);
+
+  // Sorted list for rendering
+  const sortedItems = useMemo(() => {
+    const rank = { out: 0, low: 1, ok: 2 };
+    const arr = [...itemsByLocation];
+    if (sortBy === 'lowFirst') arr.sort((a, b) => rank[statusOf(a)] - rank[statusOf(b)] || a.name.localeCompare(b.name));
+    else if (sortBy === 'name') arr.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortBy === 'stockHigh') arr.sort((a, b) => (b.currentStock || 0) - (a.currentStock || 0));
+    return arr;
+  }, [itemsByLocation, sortBy]);
+
+  // Inline quick-adjust: accumulate a pending delta, commit one stock log on save
+  const bumpPending = (item, dir) => {
+    setPending(p => {
+      const cur = p[item.id] || 0;
+      let next = cur + dir;
+      // never let projected stock go below zero
+      if ((item.currentStock || 0) + next < 0) next = -(item.currentStock || 0);
+      const copy = { ...p };
+      if (next === 0) delete copy[item.id]; else copy[item.id] = next;
+      return copy;
+    });
+  };
+  const commitPending = (item) => {
+    const delta = pending[item.id] || 0;
+    if (!delta) return;
+    addStockLog({ stockItemId: item.id, type: delta > 0 ? 'in' : 'out', quantity: Math.abs(delta), note: 'Quick adjust' });
+    setPending(p => { const copy = { ...p }; delete copy[item.id]; return copy; });
+  };
+  const revertPending = (item) => {
+    setPending(p => { const copy = { ...p }; delete copy[item.id]; return copy; });
+  };
+  const stepBtn = { width: 30, height: 30, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-1)', cursor: 'pointer', flexShrink: 0 };
+  const barWidth = (item, val) => item.lowStockThreshold > 0
+    ? `${Math.min(100, Math.max(2, (val / (item.lowStockThreshold * 3)) * 100))}%`
+    : `${Math.min(100, Math.max(2, val / 10))}%`;
+
   // ─── Render ──────────────────────────────────────────────────
+  if (loading) return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">Stock &amp; Supplies</div>
+          <div className="page-subtitle">Loading…</div>
+        </div>
+      </div>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
+      </div>
+    </div>
+  );
+
   return (
     <div>
       {/* Header */}
@@ -212,6 +310,26 @@ export default function StockSupplies() {
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Summary metrics */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
+          {[
+            { label: 'Items', value: metrics.total.toLocaleString('en-PH'), icon: Boxes, color: 'var(--text-1)', accent: 'var(--text-3)' },
+            { label: 'Low stock', value: metrics.low.toLocaleString('en-PH'), icon: AlertTriangle, color: metrics.low > 0 ? 'var(--red)' : 'var(--text-1)', accent: 'var(--red)' },
+            { label: 'Out of stock', value: metrics.out.toLocaleString('en-PH'), icon: PackageX, color: metrics.out > 0 ? 'var(--red)' : 'var(--text-1)', accent: 'var(--text-3)' },
+            { label: 'Est. value', value: peso(metrics.value), icon: Tag, color: 'var(--text-1)', accent: 'var(--accent)' },
+          ].map(m => {
+            const Icon = m.icon;
+            return (
+              <div key={m.label} className="card" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-3)', fontWeight: 600 }}>
+                  <Icon size={13} color={m.accent} /> {m.label}
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: m.color, lineHeight: 1.1 }}>{m.value}</div>
+              </div>
+            );
+          })}
+        </div>
+
         {/* Location Tabs */}
         <div style={{ display: 'flex', gap: 8 }}>
           {LOCATIONS.map(loc => {
@@ -246,20 +364,45 @@ export default function StockSupplies() {
           })}
         </div>
 
-        {/* Category filter chips */}
-        <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-          {[{ value: '', label: 'All' }, ...CATEGORY_OPTS.map(c => ({ value: c, label: c }))].map(cat => {
-            const isActive = activeCat === cat.value;
-            return (
-              <button key={cat.value} onClick={() => setCatFilter(f => ({ ...f, [locationTab]: isActive ? '' : cat.value }))} style={{
-                flexShrink: 0, padding: '6px 14px', borderRadius: 99,
-                border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
-                background: isActive ? 'var(--accent-light)' : 'var(--surface)',
-                color: isActive ? 'var(--accent)' : 'var(--text-2)',
-                fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
-              }}>{cat.label}</button>
-            );
-          })}
+        {/* Category filter chips + sort */}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, flex: 1, minWidth: 0 }}>
+            {[{ value: '', label: 'All' }, ...CATEGORY_OPTS.map(c => ({ value: c, label: c }))].map(cat => {
+              const isActive = activeCat === cat.value;
+              return (
+                <button key={cat.value} onClick={() => setCatFilter(f => ({ ...f, [locationTab]: isActive ? '' : cat.value }))} style={{
+                  flexShrink: 0, padding: '6px 14px', borderRadius: 99,
+                  border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
+                  background: isActive ? 'var(--accent-light)' : 'var(--surface)',
+                  color: isActive ? 'var(--accent)' : 'var(--text-2)',
+                  fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s',
+                }}>{cat.label}</button>
+              );
+            })}
+          </div>
+          <div ref={sortRef} style={{ position: 'relative', flexShrink: 0 }}>
+            <button type="button" className="date-range-btn" onClick={() => setSortOpen(o => !o)}
+              style={{ justifyContent: 'space-between', gap: 6, padding: '6px 10px', fontSize: 12, borderRadius: 99 }}>
+              <ArrowUpDown size={13} color="var(--text-2)" />
+              <span className="desktop-only">{SORT_OPTS.find(s => s.value === sortBy)?.label}</span>
+              <ChevronDown size={13} color="var(--text-2)" />
+            </button>
+            {sortOpen && (
+              <div className="date-range-dropdown fade-in" style={{
+                position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 3000,
+                minWidth: 170, flexDirection: 'column',
+              }}>
+                <div style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
+                  {SORT_OPTS.map(o => (
+                    <button key={o.value} type="button"
+                      className={`date-range-option ${sortBy === o.value ? 'active' : ''}`}
+                      onClick={() => { setSortBy(o.value); setSortOpen(false); }}
+                    >{o.label}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Low stock warning */}
@@ -295,8 +438,12 @@ export default function StockSupplies() {
         {/* ── MOBILE: Card list ── */}
         {itemsByLocation.length > 0 && (
           <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {itemsByLocation.map(item => {
-              const isLow = item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold;
+            {sortedItems.map(item => {
+              const status = statusOf(item);
+              const isLow = status === 'low' || status === 'out';
+              const delta = pending[item.id] || 0;
+              const shown = (item.currentStock || 0) + delta;
+              const numColor = delta !== 0 ? 'var(--accent)' : isLow ? 'var(--red)' : 'var(--accent)';
               return (
                 <div key={item.id} className="card" style={{
                   padding: 12, display: 'flex', flexDirection: 'column', gap: 8,
@@ -305,28 +452,43 @@ export default function StockSupplies() {
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-1)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {item.name}
-                        {isLow && <AlertTriangle size={14} color="var(--red)" />}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+                        {status === 'out' && <span className="badge badge-red" style={{ flexShrink: 0 }}>Out</span>}
+                        {status === 'low' && <AlertTriangle size={14} color="var(--red)" style={{ flexShrink: 0 }} />}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{formatStock(item)}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+                        {item.brand ? `${item.brand} · ` : ''}{formatStock({ ...item, currentStock: shown })}
+                      </div>
                     </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      <div style={{ fontSize: 18, fontWeight: 800, color: isLow ? 'var(--red)' : 'var(--accent)' }}>
-                        {(item.currentStock || 0).toLocaleString('en-PH')}
+                    {/* Inline quick-adjust stepper */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                      <button onClick={() => bumpPending(item, -1)} aria-label="Decrease stock" style={stepBtn}><Minus size={15} /></button>
+                      <div style={{ textAlign: 'center', minWidth: 44 }}>
+                        <div style={{ fontSize: 18, fontWeight: 800, color: numColor }}>{shown.toLocaleString('en-PH')}</div>
+                        <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{getUnitLabel(item)}</div>
                       </div>
-                      <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{getUnitLabel(item)}</div>
+                      <button onClick={() => bumpPending(item, 1)} aria-label="Increase stock" style={stepBtn}><Plus size={15} /></button>
                     </div>
                   </div>
 
                   {/* Stock level bar */}
                   <div style={{ height: 4, borderRadius: 2, background: 'var(--surface-2)', overflow: 'hidden' }}>
                     <div style={{ height: '100%', borderRadius: 2, transition: 'width 0.3s',
-                      background: isLow ? 'var(--red)' : 'var(--accent)',
-                      width: item.lowStockThreshold > 0
-                        ? `${Math.min(100, ((item.currentStock || 0) / (item.lowStockThreshold * 3)) * 100)}%`
-                        : `${Math.min(100, (item.currentStock || 0) / 10)}%`
-                    }} />
+                      background: isLow ? 'var(--red)' : 'var(--accent)', width: barWidth(item, shown) }} />
                   </div>
+
+                  {/* Pending commit bar */}
+                  {delta !== 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 10px', background: 'var(--accent-light)', border: '1px solid var(--accent)', borderRadius: 10 }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>
+                        {delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('en-PH')} {getUnitLabel(item)} pending
+                      </span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button onClick={() => revertPending(item)} style={{ padding: '6px 10px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>Revert</button>
+                        <button onClick={() => commitPending(item)} style={{ padding: '6px 12px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}><Check size={13} /> Save</button>
+                      </div>
+                    </div>
+                  )}
 
                   {parseCategories(item.category).length > 0 && (
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -370,13 +532,16 @@ export default function StockSupplies() {
                   </tr>
                 </thead>
                 <tbody>
-                  {itemsByLocation.map(item => {
-                    const isLow = item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold;
+                  {sortedItems.map(item => {
+                    const status = statusOf(item);
+                    const isLow = status === 'low' || status === 'out';
+                    const delta = pending[item.id] || 0;
+                    const shown = (item.currentStock || 0) + delta;
                     return (
                       <tr key={item.id} style={{ background: isLow ? 'rgba(240,128,128,0.04)' : undefined }}>
                         <td style={{ fontWeight: 600, color: 'var(--text-1)' }}>
                           {item.name}
-                          {isLow && <AlertTriangle size={13} color="var(--red)" style={{ marginLeft: 6, verticalAlign: 'middle' }} />}
+                          {item.brand && <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 11, marginLeft: 6 }}>{item.brand}</span>}
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
@@ -386,16 +551,29 @@ export default function StockSupplies() {
                           </div>
                         </td>
                         <td style={{ color: 'var(--text-2)' }}>{getUnitLabel(item)}</td>
-                        <td style={{ fontWeight: 700, color: isLow ? 'var(--red)' : 'var(--text-1)' }}>
-                          {(item.currentStock || 0).toLocaleString('en-PH')}
+                        {/* Current stock + inline quick-adjust */}
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <button onClick={() => bumpPending(item, -1)} aria-label="Decrease stock" style={{ ...stepBtn, width: 26, height: 26 }}><Minus size={13} /></button>
+                            <span style={{ fontWeight: 700, minWidth: 44, textAlign: 'center', color: delta !== 0 ? 'var(--accent)' : isLow ? 'var(--red)' : 'var(--text-1)' }}>
+                              {shown.toLocaleString('en-PH')}
+                            </span>
+                            <button onClick={() => bumpPending(item, 1)} aria-label="Increase stock" style={{ ...stepBtn, width: 26, height: 26 }}><Plus size={13} /></button>
+                            {delta !== 0 && (
+                              <>
+                                <button onClick={() => commitPending(item)} style={{ padding: '4px 8px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700 }}><Check size={11} /> Save</button>
+                                <button onClick={() => revertPending(item)} aria-label="Revert" style={{ padding: '4px 6px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', fontSize: 10 }}><X size={11} /></button>
+                              </>
+                            )}
+                          </div>
                         </td>
                         <td style={{ color: 'var(--text-2)' }}>
                           {item.lowStockThreshold ? item.lowStockThreshold.toLocaleString('en-PH') : '—'}
                         </td>
                         <td>
-                          {isLow ? (
-                            <span className="badge badge-red">Low Stock</span>
-                          ) : <span className="badge badge-green">OK</span>}
+                          {status === 'out' ? <span className="badge badge-red">Out of Stock</span>
+                            : status === 'low' ? <span className="badge badge-red">Low Stock</span>
+                            : <span className="badge badge-green">OK</span>}
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 4 }}>
