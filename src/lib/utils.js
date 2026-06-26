@@ -1,5 +1,15 @@
 import { parse, format } from 'date-fns';
 
+// ─── Collision-proof unique ID ───────────────────────────────
+// Date.now() alone collides when two records are created in the same
+// millisecond (or on two devices at once) — they'd share an id and silently
+// overwrite each other. Appending random base36 makes collisions effectively
+// impossible while staying roughly time-sortable.
+export function uid(prefix = '') {
+  const core = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  return prefix ? `${prefix}-${core}` : core;
+}
+
 // ─── Format currency ─────────────────────────────────────────
 export function peso(n) {
   if (n == null || isNaN(n)) return '₱0.00';

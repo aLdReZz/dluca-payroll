@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
-import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
+import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey, uid } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies, subscribeToChunkedMeta } from '../lib/firestoreService';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
@@ -732,7 +732,7 @@ export function AppProvider({ children }) {
     setEmployees(prev => {
       const idx = prev.findIndex(e => e.id === emp.id);
       if (idx >= 0) { const next = [...prev]; next[idx] = { ...prev[idx], ...emp }; return next; }
-      return [...prev, { ...emp, id: emp.id || Date.now().toString() }];
+      return [...prev, { ...emp, id: emp.id || uid() }];
     });
     if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', getEmployeeDisplayName(emp), { id: emp.id });
   }
@@ -833,7 +833,7 @@ export function AppProvider({ children }) {
   }
 
   function addExpense(entry) {
-    setExpenses(prev => [{ ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() }, ...prev]);
+    setExpenses(prev => [{ ...entry, id: uid(), createdAt: new Date().toISOString() }, ...prev]);
     if (user) logAction(user.uid, user.email, user.displayName, 'expense_add', '', { category: entry.category, amount: entry.amount });
   }
 
@@ -844,14 +844,14 @@ export function AppProvider({ children }) {
   }
 
   function addIncomeEntry(entry) {
-    setIncomeEntries(prev => [{ ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() }, ...prev]);
+    setIncomeEntries(prev => [{ ...entry, id: uid(), createdAt: new Date().toISOString() }, ...prev]);
     if (user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
   }
 
   function addLedgerEntry(entry) {
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    setLedgerEntries(prev => [{ ...entry, id: Date.now().toString(), createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName }, ...prev]);
+    setLedgerEntries(prev => [{ ...entry, id: uid(), createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName }, ...prev]);
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_add', entry.payee || '', { type: entry.type, amount: entry.amount, account: entry.account });
   }
   function updateLedgerEntry(id, updates) {
@@ -880,10 +880,9 @@ export function AppProvider({ children }) {
   function importLedgerEntries(entries) {
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    const base = Date.now();
-    const stamped = entries.map((e, i) => ({
+    const stamped = entries.map((e) => ({
       ...e,
-      id: `imp-${base}-${i}`,
+      id: uid('imp'),
       createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName,
     }));
     setLedgerEntries(prev => [...stamped, ...prev]);
@@ -893,7 +892,7 @@ export function AppProvider({ children }) {
 
   // ─── Chart of Accounts ────────────────────────────────────
   function addAccount(entry) {
-    const item = { ...entry, id: `acc-${Date.now()}` };
+    const item = { ...entry, id: uid('acc') };
     setChartOfAccounts(prev => [...prev, item]);
     if (user) logAction(user.uid, user.email, user.displayName, 'account_add', entry.name || '', { type: entry.type });
   }
@@ -919,7 +918,7 @@ export function AppProvider({ children }) {
 
   // ─── Pricelist ─────────────────────────────────────────────
   function addPricelistItem(entry) {
-    const item = { ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() };
+    const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
     setPricelist(prev => [...prev, item]);
     if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_add', entry.name || '', { id: item.id });
   }
@@ -937,7 +936,7 @@ export function AppProvider({ children }) {
 
   // ─── Stock Items ──────────────────────────────────────────
   function addStockItem(entry) {
-    const item = { ...entry, id: Date.now().toString(), currentStock: entry.currentStock || 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    const item = { ...entry, id: uid(), currentStock: entry.currentStock || 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     setStockItems(prev => [...prev, item]);
     if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_add', entry.name || '', { id: item.id });
   }
@@ -957,7 +956,7 @@ export function AppProvider({ children }) {
 
   // ─── Stock Logs ───────────────────────────────────────────
   function addStockLog(entry) {
-    const log = { ...entry, id: Date.now().toString(), createdBy: user?.displayName || user?.email || 'Unknown', createdAt: new Date().toISOString() };
+    const log = { ...entry, id: uid(), createdBy: user?.displayName || user?.email || 'Unknown', createdAt: new Date().toISOString() };
     setStockLogs(prev => [log, ...prev]);
     // Auto-update the stock item's currentStock
     const qty = entry.quantity || 0;
@@ -998,7 +997,7 @@ export function AppProvider({ children }) {
 
   // ─── Recipes / Costing ──────────────────────────────────
   function addRecipe(entry) {
-    const item = { ...entry, id: Date.now().toString(), createdAt: new Date().toISOString() };
+    const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
     setRecipes(prev => [...prev, item]);
     if (user) logAction(user.uid, user.email, user.displayName, 'recipe_add', entry.name || '', { id: item.id });
   }
@@ -1016,7 +1015,7 @@ export function AppProvider({ children }) {
     const emp = employees.find(e => e.id === empId);
     setEmployees(prev => prev.map(e => {
       if (e.id !== empId) return e;
-      const adj = { ...adjustment, id: Date.now().toString(), createdAt: new Date().toISOString() };
+      const adj = { ...adjustment, id: uid(), createdAt: new Date().toISOString() };
       return { ...e, adjustments: [...(e.adjustments || []), adj] };
     }));
     if (user && emp) logAction(user.uid, user.email, user.displayName, 'adjustment_add', getEmployeeDisplayName(emp), { type: adjustment.type, amount: adjustment.amount, date: adjustment.date });
