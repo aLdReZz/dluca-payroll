@@ -343,3 +343,109 @@ exports.sendDailyScheduleReminder = functions
       });
     }
   });
+
+// â”€â”€â”€ Scheduled nightly auto-backup (2:00 AM PHT) â”€â”€â”€
+// Writes a backup in the SAME v2 format the app's Backup page reads, so auto
+// backups appear in the same list and restore identically. Tagged auto:true
+// and pruned to the most recent KEEP_AUTO_BACKUPS so the list stays clean.
+// Manual backups (no auto flag) are never pruned.
+const BACKUP_KEYS = [
+  "employees", "staffRecords", "transactions", "lineItems", "expenses",
+  "incomeEntries", "otApprovals", "lateForgivenKeys", "pricelist",
+  "stockItems", "stockLogs", "recipes", "holidays", "ledgerEntries", "chartOfAccounts",
+];
+const CHUNKED_KEYS = new Set(["transactions", "lineItems", "staffRecords"]);
+const BACKUP_CHUNK_SIZE = 900;
+const KEEP_AUTO_BACKUPS = 14;
+
+// Read one app_data key, transparently reassembling chunked collections.
+async function readAppDataKey(db, key) {
+  if (CHUNKED_KEYS.has(key)) {
+    const metaSnap = await db.collection("app_data").doc(`${key}__meta`).get();
+    if (!metaSnap.exists) return null;
+    const { chunkCount } = metaSnap.data();
+    if (!chunkCount) return [];
+    const items = [];
+    for (let i = 0; i < chunkCount; i++) {
+      const s = await db.collection("app_data").doc(`${key}__chunk_${i}`).get();
+      if (s.exists) items.push(...(s.data().items || []));
+    }
+    return items;
+  }
+  const snap = await db.collection("app_data").doc(key).get();
+  if (!snap.exists) return null;
+  const d = snap.data();
+  return d.items !== undefined ? d.items : d.data;
+}
+
+async function writeAutoBackup(db) {
+  const data = {};
+  for (const key of BACKUP_KEYS) {
+    try {
+      data[key] = await readAppDataKey(db, key);
+    } catch (e) {
+      functions.logger.warn(`[AutoBackup] read failed for "${key}":`, e.message);
+      data[key] = null;
+    }
+  }
+
+  const backupId = new Date().toISOString().replace(/[:.]/g, "-");
+  const sizeKB = Math.round(JSON.stringify(data).length / 1024);
+  const sections = {};
+
+  for (const key of BACKUP_KEYS) {
+    const value = data[key];
+    if (value == null) continue;
+    if (Array.isArray(value)) {
+      const chunks = chunkArray(value, BACKUP_CHUNK_SIZE);
+      const toWrite = chunks.length ? chunks : [[]];
+      for (let i = 0; i < toWrite.length; i++) {
+        await db.collection("backups").doc(`${backupId}__${key}__${i}`).set({ items: toWrite[i] });
+      }
+      sections[key] = { count: value.length, chunks: toWrite.length, isObject: false };
+    } else {
+      await db.collection("backups").doc(`${backupId}__${key}__0`).set({ data: value });
+      sections[key] = { count: 1, chunks: 1, isObject: true };
+    }
+  }
+
+  await db.collection("backups").doc(backupId).set({
+    version: 2,
+    createdAt: new Date().toISOString(),
+    sizeKB,
+    sections,
+    auto: true,
+  });
+
+  return { backupId, sizeKB };
+}
+
+async function pruneOldAutoBackups(db, keep) {
+  const snap = await db.collection("backups").where("auto", "==", true).get();
+  const indexes = [];
+  snap.forEach((d) => { if (!d.id.includes("__")) indexes.push({ id: d.id, ...d.data() }); });
+  indexes.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)); // newest first
+  const toDelete = indexes.slice(keep);
+  for (const b of toDelete) {
+    if (b.sections) {
+      for (const [key, info] of Object.entries(b.sections)) {
+        for (let i = 0; i < (info.chunks || 1); i++) {
+          await db.collection("backups").doc(`${b.id}__${key}__${i}`).delete().catch(() => {});
+        }
+      }
+    }
+    await db.collection("backups").doc(b.id).delete().catch(() => {});
+  }
+  return toDelete.length;
+}
+
+exports.scheduledDailyBackup = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .pubsub.schedule("0 2 * * *")
+  .timeZone("Asia/Manila")
+  .onRun(async () => {
+    const db = admin.firestore();
+    const { backupId, sizeKB } = await writeAutoBackup(db);
+    const pruned = await pruneOldAutoBackups(db, KEEP_AUTO_BACKUPS);
+    functions.logger.info(`[AutoBackup] saved ${backupId} (${sizeKB} KB); pruned ${pruned} old auto backup(s)`);
+  });
