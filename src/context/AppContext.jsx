@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey, uid } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies, subscribeToChunkedMeta } from '../lib/firestoreService';
-import { subscribeCollection, putRecord, deleteRecord, putMany, deleteMany, migrateArrayCollection } from '../lib/recordStore';
+import { subscribeCollection, putRecord, deleteRecord, putMany, deleteMany, commitOps, migrateArrayCollection } from '../lib/recordStore';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
@@ -395,8 +395,7 @@ export function AppProvider({ children }) {
           if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
           if (lfData?.length)     setLateForgivenKeys(lfData);
           if (plData?.length)     setPricelist(plData);
-          if (siData?.length)     setStockItems(siData.map(s => ({ location: 'pantry', ...s })));
-          if (slData?.length)     setStockLogs(slData);
+          // stockItems / stockLogs now load via the per-record subscription effect.
           if (rcData?.length)     setRecipes(rcData);
           if (holData && typeof holData === 'object') setHolidays(holData);
           // ledgerEntries now loads via the per-record subscription effect.
@@ -467,8 +466,7 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockItems',      stockItemsRef);      }, [stockItems,      user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user]);
+  // stockItems / stockLogs use the per-record store (subscribed + written individually).
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user]);
@@ -497,6 +495,34 @@ export function AppProvider({ children }) {
       unsubs.push(subscribeCollection('expenses',      setExpenses,      { sort: newestFirst }));
       unsubs.push(subscribeCollection('incomeEntries', setIncomeEntries, { sort: newestFirst }));
       unsubs.push(subscribeCollection('ledgerEntries', setLedgerEntries, { sort: newestFirst }));
+    })();
+    return () => { cancelled = true; unsubs.forEach(u => u && u()); };
+  }, [user, isStaff, isOwner, roleLoading]);
+
+  // ─── Per-record store: inventory (owner only) ─────────────────
+  // stockItems / stockLogs migrated to per-record docs. A stock log and the
+  // item count it changes are now written together in one atomic batch, so the
+  // on-hand count can never drift out of sync with the log history.
+  const oldestFirst = (a, b) => ((a.createdAt || '') > (b.createdAt || '') ? 1 : -1);
+  useEffect(() => {
+    if (!user || isStaff || roleLoading || !isOwner) return;
+    let unsubs = [];
+    let cancelled = false;
+    (async () => {
+      try {
+        await Promise.all([
+          migrateArrayCollection('stockItems'),
+          migrateArrayCollection('stockLogs'),
+        ]);
+      } catch (e) {
+        console.error('[Migrate] inventory collections failed:', e);
+      }
+      if (cancelled) return;
+      // Preserve the legacy 'pantry' default for items saved without a location.
+      unsubs.push(subscribeCollection('stockItems',
+        (arr) => setStockItems(arr.map(s => ({ location: 'pantry', ...s }))),
+        { sort: oldestFirst }));
+      unsubs.push(subscribeCollection('stockLogs', setStockLogs, { sort: newestFirst }));
     })();
     return () => { cancelled = true; unsubs.forEach(u => u && u()); };
   }, [user, isStaff, isOwner, roleLoading]);
@@ -972,64 +998,73 @@ export function AppProvider({ children }) {
     if (user && item) logAction(user.uid, user.email, user.displayName, 'pricelist_delete', item.name || '', { id });
   }
 
-  // ─── Stock Items ──────────────────────────────────────────
+  // ─── Stock Items (per-record store) ───────────────────────
   function addStockItem(entry) {
     const item = { ...entry, id: uid(), currentStock: entry.currentStock || 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-    setStockItems(prev => [...prev, item]);
+    persist(putRecord('stockItems', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_add', entry.name || '', { id: item.id });
   }
 
   function updateStockItem(id, updates) {
-    setStockItems(prev => prev.map(s => s.id === id ? { ...s, ...updates, updatedAt: new Date().toISOString() } : s));
+    const cur = stockItemsRef.current.find(s => s.id === id);
+    if (!cur) return;
+    persist(putRecord('stockItems', { ...cur, ...updates, updatedAt: new Date().toISOString() }));
     if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_edit', updates.name || '', { id });
   }
 
   function deleteStockItem(id) {
     const item = stockItemsRef.current.find(s => s.id === id);
-    setStockItems(prev => prev.filter(s => s.id !== id));
-    // Also clean up associated stock logs to avoid orphans
-    setStockLogs(prev => prev.filter(l => l.stockItemId !== id));
+    // Delete the item AND all its logs together to avoid orphans.
+    const logOps = stockLogsRef.current
+      .filter(l => l.stockItemId === id)
+      .map(l => ({ op: 'delete', col: 'stockLogs', id: l.id }));
+    persist(commitOps([{ op: 'delete', col: 'stockItems', id }, ...logOps]));
     if (user && item) logAction(user.uid, user.email, user.displayName, 'stock_item_delete', item.name || '', { id });
   }
 
-  // ─── Stock Logs ───────────────────────────────────────────
+  // ─── Stock Logs (per-record; log + count change written atomically) ──
   function addStockLog(entry) {
     const log = { ...entry, id: uid(), createdBy: user?.displayName || user?.email || 'Unknown', createdAt: new Date().toISOString() };
-    setStockLogs(prev => [log, ...prev]);
-    // Auto-update the stock item's currentStock
-    const qty = entry.quantity || 0;
-    if (entry.type === 'in') {
-      setStockItems(prev => prev.map(s => s.id === entry.stockItemId ? { ...s, currentStock: (s.currentStock || 0) + qty, updatedAt: new Date().toISOString() } : s));
-    } else if (entry.type === 'out') {
-      setStockItems(prev => prev.map(s => s.id === entry.stockItemId ? { ...s, currentStock: Math.max(0, (s.currentStock || 0) - qty), updatedAt: new Date().toISOString() } : s));
-    } else if (entry.type === 'adjust') {
-      setStockItems(prev => prev.map(s => s.id === entry.stockItemId ? { ...s, currentStock: qty, updatedAt: new Date().toISOString() } : s));
+    const item = stockItemsRef.current.find(s => s.id === entry.stockItemId);
+    const ops = [{ op: 'set', col: 'stockLogs', record: log }];
+    if (item) {
+      const qty = entry.quantity || 0;
+      let newStock = item.currentStock || 0;
+      if (entry.type === 'in')          newStock = (item.currentStock || 0) + qty;
+      else if (entry.type === 'out')    newStock = Math.max(0, (item.currentStock || 0) - qty);
+      else if (entry.type === 'adjust') newStock = qty;
+      ops.push({ op: 'set', col: 'stockItems', record: { ...item, currentStock: newStock, updatedAt: new Date().toISOString() } });
     }
+    persist(commitOps(ops));
     if (user) logAction(user.uid, user.email, user.displayName, 'stock_log_add', `${entry.type} ${entry.quantity}`, { stockItemId: entry.stockItemId });
   }
 
   function deleteStockLog(id) {
     const log = stockLogsRef.current.find(l => l.id === id);
+    const ops = [{ op: 'delete', col: 'stockLogs', id }];
     if (log) {
-      const qty = log.quantity || 0;
-      if (log.type === 'in') {
-        setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: Math.max(0, (s.currentStock || 0) - qty), updatedAt: new Date().toISOString() } : s));
-      } else if (log.type === 'out') {
-        setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: (s.currentStock || 0) + qty, updatedAt: new Date().toISOString() } : s));
-      } else if (log.type === 'adjust') {
-        // Recalculate stock from remaining logs (exclude the one being deleted)
-        const remaining = stockLogsRef.current.filter(l => l.stockItemId === log.stockItemId && l.id !== id);
-        let stock = 0;
-        for (const l of remaining) {
-          const q = l.quantity || 0;
-          if (l.type === 'in') stock += q;
-          else if (l.type === 'out') stock = Math.max(0, stock - q);
-          else if (l.type === 'adjust') stock = q;
+      const item = stockItemsRef.current.find(s => s.id === log.stockItemId);
+      if (item) {
+        const qty = log.quantity || 0;
+        let newStock = item.currentStock || 0;
+        if (log.type === 'in')       newStock = Math.max(0, (item.currentStock || 0) - qty);
+        else if (log.type === 'out') newStock = (item.currentStock || 0) + qty;
+        else if (log.type === 'adjust') {
+          // Recalculate stock from remaining logs (exclude the one being deleted)
+          const remaining = stockLogsRef.current.filter(l => l.stockItemId === log.stockItemId && l.id !== id);
+          let stock = 0;
+          for (const l of remaining) {
+            const q = l.quantity || 0;
+            if (l.type === 'in') stock += q;
+            else if (l.type === 'out') stock = Math.max(0, stock - q);
+            else if (l.type === 'adjust') stock = q;
+          }
+          newStock = Math.max(0, stock);
         }
-        setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: Math.max(0, stock), updatedAt: new Date().toISOString() } : s));
+        ops.push({ op: 'set', col: 'stockItems', record: { ...item, currentStock: newStock, updatedAt: new Date().toISOString() } });
       }
     }
-    setStockLogs(prev => prev.filter(l => l.id !== id));
+    persist(commitOps(ops));
     if (user && log) logAction(user.uid, user.email, user.displayName, 'stock_log_delete', '', { id, stockItemId: log.stockItemId });
   }
 

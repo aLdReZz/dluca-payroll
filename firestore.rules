@@ -71,6 +71,8 @@ service cloud.firestore {
     match /expenses/{id}      { allow read, write: if isOwner(); }
     match /incomeEntries/{id} { allow read, write: if isOwner(); }
     match /ledgerEntries/{id} { allow read, write: if isOwner(); }
+    match /stockItems/{id}    { allow read, write: if isOwner(); }
+    match /stockLogs/{id}     { allow read, write: if isOwner(); }
 
     // ─── App Data collection ─────────────────────────────────
     match /app_data/{document} {

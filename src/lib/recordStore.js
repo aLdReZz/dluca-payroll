@@ -73,6 +73,28 @@ export async function deleteMany(name, ids) {
   await Promise.all(commits);
 }
 
+// Commit a mix of set/delete operations. Operations that fit in one batch
+// (≤450) are applied atomically — all-or-nothing — which is how we keep a
+// stock log and its item's count change from ever drifting apart.
+//   ops: [{ op: 'set', col, record } | { op: 'delete', col, id }]
+export async function commitOps(ops) {
+  let batch = writeBatch(firestoreDb);
+  let n = 0;
+  const commits = [];
+  for (const o of ops) {
+    if (o.op === 'set') {
+      if (!o.record || o.record.id == null) continue;
+      batch.set(doc(firestoreDb, o.col, String(o.record.id)), o.record);
+    } else if (o.op === 'delete') {
+      batch.delete(doc(firestoreDb, o.col, String(o.id)));
+    }
+    n++;
+    if (n >= 450) { commits.push(batch.commit()); batch = writeBatch(firestoreDb); n = 0; }
+  }
+  if (n > 0) commits.push(batch.commit());
+  await Promise.all(commits);
+}
+
 // ─── One-time migration: legacy array doc → per-record collection ────────
 // Idempotent and marker-gated: once a collection is migrated, a marker in
 // app_data/__migrations__ short-circuits future runs. Never touches the legacy
