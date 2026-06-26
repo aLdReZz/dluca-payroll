@@ -1,6 +1,6 @@
 import { getFromFirestore, saveToFirestore } from './firestoreService';
 import { firestoreDb } from './firebase';
-import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, query, orderBy, writeBatch } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, query, orderBy } from 'firebase/firestore';
 
 // Every collection we back up, paired with a friendly label so backups/files
 // are named per "page" (section) rather than by raw key.
@@ -42,6 +42,20 @@ function withTimeout(promise, ms, label = 'operation') {
       setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms)
     ),
   ]);
+}
+
+// Run async task factories with a bounded number running at once
+async function runWithConcurrency(taskFns, limit) {
+  let i = 0;
+  const results = [];
+  async function worker() {
+    while (i < taskFns.length) {
+      const idx = i++;
+      results[idx] = await taskFns[idx]();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, taskFns.length) }, worker));
+  return results;
 }
 
 function safeName(s) {
@@ -200,7 +214,7 @@ export async function importBackup(fileOrFiles, onProgress) {
 // ═══════════════════════════════════════════════════════════════════════
 
 export async function saveBackupToCloud() {
-  return withTimeout(_saveBackupToCloudInner(), 120000, 'cloud backup');
+  return withTimeout(_saveBackupToCloudInner(), 180000, 'cloud backup');
 }
 
 async function _saveBackupToCloudInner() {
@@ -208,14 +222,11 @@ async function _saveBackupToCloudInner() {
   const backupId = new Date().toISOString().replace(/[:.]/g, '-');
   const sizeKB = Math.round(JSON.stringify(data).length / 1024);
 
-  // Build the per-section doc writes
+  // Build one small write per chunk document. Each doc is ≤1MB and is written
+  // on its own (not in a giant batch), so no single request is large enough to
+  // time out — they just run a few at a time.
   const sections = {};   // key → { count, chunks, isObject }
-  let batch = writeBatch(firestoreDb);
-  let ops = 0;
-  const commits = [];
-  const flushIfFull = async () => {
-    if (ops >= 450) { commits.push(withTimeout(batch.commit(), 30000, 'write batch')); batch = writeBatch(firestoreDb); ops = 0; }
-  };
+  const writeFns = [];
 
   for (const key of BACKUP_KEYS) {
     const value = data[key];
@@ -225,20 +236,21 @@ async function _saveBackupToCloudInner() {
       const chunks = chunkArray(value, CHUNK_SIZE);
       // Always write at least one doc so empty arrays restore as [] not missing
       const toWrite = chunks.length ? chunks : [[]];
-      for (let i = 0; i < toWrite.length; i++) {
-        batch.set(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`), { items: toWrite[i] });
-        ops++; await flushIfFull();
-      }
+      toWrite.forEach((chunk, i) => {
+        const ref = doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`);
+        writeFns.push(() => withTimeout(setDoc(ref, { items: chunk }), 45000, `write ${key} #${i}`));
+      });
       sections[key] = { count: value.length, chunks: toWrite.length, isObject: false };
     } else {
-      batch.set(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__0`), { data: value });
-      ops++; await flushIfFull();
+      const ref = doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__0`);
+      writeFns.push(() => withTimeout(setDoc(ref, { data: value }), 45000, `write ${key}`));
       sections[key] = { count: 1, chunks: 1, isObject: true };
     }
   }
 
-  if (ops > 0) commits.push(withTimeout(batch.commit(), 30000, 'write final batch'));
-  await Promise.all(commits);
+  // Write all section docs (6 at a time). If any fails, this throws and the
+  // index below is never written — so a half-written backup never appears.
+  await runWithConcurrency(writeFns, 6);
 
   // Write the index doc LAST — it's the source of truth on read, so a partial
   // section failure never leaves a half-written backup looking complete.
