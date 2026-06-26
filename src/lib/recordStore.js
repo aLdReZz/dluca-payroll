@@ -1,5 +1,5 @@
 import { firestoreDb } from './firebase';
-import { collection, doc, setDoc, deleteDoc, writeBatch, onSnapshot, getDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, writeBatch, onSnapshot, getDoc, getDocs } from 'firebase/firestore';
 import { getFromFirestore } from './firestoreService';
 import { uid } from './utils';
 
@@ -42,6 +42,21 @@ export async function putRecord(name, record) {
 // Delete a single record document.
 export async function deleteRecord(name, id) {
   await deleteDoc(doc(firestoreDb, name, String(id)));
+}
+
+// Write a document at an explicit id (for map-shaped collections whose key is
+// not stored as a record.id field — e.g. otApprovals keyed by approval key).
+export async function putById(name, docId, data) {
+  await setDoc(doc(firestoreDb, name, String(docId)), data);
+}
+
+// Seed a collection with defaults ONLY if it is currently empty (used for
+// chart-of-accounts on a brand-new account).
+export async function ensureSeeded(name, defaults) {
+  const snap = await getDocs(collection(firestoreDb, name));
+  if (snap.empty && Array.isArray(defaults) && defaults.length) {
+    await putMany(name, defaults);
+  }
 }
 
 // Write many records in batches (≤450 ops/batch, Firestore limit is 500).
@@ -101,17 +116,65 @@ export async function commitOps(ops) {
 // data — it only copies it forward. Safe to call on every owner login.
 const MIGRATION_MARKER = '__migrations__';
 
-export async function migrateArrayCollection(key) {
-  const markerRef = doc(firestoreDb, 'app_data', MIGRATION_MARKER);
-  let alreadyDone = false;
-  try {
-    const markerSnap = await getDoc(markerRef);
-    alreadyDone = markerSnap.exists() ? !!markerSnap.data()[key] : false;
-  } catch {
-    // If we can't read the marker, fall through and attempt (idempotent).
-  }
-  if (alreadyDone) return;
+// Turn an arbitrary map key into a safe Firestore document id. Doc ids can't
+// contain '/', be '.'/'..', or match __.*__ — encodeURIComponent handles '/'
+// and we additionally escape '.' so a key like a date never trips the rules.
+export function keyToDocId(key) {
+  return encodeURIComponent(String(key)).replace(/\./g, '%2E');
+}
 
+async function markMigrated(key) {
+  await setDoc(doc(firestoreDb, 'app_data', MIGRATION_MARKER), { [key]: true }, { merge: true });
+}
+async function isMigrated(key) {
+  try {
+    const snap = await getDoc(doc(firestoreDb, 'app_data', MIGRATION_MARKER));
+    return snap.exists() ? !!snap.data()[key] : false;
+  } catch { return false; }
+}
+
+// Migrate a legacy OBJECT map (app_data/{key}.data = { mapKey: value }) into a
+// per-record collection. toDoc(mapKey, value) returns the document body.
+export async function migrateMapCollection(key, toDoc) {
+  if (await isMigrated(key)) return;
+  const legacy = await getFromFirestore(key);
+  if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+    const entries = Object.entries(legacy);
+    const batchOps = entries.map(([k, v]) => ({ op: 'set', col: key, record: { __docId: keyToDocId(k), ...toDoc(k, v) } }));
+    await commitOpsWithExplicitId(batchOps);
+  }
+  await markMigrated(key);
+}
+
+// Migrate a legacy ARRAY of string keys (app_data/{key}.items = [k1, k2]) into a
+// per-record collection where each doc is { key }.
+export async function migrateArrayKeys(key) {
+  if (await isMigrated(key)) return;
+  const legacy = await getFromFirestore(key);
+  if (Array.isArray(legacy) && legacy.length) {
+    const ops = legacy.map((k) => ({ op: 'set', col: key, record: { __docId: keyToDocId(k), key: k } }));
+    await commitOpsWithExplicitId(ops);
+  }
+  await markMigrated(key);
+}
+
+// Like commitOps but each set carries an explicit __docId (stripped from body).
+async function commitOpsWithExplicitId(ops) {
+  let batch = writeBatch(firestoreDb);
+  let n = 0;
+  const commits = [];
+  for (const o of ops) {
+    const { __docId, ...body } = o.record;
+    batch.set(doc(firestoreDb, o.col, String(__docId)), body);
+    n++;
+    if (n >= 450) { commits.push(batch.commit()); batch = writeBatch(firestoreDb); n = 0; }
+  }
+  if (n > 0) commits.push(batch.commit());
+  await Promise.all(commits);
+}
+
+export async function migrateArrayCollection(key) {
+  if (await isMigrated(key)) return;
   // Copy the legacy array (app_data/{key}.items) into the new collection.
   const legacy = await getFromFirestore(key);
   if (Array.isArray(legacy) && legacy.length > 0) {
@@ -119,5 +182,5 @@ export async function migrateArrayCollection(key) {
     await putMany(key, withIds);
   }
   // Mark done only after a successful copy (or confirmed-empty legacy).
-  await setDoc(markerRef, { [key]: true }, { merge: true });
+  await markMigrated(key);
 }

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey, uid } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies, subscribeToChunkedMeta } from '../lib/firestoreService';
-import { subscribeCollection, putRecord, deleteRecord, putMany, deleteMany, commitOps, migrateArrayCollection } from '../lib/recordStore';
+import { subscribeCollection, putRecord, deleteRecord, putMany, deleteMany, commitOps, putById, ensureSeeded, keyToDocId, migrateArrayCollection, migrateMapCollection, migrateArrayKeys } from '../lib/recordStore';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
@@ -390,17 +390,10 @@ export function AppProvider({ children }) {
               });
             }
           })();
-          // expenses / incomeEntries now load via the per-record subscription
-          // effect (not from the legacy array here).
-          if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
-          if (lfData?.length)     setLateForgivenKeys(lfData);
-          if (plData?.length)     setPricelist(plData);
-          // stockItems / stockLogs now load via the per-record subscription effect.
-          if (rcData?.length)     setRecipes(rcData);
-          if (holData && typeof holData === 'object') setHolidays(holData);
-          // ledgerEntries now loads via the per-record subscription effect.
-          if (coaData?.length)    setChartOfAccounts(coaData);
-          else if (isOwner)       saveToFirestore('chartOfAccounts', DEFAULT_ACCOUNTS).catch(() => {});
+          // expenses, incomeEntries, ledgerEntries, pricelist, recipes,
+          // chartOfAccounts, stockItems, stockLogs, holidays, otApprovals and
+          // lateForgivenKeys all now load via the per-record subscription
+          // effects below — not from the legacy arrays here.
         }
       } catch (err) {
         console.error('[Firestore] Failed to load app data:', err);
@@ -463,13 +456,9 @@ export function AppProvider({ children }) {
   // NOTE: expenses, incomeEntries, ledgerEntries are NOT saved here — they use
   // the per-record store (subscribed + written individually below). Saving the
   // whole array here would reintroduce the concurrent-overwrite data loss.
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user]);
-  // stockItems / stockLogs use the per-record store (subscribed + written individually).
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user]);
+  // otApprovals, lateForgivenKeys, pricelist, recipes, holidays, chartOfAccounts,
+  // stockItems, stockLogs all use the per-record store (subscribed + written
+  // individually below) — no whole-array saves here.
 
   // ─── Per-record store: money collections (owner only) ─────────
   // expenses / incomeEntries / ledgerEntries now live as one-document-per-record
@@ -523,6 +512,44 @@ export function AppProvider({ children }) {
         (arr) => setStockItems(arr.map(s => ({ location: 'pantry', ...s }))),
         { sort: oldestFirst }));
       unsubs.push(subscribeCollection('stockLogs', setStockLogs, { sort: newestFirst }));
+    })();
+    return () => { cancelled = true; unsubs.forEach(u => u && u()); };
+  }, [user, isStaff, isOwner, roleLoading]);
+
+  // ─── Per-record store: catalog + approvals maps (owner only) ──
+  // pricelist / recipes / chartOfAccounts are plain CRUD collections.
+  // holidays / otApprovals / lateForgivenKeys were object/array "maps" — each
+  // entry is now its own document, and the subscription rebuilds the map/array
+  // shape the rest of the app expects.
+  useEffect(() => {
+    if (!user || isStaff || roleLoading || !isOwner) return;
+    let unsubs = [];
+    let cancelled = false;
+    (async () => {
+      try {
+        await Promise.all([
+          migrateArrayCollection('pricelist'),
+          migrateArrayCollection('recipes'),
+          migrateArrayCollection('chartOfAccounts'),
+          migrateMapCollection('holidays', (date, type) => ({ date, type })),
+          migrateMapCollection('otApprovals', (key, status) => ({ key, status })),
+          migrateArrayKeys('lateForgivenKeys'),
+        ]);
+        // Seed default accounts on a brand-new account (collection still empty).
+        await ensureSeeded('chartOfAccounts', DEFAULT_ACCOUNTS);
+      } catch (e) {
+        console.error('[Migrate] catalog/maps failed:', e);
+      }
+      if (cancelled) return;
+      unsubs.push(subscribeCollection('pricelist',       setPricelist,       { sort: oldestFirst }));
+      unsubs.push(subscribeCollection('recipes',         setRecipes,         { sort: oldestFirst }));
+      unsubs.push(subscribeCollection('chartOfAccounts', setChartOfAccounts, { sort: oldestFirst }));
+      unsubs.push(subscribeCollection('holidays',
+        (arr) => setHolidays(Object.fromEntries(arr.map(d => [d.date || d.id, d.type]))) ));
+      unsubs.push(subscribeCollection('otApprovals',
+        (arr) => setOtApprovals(Object.fromEntries(arr.map(d => [d.key, d.status]))) ));
+      unsubs.push(subscribeCollection('lateForgivenKeys',
+        (arr) => setLateForgivenKeys(arr.map(d => d.key)) ));
     })();
     return () => { cancelled = true; unsubs.forEach(u => u && u()); };
   }, [user, isStaff, isOwner, roleLoading]);
@@ -842,13 +869,14 @@ export function AppProvider({ children }) {
   }
 
   function addHoliday(dateStr, type) {
-    setHolidays(prev => ({ ...prev, [dateStr]: type }));
+    persist(putById('holidays', keyToDocId(dateStr), { date: dateStr, type }));
     if (user) logAction(user.uid, user.email, user.displayName, 'holiday_add', `${dateStr} (${type})`, {});
   }
 
   function removeHoliday(dateStr) {
-    setHolidays(prev => { const n = {...prev}; delete n[dateStr]; return n; });
-    // Also clear legacy per-employee holidayDays
+    persist(deleteRecord('holidays', keyToDocId(dateStr)));
+    // Also clear legacy per-employee holidayDays (employees state, persisted via
+    // its own save effect)
     setEmployees(prev => prev.map(e => {
       if (!e.holidayDays || !e.holidayDays[dateStr]) return e;
       const hd = { ...e.holidayDays };
@@ -954,23 +982,30 @@ export function AppProvider({ children }) {
     return stamped.length;
   }
 
-  // ─── Chart of Accounts ────────────────────────────────────
+  // ─── Chart of Accounts (per-record store) ─────────────────
   function addAccount(entry) {
     const item = { ...entry, id: uid('acc') };
-    setChartOfAccounts(prev => [...prev, item]);
+    persist(putRecord('chartOfAccounts', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'account_add', entry.name || '', { type: entry.type });
   }
   function updateAccount(id, updates) {
-    setChartOfAccounts(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
+    const cur = chartOfAccountsRef.current.find(a => a.id === id);
+    if (!cur) return;
+    persist(putRecord('chartOfAccounts', { ...cur, ...updates }));
     if (user) logAction(user.uid, user.email, user.displayName, 'account_edit', updates.name || '', { id });
   }
   function deleteAccount(id) {
     const acc = chartOfAccountsRef.current.find(a => a.id === id);
-    setChartOfAccounts(prev => prev.filter(a => a.id !== id));
+    persist(deleteRecord('chartOfAccounts', id));
     if (user && acc) logAction(user.uid, user.email, user.displayName, 'account_delete', acc.name || '', { id, type: acc.type });
   }
   function resetAccounts() {
-    setChartOfAccounts(DEFAULT_ACCOUNTS);
+    // Replace current accounts with the defaults: delete any non-default
+    // accounts, then (over)write all defaults.
+    const defaultIds = new Set(DEFAULT_ACCOUNTS.map(a => a.id));
+    const toDelete = chartOfAccountsRef.current.filter(a => !defaultIds.has(a.id)).map(a => ({ op: 'delete', col: 'chartOfAccounts', id: a.id }));
+    const toSet = DEFAULT_ACCOUNTS.map(a => ({ op: 'set', col: 'chartOfAccounts', record: a }));
+    persist(commitOps([...toDelete, ...toSet]));
     if (user) logAction(user.uid, user.email, user.displayName, 'account_reset', '', { count: DEFAULT_ACCOUNTS.length });
   }
 
@@ -980,21 +1015,23 @@ export function AppProvider({ children }) {
     if (user && entry) logAction(user.uid, user.email, user.displayName, 'income_delete', '', { category: entry.category, amount: entry.amount });
   }
 
-  // ─── Pricelist ─────────────────────────────────────────────
+  // ─── Pricelist (per-record store) ─────────────────────────
   function addPricelistItem(entry) {
     const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
-    setPricelist(prev => [...prev, item]);
+    persist(putRecord('pricelist', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_add', entry.name || '', { id: item.id });
   }
 
   function updatePricelistItem(id, updates) {
-    setPricelist(prev => prev.map(p => p.id === id ? { ...p, ...updates } : p));
+    const cur = pricelistRef.current.find(p => p.id === id);
+    if (!cur) return;
+    persist(putRecord('pricelist', { ...cur, ...updates }));
     if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_edit', updates.name || '', { id });
   }
 
   function deletePricelistItem(id) {
     const item = pricelistRef.current.find(p => p.id === id);
-    setPricelist(prev => prev.filter(p => p.id !== id));
+    persist(deleteRecord('pricelist', id));
     if (user && item) logAction(user.uid, user.email, user.displayName, 'pricelist_delete', item.name || '', { id });
   }
 
@@ -1068,19 +1105,21 @@ export function AppProvider({ children }) {
     if (user && log) logAction(user.uid, user.email, user.displayName, 'stock_log_delete', '', { id, stockItemId: log.stockItemId });
   }
 
-  // ─── Recipes / Costing ──────────────────────────────────
+  // ─── Recipes / Costing (per-record store) ─────────────────
   function addRecipe(entry) {
     const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
-    setRecipes(prev => [...prev, item]);
+    persist(putRecord('recipes', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'recipe_add', entry.name || '', { id: item.id });
   }
   function updateRecipe(id, updates) {
-    setRecipes(prev => prev.map(r => r.id === id ? { ...r, ...updates } : r));
+    const cur = recipesRef.current.find(r => r.id === id);
+    if (!cur) return;
+    persist(putRecord('recipes', { ...cur, ...updates }));
     if (user) logAction(user.uid, user.email, user.displayName, 'recipe_edit', updates.name || '', { id });
   }
   function deleteRecipe(id) {
     const item = recipesRef.current.find(r => r.id === id);
-    setRecipes(prev => prev.filter(r => r.id !== id));
+    persist(deleteRecord('recipes', id));
     if (user && item) logAction(user.uid, user.email, user.displayName, 'recipe_delete', item.name || '', { id });
   }
 
@@ -1104,24 +1143,25 @@ export function AppProvider({ children }) {
     if (user && emp && adj) logAction(user.uid, user.email, user.displayName, 'adjustment_remove', getEmployeeDisplayName(emp), { type: adj.type, amount: adj.amount, date: adj.date });
   }
 
+  // OT approvals & late-forgiveness are per-record (doc id = encoded key).
   function approveOT(key)    {
-    setOtApprovals(prev => ({ ...prev, [key]: 'approved' }));
+    persist(putById('otApprovals', keyToDocId(key), { key, status: 'approved' }));
     if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_approve', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function rejectOT(key)     {
-    setOtApprovals(prev => ({ ...prev, [key]: 'rejected' }));
+    persist(putById('otApprovals', keyToDocId(key), { key, status: 'rejected' }));
     if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_reject', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function unsetOT(key)      {
-    setOtApprovals(prev => { const n={...prev}; delete n[key]; return n; });
+    persist(deleteRecord('otApprovals', keyToDocId(key)));
     if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_unset', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function forgiveLate(key)  {
-    setLateForgivenKeys(prev => [...new Set([...prev, key])]);
+    persist(putById('lateForgivenKeys', keyToDocId(key), { key }));
     if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_forgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
   function unforgiveLate(key){
-    setLateForgivenKeys(prev => prev.filter(k => k !== key));
+    persist(deleteRecord('lateForgivenKeys', keyToDocId(key)));
     if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_unforgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
   }
 

@@ -73,6 +73,12 @@ service cloud.firestore {
     match /ledgerEntries/{id} { allow read, write: if isOwner(); }
     match /stockItems/{id}    { allow read, write: if isOwner(); }
     match /stockLogs/{id}     { allow read, write: if isOwner(); }
+    match /pricelist/{id}       { allow read, write: if isOwner(); }
+    match /recipes/{id}         { allow read, write: if isOwner(); }
+    match /chartOfAccounts/{id} { allow read, write: if isOwner(); }
+    match /holidays/{id}        { allow read, write: if isOwner(); }
+    match /otApprovals/{id}     { allow read, write: if isOwner(); }
+    match /lateForgivenKeys/{id}{ allow read, write: if isOwner(); }
 
     // ─── App Data collection ─────────────────────────────────
     match /app_data/{document} {
