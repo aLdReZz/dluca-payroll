@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
 import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey, uid } from '../lib/utils';
 import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies, subscribeToChunkedMeta } from '../lib/firestoreService';
+import { subscribeCollection, putRecord, deleteRecord, putMany, deleteMany, migrateArrayCollection } from '../lib/recordStore';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
@@ -389,8 +390,8 @@ export function AppProvider({ children }) {
               });
             }
           })();
-          if (expData?.length)    setExpenses(expData);
-          if (incData?.length)    setIncomeEntries(incData);
+          // expenses / incomeEntries now load via the per-record subscription
+          // effect (not from the legacy array here).
           if (otData && typeof otData === 'object' && !Array.isArray(otData)) setOtApprovals(otData);
           if (lfData?.length)     setLateForgivenKeys(lfData);
           if (plData?.length)     setPricelist(plData);
@@ -398,7 +399,7 @@ export function AppProvider({ children }) {
           if (slData?.length)     setStockLogs(slData);
           if (rcData?.length)     setRecipes(rcData);
           if (holData && typeof holData === 'object') setHolidays(holData);
-          if (ledgerData?.length) setLedgerEntries(ledgerData);
+          // ledgerEntries now loads via the per-record subscription effect.
           if (coaData?.length)    setChartOfAccounts(coaData);
           else if (isOwner)       saveToFirestore('chartOfAccounts', DEFAULT_ACCOUNTS).catch(() => {});
         }
@@ -460,8 +461,9 @@ export function AppProvider({ children }) {
     lastEmployeeCountRef.current = currentCount;
     enqueueSave('employees', employeesRef);
   }, [employees, user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user]);
+  // NOTE: expenses, incomeEntries, ledgerEntries are NOT saved here — they use
+  // the per-record store (subscribed + written individually below). Saving the
+  // whole array here would reintroduce the concurrent-overwrite data loss.
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('lateForgivenKeys', lateForgivenRef);    }, [lateForgivenKeys, user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('pricelist',        pricelistRef);       }, [pricelist,        user]);
@@ -469,8 +471,38 @@ export function AppProvider({ children }) {
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('stockLogs',       stockLogsRef);       }, [stockLogs,       user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('recipes',         recipesRef);         }, [recipes,         user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('holidays',        holidaysRef);        }, [holidays,        user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('ledgerEntries',   ledgerEntriesRef);   }, [ledgerEntries,   user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('chartOfAccounts', chartOfAccountsRef); }, [chartOfAccounts, user]);
+
+  // ─── Per-record store: money collections (owner only) ─────────
+  // expenses / incomeEntries / ledgerEntries now live as one-document-per-record
+  // collections. On first owner login we migrate the legacy array (idempotent,
+  // never deletes the legacy data), then subscribe live. Each mutation writes
+  // just its own document, so concurrent managers never overwrite each other.
+  const newestFirst = (a, b) => ((a.createdAt || '') < (b.createdAt || '') ? 1 : -1);
+  useEffect(() => {
+    if (!user || isStaff || roleLoading || !isOwner) return;
+    let unsubs = [];
+    let cancelled = false;
+    (async () => {
+      try {
+        await Promise.all([
+          migrateArrayCollection('expenses'),
+          migrateArrayCollection('incomeEntries'),
+          migrateArrayCollection('ledgerEntries'),
+        ]);
+      } catch (e) {
+        console.error('[Migrate] money collections failed:', e);
+      }
+      if (cancelled) return;
+      unsubs.push(subscribeCollection('expenses',      setExpenses,      { sort: newestFirst }));
+      unsubs.push(subscribeCollection('incomeEntries', setIncomeEntries, { sort: newestFirst }));
+      unsubs.push(subscribeCollection('ledgerEntries', setLedgerEntries, { sort: newestFirst }));
+    })();
+    return () => { cancelled = true; unsubs.forEach(u => u && u()); };
+  }, [user, isStaff, isOwner, roleLoading]);
+
+  // Wrap a per-record write so a failure surfaces as the saveError banner.
+  const persist = (p) => p.then(() => setSaveError(false)).catch(e => { console.error('[Persist] write failed:', e); setSaveError(true); });
 
   // ─── Live attendance sync (owner/manager only) ────────────────
   // Watch the staffRecords meta doc — it bumps on every write by any client.
@@ -832,49 +864,55 @@ export function AppProvider({ children }) {
     }));
   }
 
+  // ── Per-record writes (state is driven by the live subscription) ──
   function addExpense(entry) {
-    setExpenses(prev => [{ ...entry, id: uid(), createdAt: new Date().toISOString() }, ...prev]);
+    const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
+    persist(putRecord('expenses', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'expense_add', '', { category: entry.category, amount: entry.amount });
   }
 
   function deleteExpense(id) {
-    const exp = expenses.find(e => e.id === id);
-    setExpenses(prev => prev.filter(e => e.id !== id));
+    const exp = expensesRef.current.find(e => e.id === id);
+    persist(deleteRecord('expenses', id));
     if (user && exp) logAction(user.uid, user.email, user.displayName, 'expense_delete', '', { category: exp.category, amount: exp.amount });
   }
 
   function addIncomeEntry(entry) {
-    setIncomeEntries(prev => [{ ...entry, id: uid(), createdAt: new Date().toISOString() }, ...prev]);
+    const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
+    persist(putRecord('incomeEntries', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
   }
 
   function addLedgerEntry(entry) {
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    setLedgerEntries(prev => [{ ...entry, id: uid(), createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName }, ...prev]);
+    const item = { ...entry, id: uid(), createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName };
+    persist(putRecord('ledgerEntries', item));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_add', entry.payee || '', { type: entry.type, amount: entry.amount, account: entry.account });
   }
   function updateLedgerEntry(id, updates) {
+    const cur = ledgerEntriesRef.current.find(e => e.id === id);
+    if (!cur) return;
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    setLedgerEntries(prev => prev.map(e => e.id === id ? { ...e, ...updates, updatedAt: now, updatedBy: byName } : e));
+    persist(putRecord('ledgerEntries', { ...cur, ...updates, updatedAt: now, updatedBy: byName }));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_edit', '', { id });
   }
   function deleteLedgerEntry(id) {
     const entry = ledgerEntriesRef.current.find(e => e.id === id);
-    setLedgerEntries(prev => prev.filter(e => e.id !== id));
+    persist(deleteRecord('ledgerEntries', id));
     if (user && entry) logAction(user.uid, user.email, user.displayName, 'ledger_delete', entry.payee || '', { type: entry.type, amount: entry.amount });
   }
   function deleteLedgerEntries(ids) {
-    const idSet = new Set(ids);
-    setLedgerEntries(prev => prev.filter(e => !idSet.has(e.id)));
+    persist(deleteMany('ledgerEntries', ids));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_delete', '', { count: ids.length });
   }
   function bulkUpdateLedgerEntries(ids, updates) {
     const idSet = new Set(ids);
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    setLedgerEntries(prev => prev.map(e => idSet.has(e.id) ? { ...e, ...updates, updatedAt: now, updatedBy: byName } : e));
+    const updated = ledgerEntriesRef.current.filter(e => idSet.has(e.id)).map(e => ({ ...e, ...updates, updatedAt: now, updatedBy: byName }));
+    persist(putMany('ledgerEntries', updated));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_edit', '', { count: ids.length, updates });
   }
   function importLedgerEntries(entries) {
@@ -885,7 +923,7 @@ export function AppProvider({ children }) {
       id: uid('imp'),
       createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName,
     }));
-    setLedgerEntries(prev => [...stamped, ...prev]);
+    persist(putMany('ledgerEntries', stamped));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_import', '', { count: stamped.length });
     return stamped.length;
   }
@@ -911,8 +949,8 @@ export function AppProvider({ children }) {
   }
 
   function deleteIncomeEntry(id) {
-    const entry = incomeEntries.find(e => e.id === id);
-    setIncomeEntries(prev => prev.filter(e => e.id !== id));
+    const entry = incomeEntriesRef.current.find(e => e.id === id);
+    persist(deleteRecord('incomeEntries', id));
     if (user && entry) logAction(user.uid, user.email, user.displayName, 'income_delete', '', { category: entry.category, amount: entry.amount });
   }
 
