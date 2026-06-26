@@ -48,6 +48,7 @@ const OWNER_NAV = [
     section: 'Settings',
     items: [
       { label: 'User Management', icon: Settings, to: '/settings/users' },
+      { label: 'Data Backup',     icon: Download, to: '/settings/backup' },
     ]
   }
 ];
@@ -63,7 +64,7 @@ const STAFF_NAV = [
   }
 ];
 
-function NavItem({ item, collapsed }) {
+function NavItem({ item, collapsed, badges }) {
   const location = useLocation();
   const [open, setOpen] = useState(() =>
     item.children?.some(c => location.pathname.startsWith(c.to)) ?? false
@@ -84,16 +85,26 @@ function NavItem({ item, collapsed }) {
         </button>
         {!collapsed && open && (
           <div className="nav-sub">
-            {item.children.map(child => (
-              <NavLink key={child.to} to={child.to}
-                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                style={{ paddingLeft: 12 }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: '50%',
-                  background: 'var(--text-3)', flexShrink: 0 }} />
-                <span className="nav-item-label">{child.label}</span>
-              </NavLink>
-            ))}
+            {item.children.map(child => {
+              const badge = badges?.[child.to];
+              return (
+                <NavLink key={child.to} to={child.to}
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  style={{ paddingLeft: 12 }}
+                >
+                  <span style={{ width: 6, height: 6, borderRadius: '50%',
+                    background: badge ? 'var(--red)' : 'var(--text-3)', flexShrink: 0 }} />
+                  <span className="nav-item-label">{child.label}</span>
+                  {badge != null && badge > 0 && (
+                    <span style={{
+                      marginLeft: 'auto', background: 'var(--red)', color: '#fff',
+                      fontSize: 10, fontWeight: 700, borderRadius: 99, padding: '1px 7px',
+                      lineHeight: '16px', flexShrink: 0,
+                    }}>{badge}</span>
+                  )}
+                </NavLink>
+              );
+            })}
           </div>
         )}
       </div>
@@ -114,9 +125,15 @@ function NavItem({ item, collapsed }) {
 export default function Sidebar({ collapsed, onToggle }) {
   const { user, signOut } = useAuth();
   const { isStaff, isOwner, employeeId } = useUserRole();
-  const { employees } = useApp();
+  const { employees, stockItems } = useApp();
   const { permission, enableNotifications } = useNotifications();
   const { canInstall, promptInstall } = useInstall();
+
+  // Low stock count for sidebar badge
+  const lowStockCount = stockItems.filter(s =>
+    s.lowStockThreshold > 0 && (s.currentStock || 0) <= s.lowStockThreshold
+  ).length;
+  const badges = { '/inventory/stock': lowStockCount };
 
   const displayName = user?.displayName || 'Admin';
   const initials = displayName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
@@ -145,7 +162,7 @@ export default function Sidebar({ collapsed, onToggle }) {
           <div key={group.section}>
             <div className="nav-section-label">{group.section}</div>
             {group.items.map(item => (
-              <NavItem key={item.label} item={item} collapsed={collapsed} />
+              <NavItem key={item.label} item={item} collapsed={collapsed} badges={badges} />
             ))}
           </div>
         ))}

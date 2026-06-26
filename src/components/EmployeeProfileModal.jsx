@@ -189,7 +189,7 @@ function TimeFieldWheel({ value, onChange }) {
 }
 
 function StatusBadge({ status, initial }) {
-  const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], LATE:['rgba(245,158,11,0.15)','#f59e0b'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
+  const map = { PRESENT:['rgba(110,231,168,0.12)','var(--green)'], LATE:['rgba(245,158,11,0.15)','#f59e0b'], ABSENT:['rgba(240,128,128,0.12)','var(--red)'], RDOT:['rgba(167,139,250,0.15)','var(--purple, #a78bfa)'], OFF:['rgba(255,255,255,0.05)','var(--text-3)'] };
   const [bg, color] = map[status] || map.OFF;
   if (initial) {
     return <span title={status||'—'} style={{ background:bg, color, width:22, height:22, borderRadius:6, fontSize:11, fontWeight:700, display:'inline-flex', alignItems:'center', justifyContent:'center' }}>{(status||'—')[0]}</span>;
@@ -266,6 +266,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const [saveStatus, setSaveStatus]     = useState('idle'); // 'idle' | 'saving' | 'saved'
   const autoSaveTimer = useRef(null);
   const isMounted     = useRef(false);
+  const employeeRef   = useRef(employee);
+  employeeRef.current = employee; // always keep latest for auto-save closure
   const hireDateRef  = useRef(null);
   const statusRef    = useRef(null);
   const scDateRef    = useRef(null);
@@ -298,8 +300,9 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     setSaveStatus('saving');
     clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = setTimeout(() => {
+      const latestEmp = employeeRef.current;
       upsertEmployee({
-        ...employee,
+        ...latestEmp,
         firstName:   profFirstName.trim(),
         lastName:    profLastName.trim(),
         nickname:    profNickname.trim(),
@@ -312,7 +315,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         bankAccount: profBankAcct.trim(),
         scEnabled:   profSCEnabled,
         scStartDate: profSCStartDate,
-        notes:       employee.notes || '',
+        notes:       latestEmp.notes || '',
       });
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus('idle'), 2000);
@@ -385,15 +388,28 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
       status = (!si || now >= si) ? 'ABSENT' : '—';
     }
+    // RDOT: employee worked on their day off
+    let rdotMins = 0, rdotKey = '', rdotStatus = null;
+    if (isOff && record && record.inTime && record.outTime) {
+      rdotMins = loginMins;
+      if (rdotMins >= 300) rdotMins -= 60; // lunch deduction
+      rdotKey = `${getEmployeeMatchKey(employee)}_${dateStr}_rdot`;
+      rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
+    }
     if (record) {
       if (record.inTime && record.outTime) {
-        loginMins = calcMins(record.inTime, record.outTime); // raw clock-in → clock-out
         const result = calcDailyPaid(record, daySched);
-        paidMins   = result.paidMins;
-        preOTmins  = result.preShiftOT;
-        postOTmins = result.postShiftOT;
+        if (isOff) {
+          // RDOT: only count as paid if approved
+          paidMins = rdotStatus === 'approved' ? rdotMins : 0;
+        } else {
+          loginMins = calcMins(record.inTime, record.outTime);
+          paidMins   = result.paidMins;
+          preOTmins  = result.preShiftOT;
+          postOTmins = result.postShiftOT;
+        }
       }
-      status = 'PRESENT';
+      status = isOff ? 'RDOT' : 'PRESENT';
     }
     // Late flag: clocked in more than 5 min after scheduled start
     const isLate = !isOff && !!(record) && !record.missingClockOut && (() => {
@@ -409,7 +425,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     return { dateStr, dayName, weekStartStr, date:format(day,'MMM dd'), status, isOff, isLate, sInStr, sOutStr,
       scheduled:isOff?'Off':`${sInStr} – ${sOutStr}`, schedMins,
       timeInOut:(record?.inTime&&record?.outTime)?`${record.inTime} – ${record.outTime}`:'—',
-      loginMins, paidMins, preOTmins, preOtKey, preOtStatus, postOTmins, postOtKey, postOtStatus, record };
+      loginMins, paidMins, preOTmins, preOtKey, preOtStatus, postOTmins, postOtKey, postOtStatus, record,
+      rdotMins, rdotKey, rdotStatus };
   }), [days, employee, staffRecords, getWeekSchedule, otApprovals]);
 
 
@@ -424,20 +441,22 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     return { scheduled, login, paid, absences, present, late, diff: paid-scheduled };
   }, [logs]);
 
-  // Approved OT adds to earnings (pre + post)
+  // Approved OT adds to earnings (pre + post + RDOT)
   const approvedOtMins = useMemo(() => logs.reduce((s,l) => {
     let a = 0;
     if (l.preOtStatus === 'approved') a += l.preOTmins;
     if (l.postOtStatus === 'approved') a += l.postOTmins;
     return s + a;
   }, 0), [logs]);
-  const totalPaidWithOT = totals.paid + approvedOtMins;
+  const approvedRdotMins = useMemo(() => logs.reduce((s,l) => s + (l.rdotStatus === 'approved' ? l.rdotMins : 0), 0), [logs]);
+  const totalPaidWithOT = totals.paid + approvedOtMins + approvedRdotMins;
   const weightedPaidForDisplay = useMemo(() => logs.reduce((s, l) => {
     const dayHolidayType = holidays[l.dateStr];
     const multiplier = getHolidayMultiplier(dayHolidayType, l.isOff);
     return s + (l.paidMins * multiplier);
   }, 0), [logs, holidays]);
-  const totalEarnings = ((weightedPaidForDisplay / 60 + approvedOtMins / 60 * 1.25) * (employee.rate || 0))
+  const rdotMinsTotal = useMemo(() => logs.reduce((s,l) => s + l.rdotMins, 0), [logs]);
+  const totalEarnings = (((weightedPaidForDisplay - rdotMinsTotal * 1.3 + approvedRdotMins * 1.3) / 60 + approvedOtMins / 60 * 1.25) * (employee.rate || 0))
     .toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const isEditing = !!editingCell;
 
@@ -488,6 +507,16 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       const isOff = !daySched || daySched.isOff || !daySched.in;
       const rec = recordMap.get(`${nameKey}_${ds}`);
       const { paidMins, preShiftOT, postShiftOT } = calcDailyPaid(rec, daySched);
+      // RDOT: employee worked on their day off
+      let rdotMins = 0, rdotKey = '', rdotStatus = null;
+      if (isOff && rec && rec.inTime && rec.outTime) {
+        rdotMins = paidMins; // calcDailyPaid returns full login time for off days
+        rdotKey = `${nameKey}_${ds}_rdot`;
+        rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
+      }
+      const effectivePaid = isOff && rdotMins > 0 ? (rdotStatus === 'approved' ? rdotMins : 0) : paidMins;
+      const effectivePre = isOff ? 0 : preShiftOT;
+      const effectivePost = isOff ? 0 : postShiftOT;
       const dayRate = getRateForDate(employee, ds);
       const lateMins = (rec && rec.inTime && daySched?.in && !isOff)
         ? Math.max(differenceInMinutes(parseTime(rec.inTime), parseTime(daySched.in)), 0) : 0;
@@ -497,17 +526,17 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
       const preOtKey = `${nameKey}_${ds}_pre`;
       const postOtKey = `${nameKey}_${ds}`;
-      const preOtStatus = preShiftOT > 0 ? (otApprovals[preOtKey] || 'pending') : null;
-      const postOtStatus = postShiftOT > 0 ? (otApprovals[postOtKey] || 'pending') : null;
+      const preOtStatus = effectivePre > 0 ? (otApprovals[preOtKey] || 'pending') : null;
+      const postOtStatus = effectivePost > 0 ? (otApprovals[postOtKey] || 'pending') : null;
       const preOtApproved = preOtStatus === 'approved';
       const postOtApproved = postOtStatus === 'approved';
 
-      regMinsTotal += paidMins;
-      if (preOtApproved) approvedOTMins += preShiftOT;
-      if (postOtApproved) approvedOTMins += postShiftOT;
+      regMinsTotal += effectivePaid;
+      if (preOtApproved) approvedOTMins += effectivePre;
+      if (postOtApproved) approvedOTMins += effectivePost;
 
-      const status = !rec ? (isOff ? 'OFF' : ds > todayStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
-      payslipDays.push({ status, date: ds, paid: paidMins, reg: paidMins, pre: preShiftOT, preOtStatus, post: postShiftOT, postOtStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven, multiplier, dayHolidayType, dayRate });
+      const status = !rec ? (isOff ? 'OFF' : ds > todayStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : isOff ? 'RDOT' : 'PRESENT';
+      payslipDays.push({ status, date: ds, paid: effectivePaid, reg: effectivePaid, pre: effectivePre, preOtStatus, post: effectivePost, postOtStatus, late: lateMins, appLate: forgiven ? 0 : lateMins, sc: 0, forgiven, multiplier, dayHolidayType, dayRate, rdotMins, rdotKey, rdotStatus });
     }
 
     const r = employee.rate || 0;
@@ -713,7 +742,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               const isEditSched = editingCell?.dateStr===log.dateStr && editingCell?.field==='schedule';
               const isEditAttn  = editingCell?.dateStr===log.dateStr && editingCell?.field==='attendance';
               const editing = isEditSched || isEditAttn;
-              const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey);
+              const otOpen = expandedOT && (expandedOT===log.preOtKey || expandedOT===log.postOtKey || expandedOT===log.rdotKey);
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
                   <div style={{ display:'grid', gridTemplateColumns:'38px 26px minmax(0,1fr) minmax(0,1fr) 62px', gap:8, alignItems:'center', justifyItems:'center', minHeight:40, padding:'4px 8px' }}>
@@ -737,7 +766,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                     </span>
                     <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
                       <span style={{ fontSize:10.5, fontWeight:700, color: log.paidMins>0?'var(--green)':'var(--text-3)' }}>{log.paidMins>0 ? minsToHours(log.paidMins) : '—'}</span>
-                      {(log.preOTmins>0 || log.postOTmins>0) && (
+                      {!log.isOff && (log.preOTmins>0 || log.postOTmins>0) && (
                         <span style={{ display:'flex', alignItems:'center', gap:5 }}>
                           {log.preOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.preOtKey?null:log.preOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.preOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>{otLabel(log.preOTmins)}</span>}
                           {log.postOTmins>0 && <span onClick={() => setExpandedOT(expandedOT===log.postOtKey?null:log.postOtKey)} style={{ fontSize:8.5, fontWeight:700, color: log.postOtStatus==='approved'?'var(--green)':'#60a5fa', cursor:'pointer', whiteSpace:'nowrap' }}>{otLabel(log.postOTmins)}</span>}
@@ -745,6 +774,24 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       )}
                     </span>
                   </div>
+
+                  {/* RDOT row for mobile — shows below the main grid */}
+                  {log.isOff && log.rdotMins > 0 && (
+                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'4px 12px 6px', background:'rgba(167,139,250,0.05)' }}>
+                      <span style={{ fontSize:9, fontWeight:700, color:'#a78bfa', letterSpacing:'0.04em' }}>RDOT DURATION</span>
+                      <span style={{ display:'flex', alignItems:'center', gap:6 }}>
+                        <span onClick={() => setExpandedOT(expandedOT===log.rdotKey?null:log.rdotKey)} style={{ fontSize:10, fontWeight:700, color: log.rdotStatus==='approved'?'var(--green)':'#a78bfa', cursor:'pointer' }}>
+                          {minsToHours(log.rdotMins)}
+                        </span>
+                        {expandedOT === log.rdotKey && (
+                          <span style={{ display:'flex', gap:4 }}>
+                            {log.rdotStatus !== 'approved' && <button onClick={() => { approveOT(log.rdotKey); setExpandedOT(null); }} style={{ padding:'2px 8px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:5, color:'var(--green)', fontSize:9, fontWeight:700, cursor:'pointer' }}>✓ Approve</button>}
+                            {log.rdotStatus === 'approved' && <button onClick={() => { rejectOT(log.rdotKey); setExpandedOT(null); }} style={{ padding:'2px 8px', background:'rgba(167,139,250,0.1)', border:'1px solid rgba(167,139,250,0.3)', borderRadius:5, color:'#a78bfa', fontSize:9, fontWeight:700, cursor:'pointer' }}>✗ Reject</button>}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  )}
 
                   {otOpen && (() => {
                     const key = expandedOT;
@@ -824,9 +871,35 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                             : '—'}
                       </td>
 
-                      {/* Pre-OT column */}
-                      <td style={{ padding:'2px 3px', textAlign:'center', minWidth:55 }}>
-                        {log.preOTmins > 0 ? (
+                      {/* Pre-OT / RDOT column (merged with Post-OT for rest days) */}
+                      <td colSpan={log.isOff && log.rdotMins > 0 ? 2 : 1} style={{ padding:'2px 3px', textAlign:'center', minWidth:55 }}>
+                        {log.isOff && log.rdotMins > 0 ? (
+                          /* RDOT: merged Pre+Post column for rest day */
+                          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
+                            <span style={{ fontSize:9, fontWeight:700, cursor:'pointer',
+                              color: log.rdotStatus==='approved' ? 'var(--green)' : '#a78bfa'
+                            }} onClick={() => setExpandedOT(expandedOT===log.rdotKey ? null : log.rdotKey)}>
+                              RDOT {minsToHours(log.rdotMins)}
+                            </span>
+                            {expandedOT === log.rdotKey && (
+                              <div style={{ display:'flex', gap:2 }}>
+                                {log.rdotStatus !== 'approved' && (
+                                  <button onClick={() => { approveOT(log.rdotKey); setExpandedOT(null); }}
+                                    style={{ padding:'1px 4px', background:'rgba(52,211,153,0.12)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:4, color:'var(--green)', fontSize:7, fontWeight:700, cursor:'pointer' }}>
+                                    ✓
+                                  </button>
+                                )}
+                                {log.rdotStatus === 'approved' && (
+                                  <button onClick={() => { rejectOT(log.rdotKey); setExpandedOT(null); }}
+                                    style={{ padding:'1px 4px', background:'rgba(167,139,250,0.1)', border:'1px solid rgba(167,139,250,0.3)', borderRadius:4, color:'#a78bfa', fontSize:7, fontWeight:700, cursor:'pointer' }}>
+                                    ✗
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : log.preOTmins > 0 ? (
+                          /* Regular Pre-OT */
                           <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
                             <span style={{ fontSize:9, fontWeight:700, cursor:'pointer',
                               color: log.preOtStatus==='approved' ? 'var(--green)' : '#60a5fa'
@@ -853,7 +926,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                         ) : <span style={{ color:'var(--text-3)', fontSize:10 }}>—</span>}
                       </td>
 
-                      {/* Post-OT column */}
+                      {/* Post-OT column (hidden when RDOT merges) */}
+                      {!(log.isOff && log.rdotMins > 0) && (
                       <td style={{ padding:'2px 3px', textAlign:'center', minWidth:55 }}>
                         {log.postOTmins > 0 ? (
                           <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
@@ -881,6 +955,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                           </div>
                         ) : <span style={{ color:'var(--text-3)', fontSize:10 }}>—</span>}
                       </td>
+                      )}
 
                       <td style={{ padding:'7px 6px', fontSize:10, color:'var(--text-2)', textAlign:'center', whiteSpace:'nowrap' }}>₱{(getRateForDate(employee, log.dateStr)).toFixed(2)}</td>
                     </tr>
@@ -1218,7 +1293,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       entry.rate = parseFloat(editRateVal) || entry.rate;
                       entry.effectiveDate = editRateDate || entry.effectiveDate;
                       entry.note = editRateNote;
-                      upsertEmployee({ ...employee, rateHistory: history });
+                      upsertEmployee({ ...employeeRef.current, rateHistory: history });
                       setEditingRateIdx(-1);
                     }} style={{ padding:'5px 12px', background:'var(--accent)', border:'none', borderRadius:6, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>Save</button>
                   </div>

@@ -5,7 +5,7 @@ import { Save } from 'lucide-react';
 import { getEmployeeDisplayName } from '../lib/utils';
 
 export default function MyProfile() {
-  const { employees, upsertEmployee } = useApp();
+  const { employees, upsertEmployee, loading } = useApp();
   const { employeeId } = useUserRole();
 
   const employee = employees.find(e => e.id === employeeId);
@@ -57,6 +57,20 @@ export default function MyProfile() {
     border: '1px solid var(--border)',
     fontSize: 13, boxSizing: 'border-box',
   };
+
+  if (loading) return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">My Profile</div>
+          <div className="page-subtitle">Loading…</div>
+        </div>
+      </div>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
+      </div>
+    </div>
+  );
 
   return (
     <div>

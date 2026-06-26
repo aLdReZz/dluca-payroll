@@ -412,7 +412,6 @@ export default function Attendance() {
 
     // Push notification to the employee
     if (editingScheduleEmp.email) {
-      console.log('[Push] Calling sendPushNotification for:', editingScheduleEmp.email);
       const sendPush = httpsCallable(functions, "sendPushNotification");
       const weekStart = new Date(editingScheduleWeek);
       const weekEnd = addDays(weekStart, 6);
@@ -422,8 +421,7 @@ export default function Attendance() {
         title: "Schedule Updated",
         body: `Your schedule for ${weekLabel} has been updated`,
         tag: "schedule-update",
-      }).then(r => console.log('[Push] CF response:', r.data))
-        .catch(e => console.warn('[Push] CF error:', e));
+      }).catch(() => {});
     }
 
     setEditingScheduleEmp(null);
@@ -450,9 +448,11 @@ export default function Attendance() {
     { label: 'Test Notification', icon: <CheckCircle size={14} />, onClick: async () => {
       const sendPush = httpsCallable(functions, "sendPushNotification");
       try {
-        const res = await sendPush({ targetEmails: [userEmail], title: "Test Notification", body: "This is a test push from D'Luca.", tag: "test" });
-        console.log('[Push] Test response:', res.data);
-      } catch(e) { console.warn('[Push] Test failed:', e); }
+        await sendPush({ targetEmails: [userEmail], title: "Test Notification", body: "This is a test push from D'Luca.", tag: "test" });
+        showToast('Test notification sent!', 'success');
+      } catch {
+        showToast('Failed to send test notification', 'error');
+      }
     }},
     // Destructive — lives inside the menu (not exposed as a bare icon) and is
     // gated behind an explicit confirm so it can't be triggered accidentally.

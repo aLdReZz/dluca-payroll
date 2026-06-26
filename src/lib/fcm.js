@@ -33,9 +33,8 @@ async function saveTokenToFirestore(token, uid, email, platform) {
       createdAt: serverTimestamp(),
       platform,
     });
-    console.log('[FCM] Token saved:', platform, token.slice(0, 20) + '...');
-  } catch (err) {
-    console.warn('[FCM] Firestore write failed:', err);
+  } catch {
+    // Token save failure is non-critical
   }
 }
 
@@ -47,8 +46,7 @@ export async function registerFcmToken(uid, email) {
   let token;
   try {
     token = await getToken(messaging, { vapidKey: VAPID_KEY });
-  } catch (err) {
-    console.warn('[FCM] getToken failed:', err);
+  } catch {
     return null;
   }
   if (!token) return null;
@@ -105,7 +103,6 @@ export async function registerNativeToken(uid, email) {
     // Request permission
     const perm = await PushNotifications.requestPermissions();
     if (perm.receive !== 'granted') {
-      console.warn('[FCM] Native permission denied');
       return null;
     }
 
@@ -132,8 +129,7 @@ export async function registerNativeToken(uid, email) {
         resolve(null);
       });
     });
-  } catch (err) {
-    console.warn('[FCM] Native push init failed:', err);
+  } catch {
     return null;
   }
 }

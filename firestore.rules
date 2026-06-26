@@ -57,6 +57,14 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ─── Backups collection ──────────────────────────────────
+    match /backups/{docId} {
+      // Owner can read, create, and delete backups
+      allow read, create, delete: if isOwner();
+      // No updates (backups are immutable — delete and re-create)
+      allow update: if false;
+    }
+
     // ─── App Data collection ─────────────────────────────────
     match /app_data/{document} {
 

@@ -20,7 +20,7 @@ function minsToHr(m) {
 
 // ─── Desktop helpers ──────────────────────────────────────────────
 function StatusBadge({ status }) {
-  const cfg = { PRESENT: ['var(--green)', 'rgba(52,211,153,0.1)'], ABSENT: ['var(--red)', 'rgba(248,113,113,0.1)'], OFF: ['var(--text-3)', 'rgba(255,255,255,0.05)'], INCOMPLETE: ['var(--yellow)', 'rgba(251,191,36,0.1)'] };
+  const cfg = { PRESENT: ['var(--green)', 'rgba(52,211,153,0.1)'], ABSENT: ['var(--red)', 'rgba(248,113,113,0.1)'], OFF: ['var(--text-3)', 'rgba(255,255,255,0.05)'], INCOMPLETE: ['var(--yellow)', 'rgba(251,191,36,0.1)'], RDOT: ['var(--purple, #a78bfa)', 'rgba(167,139,250,0.15)'] };
   const [c, bg] = cfg[status] || cfg.OFF;
   return <span style={{ background: bg, color: c, padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700 }}>{status}</span>;
 }
@@ -143,6 +143,7 @@ function StatusPill({ status }) {
     ABSENT:     [C.red, C.redBg, 'A'],
     OFF:        [C.text3, 'rgba(255,255,255,0.04)', 'O'],
     INCOMPLETE: [C.accent, C.accentBg, 'I'],
+    RDOT:       [C.purple, 'rgba(167,139,250,0.15)', 'R'],
   };
   const [c, bg, letter] = cfg[status] || cfg.OFF;
   return (
@@ -238,7 +239,7 @@ export default function Payroll() {
   }, [scDistribution, setSCDistribution]);
 
   const empPayroll = useMemo(() => activeEmployees.map(emp => {
-    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0;
+    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0, approvedRdotMins = 0, pendingRdotMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0;
     let regPay = 0, otPay = 0, lateDed = 0;
     const days = [];
@@ -251,9 +252,16 @@ export default function Payroll() {
       const isOff = !daySched || daySched.isOff || !daySched.in;
       const rec = recordMap.get(`${nameKey}_${ds}`);
       const { paidMins: effectivePaid, preShiftOT, postShiftOT, schedMins: rawSched } = calcDailyPaid(rec, daySched);
-      const reg = effectivePaid;
-      const pre = preShiftOT;
-      const post = postShiftOT;
+      // RDOT: employee worked on their day off
+      let rdotMins = 0, rdotKey = '', rdotStatus = null;
+      if (isOff && rec && rec.inTime && rec.outTime) {
+        rdotMins = effectivePaid; // calcDailyPaid returns full login time for off days
+        rdotKey = `${nameKey}_${ds}_rdot`;
+        rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
+      }
+      const reg = isOff && rdotMins > 0 ? (rdotStatus === 'approved' ? rdotMins : 0) : effectivePaid;
+      const pre = isOff ? 0 : preShiftOT;
+      const post = isOff ? 0 : postShiftOT;
       const dayRate = getRateForDate(emp, ds);
       const schedMins = rawSched >= 300 ? rawSched - 60 : rawSched;
       const late = calcLate(rec, daySched);
@@ -281,13 +289,15 @@ export default function Payroll() {
       if (postOtStatus === 'approved') { approvedOTMins += post; approvedPostOTMins += post; }
       if (preOtStatus === 'pending' && pre > 0) pendingOTMins += pre;
       if (postOtStatus === 'pending' && post > 0) pendingOTMins += post;
+      if (rdotStatus === 'approved') approvedRdotMins += rdotMins;
+      if (rdotStatus === 'pending' && rdotMins > 0) pendingRdotMins += rdotMins;
       lateMinsTotal += late;
       if (!forgiven) appliedLateMins += late;
       scTotal += sc;
       regPay += dayRegPay;
       otPay += dayPreOtPay + dayPostOtPay;
-      const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
-      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: effectivePaid, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc, multiplier, dayHolidayType, dayRate });
+      const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : isOff ? 'RDOT' : 'PRESENT';
+      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: reg, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc, multiplier, dayHolidayType, dayRate, rdotMins, rdotKey, rdotStatus });
     }
     // Late deduction uses each day's rate
     lateDed = days.reduce((s, d) => {
@@ -310,7 +320,7 @@ export default function Payroll() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
   }), [activeEmployees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
@@ -560,9 +570,17 @@ export default function Payroll() {
                           <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 10 }}>{d.dn}</span>
                           <span><StatusBadge status={d.status} /></span>
                           <span style={{ color: 'var(--text-2)' }}>{d.reg > 0 ? minsToHr(d.reg) : '—'}</span>
-                          {/* Pre-OT */}
-                          <span>
-                            {d.pre > 0 && d.preOtStatus === 'approved' ? (
+                          {/* Pre-OT / RDOT (merged with Post-OT for rest days) */}
+                          <span style={d.isOff && d.rdotMins > 0 ? { gridColumn: 'span 2' } : undefined}>
+                            {d.isOff && d.rdotMins > 0 ? (
+                              d.rdotStatus === 'approved' ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(167,139,250,0.1)', borderRadius: 4, color: '#a78bfa', fontWeight: 600, fontSize: 10 }}>
+                                  RDOT {minsToHr(d.rdotMins)}
+                                </span>
+                              ) : (
+                                <span style={{ color: '#a78bfa', fontWeight: 600, fontSize: 10 }}>RDOT {minsToHr(d.rdotMins)}*</span>
+                              )
+                            ) : d.pre > 0 && d.preOtStatus === 'approved' ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(52,211,153,0.08)', borderRadius: 4, color: 'var(--green)', fontWeight: 600, fontSize: 10 }}>
                                 <Clock size={10} />{minsToHr(d.pre)}
                               </span>
@@ -570,7 +588,8 @@ export default function Payroll() {
                               <span style={{ color: 'var(--yellow)', fontWeight: 600, fontSize: 10 }}>{minsToHr(d.pre)}*</span>
                             ) : <span style={{ color: 'var(--text-3)', fontSize: 10 }}>—</span>}
                           </span>
-                          {/* Post-OT */}
+                          {/* Post-OT (hidden for rest days — RDOT spans both) */}
+                          {!(d.isOff && d.rdotMins > 0) && (
                           <span>
                             {d.post > 0 && d.postOtStatus === 'approved' ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(52,211,153,0.08)', borderRadius: 4, color: 'var(--green)', fontWeight: 600, fontSize: 10 }}>
@@ -580,6 +599,7 @@ export default function Payroll() {
                               <span style={{ color: 'var(--yellow)', fontWeight: 600, fontSize: 10 }}>{minsToHr(d.post)}*</span>
                             ) : <span style={{ color: 'var(--text-3)', fontSize: 10 }}>—</span>}
                           </span>
+                          )}
                           <span>
                             {d.late > 0 ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 5px', background: 'rgba(248,113,113,0.06)', borderRadius: 4, color: 'var(--red)', fontWeight: 600, fontSize: 10 }}>{d.late}m</span>
@@ -865,7 +885,7 @@ export default function Payroll() {
                   {ep.days.map(d => {
                     const dr = d.dayRate || (ep.emp.rate || 0);
                     const dailyRegPay = d.reg > 0 ? (d.reg / 60) * dr * (d.multiplier || 1) : 0;
-                    const dailyPreOTPay = d.pre > 0 && d.preOtStatus === 'approved' ? (d.pre / 60) * dr * 1.25 : 0;
+                    const dailyPreOTPay = !d.isOff && d.pre > 0 && d.preOtStatus === 'approved' ? (d.pre / 60) * dr * 1.25 : 0;
                     const dailyPostOTPay = d.post > 0 && d.postOtStatus === 'approved' ? (d.post / 60) * dr * 1.25 : 0;
                     const dailyDed = d.appLate > 0 ? (d.appLate / 60) * dr : 0;
                     const scSkipped = (ep.emp.scEnabled === false || (ep.emp.scStartDate && d.ds < ep.emp.scStartDate));
@@ -889,12 +909,20 @@ export default function Payroll() {
                         <span style={{ flex: '1', textAlign: 'right', color: dailyRegPay > 0 ? C.text1 : C.text3, fontWeight: 600 }}>
                           {dailyRegPay > 0 ? peso(dailyRegPay) : '-'}
                         </span>
-                        <span style={{ flex: '0.6', textAlign: 'right', color: dailyPreOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
-                          {dailyPreOTPay > 0 ? peso(dailyPreOTPay) : '-'}
-                        </span>
-                        <span style={{ flex: '0.6', textAlign: 'right', color: dailyPostOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
-                          {dailyPostOTPay > 0 ? peso(dailyPostOTPay) : '-'}
-                        </span>
+                        {d.isOff && d.rdotMins > 0 ? (
+                          <span style={{ flex: '1.2', textAlign: 'right', color: d.rdotStatus === 'approved' ? C.purple : C.text3, fontWeight: 600, fontSize: 10 }}>
+                            RDOT {minsToHr(d.rdotMins)}
+                          </span>
+                        ) : (
+                          <>
+                            <span style={{ flex: '0.6', textAlign: 'right', color: dailyPreOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                              {dailyPreOTPay > 0 ? peso(dailyPreOTPay) : '-'}
+                            </span>
+                            <span style={{ flex: '0.6', textAlign: 'right', color: dailyPostOTPay > 0 ? C.green : C.text3, fontWeight: 600 }}>
+                              {dailyPostOTPay > 0 ? peso(dailyPostOTPay) : '-'}
+                            </span>
+                          </>
+                        )}
                         <span style={{ flex: '0.6', textAlign: 'right', color: dailyDed > 0 ? C.red : C.text3, fontWeight: 600 }}>
                           {dailyDed > 0 ? peso(dailyDed) : '-'}
                         </span>

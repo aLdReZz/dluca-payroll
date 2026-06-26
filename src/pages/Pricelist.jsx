@@ -20,7 +20,7 @@ function parseCategories(raw) {
 const emptyForm = { name: '', categories: [], supplier: '', packageQty: '', packageUnit: 'kg', packagePrice: '' };
 
 export default function Pricelist() {
-  const { pricelist, addPricelistItem, updatePricelistItem, deletePricelistItem } = useApp();
+  const { pricelist, addPricelistItem, updatePricelistItem, deletePricelistItem, loading } = useApp();
   const [showForm, setShowForm] = useState(false);
   const [animateOut, setAnimateOut] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -91,6 +91,20 @@ export default function Pricelist() {
   };
 
   // ─── Render ──────────────────────────────────────────────────
+  if (loading) return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">Pricelist</div>
+          <div className="page-subtitle">Loading…</div>
+        </div>
+      </div>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
+      </div>
+    </div>
+  );
+
   return (
     <div>
       {/* Header */}

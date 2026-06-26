@@ -153,7 +153,7 @@ function AccountModal({ account, onClose, onSave }) {
 
 // ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingAccounts() {
-  const { chartOfAccounts, addAccount, updateAccount, deleteAccount, resetAccounts } = useApp();
+  const { chartOfAccounts, addAccount, updateAccount, deleteAccount, resetAccounts, loading } = useApp();
 
   const [modal, setModal]           = useState(null); // null | 'add' | account object
   const [deleteConfirm, setDelete]  = useState(null);
@@ -183,6 +183,20 @@ export default function AccountingAccounts() {
     deleteAccount(account.id);
     setDelete(null);
   }
+
+  if (loading) return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">Chart of Accounts</div>
+          <div className="page-subtitle">Loading…</div>
+        </div>
+      </div>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
+      </div>
+    </div>
+  );
 
   return (
     <div>

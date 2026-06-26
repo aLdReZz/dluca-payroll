@@ -6,7 +6,7 @@ import { calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
 import { getEmployeeDisplayName } from '../lib/utils';
 
 export default function MyAttendance() {
-  const { staffRecords, employees } = useApp();
+  const { staffRecords, employees, loading } = useApp();
   const { employeeId } = useUserRole();
 
   const employee = employees.find(e => e.id === employeeId);
@@ -26,6 +26,20 @@ export default function MyAttendance() {
   const daysInMonth = eachDayOfInterval({ start: monthStart, end: monthEnd });
 
   const todayStr = useMemo(() => getTodayPH(), []);
+
+  if (loading) return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">My Attendance</div>
+          <div className="page-subtitle">Loading…</div>
+        </div>
+      </div>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
+      </div>
+    </div>
+  );
 
   return (
     <div>

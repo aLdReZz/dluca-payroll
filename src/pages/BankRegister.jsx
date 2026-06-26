@@ -218,7 +218,7 @@ function EntryModal({ entry, accountId, onClose, onSave, accounts }) {
 export default function BankRegister() {
   const { accountId } = useParams();
   const navigate = useNavigate();
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts } = useApp();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts, loading } = useApp();
 
   const acct = ACCOUNTS[accountId];
 
@@ -278,6 +278,20 @@ export default function BankRegister() {
     deleteLedgerEntry(id);
     setDelId(null);
   }
+
+  if (loading) return (
+    <div>
+      <div className="page-header">
+        <div>
+          <div className="page-title">{acct.label}</div>
+          <div className="page-subtitle">Loading…</div>
+        </div>
+      </div>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
+      </div>
+    </div>
+  );
 
   return (
     <div>

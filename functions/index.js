@@ -185,6 +185,98 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
   return { success: true, sent: tokens.length };
 });
 
+// TEMP: Query employee data for recovery
+exports.queryEmployeeData = functions.https.onRequest(async (req, res) => {
+  corsHandler(req, res, async () => {
+    try {
+      const db = admin.firestore();
+      const results = {};
+
+      // Get staffRecords meta
+      const metaDoc = await db.collection('app_data').doc('staffRecords__meta').get();
+      if (metaDoc.exists) {
+        const metaData = metaDoc.data();
+        results.staffRecordsMeta = metaData;
+
+        // Get all chunks
+        const chunkCount = metaData.chunkCount || 0;
+        let allRecords = [];
+        for (let i = 0; i < chunkCount; i++) {
+          const chunkDoc = await db.collection('app_data').doc(`staffRecords__chunk_${i}`).get();
+          if (chunkDoc.exists) {
+            const chunkData = chunkDoc.data();
+            if (chunkData.items && chunkData.items.length > 0) {
+              allRecords.push(...chunkData.items);
+            }
+          }
+        }
+        results.totalStaffRecords = allRecords.length;
+
+        // Show sample record structure
+        if (allRecords.length > 0) {
+          results.sampleRecord = allRecords[0];
+          results.sampleRecordKeys = Object.keys(allRecords[0]);
+        }
+
+        // Filter for Jiee - check all possible field names
+        const jieeRecords = allRecords.filter(record => {
+          const fields = Object.values(record).map(v => String(v).toLowerCase());
+          return fields.some(v => v.includes('jiee')) ||
+                 String(record.employeeId || '').includes('4') ||
+                 String(record.id || '').includes('4');
+        });
+        results.jieeRecords = jieeRecords;
+        results.jieeRecordsCount = jieeRecords.length;
+
+        // Get all unique employee identifiers
+        const empIds = new Set();
+        const empNames = new Set();
+        allRecords.forEach(r => {
+          if (r.employeeId) empIds.add(r.employeeId);
+          if (r.name) empNames.add(r.name);
+          if (r.firstName) empNames.add(r.firstName);
+          if (r.employee) empNames.add(r.employee);
+        });
+        results.uniqueEmployeeIds = Array.from(empIds).sort();
+        results.uniqueEmployeeNames = Array.from(empNames).sort();
+      } else {
+        results.staffRecordsMeta = null;
+      }
+
+      // Check per-employee attendance copy for Jiee
+      const attendanceDoc = await db.collection('app_data').doc('attendance_4').get();
+      if (attendanceDoc.exists) {
+        const attendanceData = attendanceDoc.data();
+        results.jieeAttendance = {
+          exists: true,
+          itemCount: (attendanceData.items || []).length,
+          sampleItems: (attendanceData.items || []).slice(0, 5)
+        };
+      } else {
+        results.jieeAttendance = { exists: false };
+      }
+
+      // Check employees document
+      const employeesDoc = await db.collection('app_data').doc('employees').get();
+      if (employeesDoc.exists) {
+        const employeesData = employeesDoc.data();
+        const employees = employeesData.items || [];
+        const jieeEmployee = employees.find(e =>
+          String(e.id) === '4' ||
+          (e.firstName && e.firstName.toLowerCase().includes('jiee'))
+        );
+        results.jieeEmployeeDoc = jieeEmployee || null;
+        results.totalEmployees = employees.length;
+      }
+
+      res.json(results);
+    } catch (err) {
+      console.error('Error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+});
+
 // â”€â”€â”€ Daily schedule reminder (7:00 AM PHT) â”€â”€â”€
 exports.sendDailyScheduleReminder = functions
   .runWith({ timeoutSeconds: 120, memory: "256MB" })

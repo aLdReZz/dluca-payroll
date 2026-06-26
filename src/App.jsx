@@ -1,6 +1,6 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle, MoreHorizontal, Package, Tag, ShoppingCart, DollarSign, ArrowLeftRight, TrendingUp, ListTree, Settings } from 'lucide-react';
+import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle, MoreHorizontal, Package, Tag, ShoppingCart, DollarSign, ArrowLeftRight, TrendingUp, ListTree, Settings, Download } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import FloatingBottomNav from './components/FloatingBottomNav';
 import MoreGrid from './components/MoreGrid';
@@ -26,6 +26,7 @@ const AccountingTransactions = React.lazy(() => import('./pages/AccountingTransa
 const AccountingPnL          = React.lazy(() => import('./pages/AccountingPnL'));
 const AccountingAccounts     = React.lazy(() => import('./pages/AccountingAccounts'));
 const BankRegister           = React.lazy(() => import('./pages/BankRegister'));
+const BackupRestore          = React.lazy(() => import('./pages/BackupRestore'));
 
 // Subtle inline skeleton for page transitions
 const PageLoading = () => (
@@ -204,6 +205,7 @@ const OWNER_MORE_PAGES = [
   { label: 'Profit & Loss',     icon: TrendingUp,    to: '/accounting/pnl' },
   { label: 'Chart of Accounts', icon: ListTree,      to: '/accounting/accounts' },
   { label: 'User Management',   icon: Settings,      to: '/settings/users' },
+  { label: 'Data Backup',       icon: Download,      to: '/settings/backup' },
 ];
 
 const STAFF_BOTTOM_NAV = [
@@ -229,6 +231,7 @@ function OwnerRoutes() {
       <Route path="/attendance"                element={<Attendance />} />
       <Route path="/payroll"                   element={<Payroll />} />
 	            <Route path="/settings/users"            element={<UserManagement />} />
+      <Route path="/settings/backup"           element={<BackupRestore />} />
       <Route path="*"                          element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>

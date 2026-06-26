@@ -27,6 +27,9 @@ const DEFAULT_EMPLOYEES = [
   makeEmployee('6', 'Donnel',  '', 'Kitchen Staff',    53.00),
   makeEmployee('7', 'Lance',   '', 'Assistant Baker',  50.00),
   makeEmployee('8', 'Paul',    '', 'Sanitation Staff', 50.00),
+  makeEmployee('9', 'Dons',    '', 'Kitchen Staff',    53.00),
+  makeEmployee('10', 'Khurt',  '', 'Server',           50.00),
+  makeEmployee('11', 'Yesha',  '', 'Server',           50.00),
 ];
 
 export function AppProvider({ children }) {
@@ -86,6 +89,7 @@ export function AppProvider({ children }) {
   const loadingRef    = useRef(true); // blocks write effects during initial Firestore load
   const dataLoadOkRef = useRef(false); // true only when Firestore data was successfully loaded
   const fetchPromiseRef = useRef(null); // in-flight initial fetch { uid, promise }, started in parallel with role resolution
+  const lastEmployeeCountRef = useRef(0); // employee count after last successful Firestore load — guards against accidental bulk deletion
 
   // ─── Serialized save queue (prevents concurrent writes from racing) ──
   // Each save waits for the previous to complete. Data is read from
@@ -139,7 +143,6 @@ export function AppProvider({ children }) {
         q.pending = false;
         if (q.queued) doSave(); // another save was requested while this one ran
       } catch (e) {
-        console.warn(`[Firestore] save failed for "${key}" (attempt ${attempt + 1}):`, e);
         if (attempt < 3) {
           // keep pending=true so concurrent edits just queue the latest value;
           // retry with backoff against the freshest data in latestRefsRef.
@@ -281,15 +284,21 @@ export function AppProvider({ children }) {
 
         // Log any individual fetch failures
         const keys = ['employees','staffRecords','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
-        results.forEach((r, i) => {
-          if (r.status === 'rejected') console.warn(`[App] Failed to load "${keys[i]}":`, r.reason);
-        });
 
         if (empData === null) {
-          // Only first-time owners can seed defaults — staff must never trigger seeding
+          // Only seed defaults for TRULY new accounts (no other data exists).
+          // If staffRecords or other collections have data, this is a transient
+          // read failure — use defaults locally but do NOT overwrite Firestore.
+          const hasOtherData = (staffData?.length > 0) || (expData?.length > 0) || (incData?.length > 0);
           if (isOwner) {
-            await saveToFirestore('employees', DEFAULT_EMPLOYEES);
+            if (!hasOtherData) {
+              // Brand new account — seed defaults to Firestore
+              await saveToFirestore('employees', DEFAULT_EMPLOYEES);
+            } else {
+              // Existing account with transient read failure — use defaults locally
+            }
             setEmployees(DEFAULT_EMPLOYEES);
+            lastEmployeeCountRef.current = DEFAULT_EMPLOYEES.length;
             dataLoadOkRef.current = true;
           } else {
             console.error('[App] Employees document not found — staff user cannot seed data');
@@ -314,6 +323,7 @@ export function AppProvider({ children }) {
             return updated;
           });
           setEmployees(migratedEmp);
+          lastEmployeeCountRef.current = migratedEmp.length;
 
           dataLoadOkRef.current = true;
 
@@ -347,15 +357,15 @@ export function AppProvider({ children }) {
             try {
               const orphaned = await recoverOrphanedChunks('staffRecords');
               if (orphaned?.items?.length) collectNew(orphaned.items);
-            } catch (e) {
-              console.warn('[App] Orphaned chunk recovery failed:', e);
+            } catch {
+              // recovery failure is non-critical
             }
 
             try {
               const copies = await recoverFromAttendanceCopies(empIdsForRecovery);
               if (copies?.length) collectNew(copies);
-            } catch (e) {
-              console.warn('[App] Per-employee recovery failed:', e);
+            } catch {
+              // recovery failure is non-critical
             }
 
             if (recovered.length > 0) {
@@ -373,7 +383,6 @@ export function AppProvider({ children }) {
                 const have = new Set(prev.map(recordKey));
                 const stillMissing = recovered.filter(r => !have.has(recordKey(r)));
                 if (stillMissing.length === 0) return prev;
-                console.log(`[App] Recovery restored ${stillMissing.length} missing attendance record(s)`);
                 // Mark recovered keys dirty so the (dirty-gated) write effect persists them.
                 stillMissing.forEach(r => markStaffDirty(recordKey(r)));
                 return [...prev, ...stillMissing];
@@ -418,8 +427,8 @@ export function AppProvider({ children }) {
             if (txData?.length) setTransactions(txData);
             if (liData?.length) setLineItems(liData);
           });
-        } catch (e) {
-          console.warn('[App] Heavy POS data load failed:', e);
+        } catch {
+          // Heavy POS load failure is non-critical
         } finally {
           setTxLoading(false);
         }
@@ -437,7 +446,20 @@ export function AppProvider({ children }) {
   // live remote snapshot below would re-trigger a save → bump meta → other
   // clients refetch → save → an endless echo loop across clients.
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current && (dirtyStaffKeysRef.current.size > 0 || forceFullStaffWriteRef.current)) enqueueSave('staffRecords', staffRecordsRef); }, [staffRecords, user]);
-  useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('employees',        employeesRef);       }, [employees,        user]);
+  useEffect(() => {
+    if (!hasSyncedRef.current || !user || loadingRef.current || !dataLoadOkRef.current) return;
+    // Safety: refuse to save if employee count drops by more than 3 from the last
+    // known count. This prevents accidental bulk deletion from a transient read
+    // failure, race condition, or bug overwriting Firestore with a short list.
+    const currentCount = employeesRef.current.length;
+    const lastCount = lastEmployeeCountRef.current;
+    if (lastCount > 0 && currentCount < lastCount - 3) {
+      console.error(`[App] BLOCKED employees save: count dropped from ${lastCount} to ${currentCount} (>${3} threshold). This looks like a data loss event.`);
+      return;
+    }
+    lastEmployeeCountRef.current = currentCount;
+    enqueueSave('employees', employeesRef);
+  }, [employees, user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('expenses',         expensesRef);        }, [expenses,         user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('incomeEntries',    incomeEntriesRef);   }, [incomeEntries,    user]);
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current) enqueueSave('otApprovals',      otApprovalsRef);     }, [otApprovals,      user]);
@@ -476,11 +498,11 @@ export function AppProvider({ children }) {
             for (const k of dirty) { const recs = prevByKey.get(k); if (recs) merged.push(...recs); }
             return merged;
           });
-        } catch (e) {
-          console.warn('[App] live staffRecords sync failed:', e);
+        } catch {
+          // sync failure is non-critical
         }
       }, 400);
-    }, (err) => console.warn('[App] staffRecords meta listener error:', err));
+    }, () => {});
     return () => { cancelled = true; clearTimeout(debounce); unsub(); };
   }, [user, isStaff, loading]);
 
@@ -709,7 +731,7 @@ export function AppProvider({ children }) {
   function upsertEmployee(emp) {
     setEmployees(prev => {
       const idx = prev.findIndex(e => e.id === emp.id);
-      if (idx >= 0) { const next = [...prev]; next[idx] = emp; return next; }
+      if (idx >= 0) { const next = [...prev]; next[idx] = { ...prev[idx], ...emp }; return next; }
       return [...prev, { ...emp, id: emp.id || Date.now().toString() }];
     });
     if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', getEmployeeDisplayName(emp), { id: emp.id });
@@ -928,6 +950,8 @@ export function AppProvider({ children }) {
   function deleteStockItem(id) {
     const item = stockItemsRef.current.find(s => s.id === id);
     setStockItems(prev => prev.filter(s => s.id !== id));
+    // Also clean up associated stock logs to avoid orphans
+    setStockLogs(prev => prev.filter(l => l.stockItemId !== id));
     if (user && item) logAction(user.uid, user.email, user.displayName, 'stock_item_delete', item.name || '', { id });
   }
 
@@ -950,12 +974,22 @@ export function AppProvider({ children }) {
   function deleteStockLog(id) {
     const log = stockLogsRef.current.find(l => l.id === id);
     if (log) {
-      // Reverse the stock change
       const qty = log.quantity || 0;
       if (log.type === 'in') {
         setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: Math.max(0, (s.currentStock || 0) - qty), updatedAt: new Date().toISOString() } : s));
       } else if (log.type === 'out') {
         setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: (s.currentStock || 0) + qty, updatedAt: new Date().toISOString() } : s));
+      } else if (log.type === 'adjust') {
+        // Recalculate stock from remaining logs (exclude the one being deleted)
+        const remaining = stockLogsRef.current.filter(l => l.stockItemId === log.stockItemId && l.id !== id);
+        let stock = 0;
+        for (const l of remaining) {
+          const q = l.quantity || 0;
+          if (l.type === 'in') stock += q;
+          else if (l.type === 'out') stock = Math.max(0, stock - q);
+          else if (l.type === 'adjust') stock = q;
+        }
+        setStockItems(prev => prev.map(s => s.id === log.stockItemId ? { ...s, currentStock: Math.max(0, stock), updatedAt: new Date().toISOString() } : s));
       }
     }
     setStockLogs(prev => prev.filter(l => l.id !== id));
@@ -1073,20 +1107,20 @@ export function AppProvider({ children }) {
   // ─── Write guards for staff ────────────────────────────────────
   function guard(fn) {
     return (...args) => {
-      if (isStaff) { console.warn('Staff cannot perform this action'); return; }
+      if (isStaff) return;
       return fn(...args);
     };
   }
 
   // Staff can only update their own record
   function guardedUpdateStaffRecord(staff, inDate, updates) {
-    if (isStaff && staff !== staffName) { console.warn('Staff can only update own records'); return; }
+    if (isStaff && staff !== staffName) return;
     updateStaffRecord(staff, inDate, updates);
   }
 
   // Staff can only update their own employee profile
   function guardedUpsertEmployee(emp) {
-    if (isStaff && emp.id !== employeeId) { console.warn('Staff can only edit own profile'); return; }
+    if (isStaff && emp.id !== employeeId) return;
     upsertEmployee(emp);
   }
 

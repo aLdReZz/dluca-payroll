@@ -85,8 +85,6 @@ export async function saveToFirestore(key, value) {
       // dataset stays readable and the new chunks are recoverable.
       await Promise.all(batchPromises);
       await setDoc(metaRef, { chunkCount: chunks.length, total: value.length, updatedAt: Date.now() });
-
-      console.log(`[Firestore] Saved "${key}": ${value.length} items in ${chunks.length} chunks`);
       return;
     }
 
@@ -94,7 +92,6 @@ export async function saveToFirestore(key, value) {
     const payload = Array.isArray(value) ? { items: value } : { data: value };
     await setDoc(doc(firestoreDb, COLLECTION, key), payload);
   } catch (err) {
-    console.warn(`[Firestore] write failed for "${key}":`, err);
     throw err;
   }
 }
@@ -143,11 +140,6 @@ export async function recoverOrphanedChunks(key) {
     // If the declared total matches what we found, data is already consistent
     if (orphanedItems.length === declaredTotal) return null;
 
-    console.log(
-      `[Firestore] Found ${orphanedItems.length} orphaned items in ${orphanCount} chunks for "${key}" ` +
-      `(meta declared ${declaredTotal}) — returning for caller-side merge…`
-    );
-
     // Read-only: hand the recovered items back to the caller. The caller merges
     // them onto current state and persists via the serialized write path — we
     // must NOT write the stale scanned snapshot here (it would clobber edits).
@@ -181,9 +173,6 @@ export async function recoverFromAttendanceCopies(employeeIds) {
       }
     }
     if (allRecords.length === 0) return null;
-    console.log(
-      `[Firestore] Recovered ${allRecords.length} records from per-employee copies: ${foundIds.map(id => `attendance_${id}`).join(', ')}`
-    );
     return allRecords;
   } catch (err) {
     console.error('[Firestore] Per-employee recovery failed:', err);
@@ -258,10 +247,8 @@ export async function appendToFirestore(key, _ignoredExistingCount, newItems) {
       updatedAt:  Date.now(),
     });
 
-    console.log(`[Firestore] Appended ${newItems.length} items to "${key}" — Firestore total now ${totalItems} in ${totalChunks} chunks`);
     return totalItems;
   } catch (err) {
-    console.warn(`[Firestore] append failed for "${key}", falling back to full write:`, err);
     throw err;
   }
 }

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag, Minus, Check, ArrowUpDown, Boxes, PackageX } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag, Minus, Check, ArrowUpDown, Boxes, PackageX, Search, Copy, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { UNIT_OPTIONS, peso } from '../lib/utils';
 
@@ -7,6 +7,7 @@ const SORT_OPTS = [
   { value: 'lowFirst', label: 'Low stock first' },
   { value: 'name', label: 'Name (A–Z)' },
   { value: 'stockHigh', label: 'Stock: high to low' },
+  { value: 'recent', label: 'Recently updated' },
 ];
 
 const CATEGORY_OPTS = ['Kitchen', 'Bar/Cafe', 'Bakery'];
@@ -25,7 +26,21 @@ function parseCategories(raw) {
   return raw.split(',').map(s => s.trim()).filter(Boolean);
 }
 
-const emptyForm = { name: '', brand: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '' };
+function relativeDate(iso) {
+  if (!iso) return '';
+  const now = Date.now();
+  const then = new Date(iso).getTime();
+  const mins = Math.floor((now - then) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
+}
+
+const emptyForm = { name: '', brand: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '', notes: '' };
 
 export default function StockSupplies() {
   const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist, loading } = useApp();
@@ -61,6 +76,7 @@ export default function StockSupplies() {
   const [historyAnimateOut, setHistoryAnimateOut] = useState(false);
 
   // Sort + inline quick-adjust
+  const [mainSearch, setMainSearch] = useState('');
   const [sortBy, setSortBy] = useState('lowFirst');
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef(null);
@@ -112,14 +128,17 @@ export default function StockSupplies() {
     return () => document.removeEventListener('keydown', handleEsc);
   }, [showForm, showUpdate, historyItem, confirmDelete]);
 
-  // Filter by location + category
+  // Filter by location + category + search
   const activeCat = catFilter[locationTab];
   const itemsByLocation = useMemo(() => {
-    if (!activeCat) return stockItems.filter(s => s.location === locationTab);
+    const q = mainSearch.trim().toLowerCase();
     return stockItems.filter(s => {
-      return s.location === locationTab && parseCategories(s.category).includes(activeCat);
+      if (s.location !== locationTab) return false;
+      if (activeCat && !parseCategories(s.category).includes(activeCat)) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !(s.brand || '').toLowerCase().includes(q)) return false;
+      return true;
     });
-  }, [stockItems, locationTab, activeCat]);
+  }, [stockItems, locationTab, activeCat, mainSearch]);
 
   const lowStockCount = useMemo(() => {
     return itemsByLocation.filter(s => s.lowStockThreshold > 0 && (s.currentStock || 0) <= s.lowStockThreshold).length;
@@ -148,9 +167,35 @@ export default function StockSupplies() {
       currentStock: item.currentStock != null ? String(item.currentStock) : '0',
       lowStockThreshold: item.lowStockThreshold ? String(item.lowStockThreshold) : '',
       pricelistId: item.pricelistId || '',
+      notes: item.notes || '',
     });
     setAnimateOut(false);
     setShowForm(true);
+  };
+
+  // Copy item: open add form pre-filled with existing item's data
+  const openCopy = (item) => {
+    setEditingId(null);
+    setForm({
+      name: `${item.name} (copy)`,
+      brand: item.brand || '',
+      location: item.location || 'pantry',
+      categories: parseCategories(item.category),
+      unit: item.unit || 'kg',
+      currentStock: '0',
+      lowStockThreshold: item.lowStockThreshold ? String(item.lowStockThreshold) : '',
+      pricelistId: item.pricelistId || '',
+      notes: item.notes || '',
+    });
+    setAnimateOut(false);
+    setShowForm(true);
+  };
+
+  // Get last restocked date from stock logs
+  const lastRestocked = (itemId) => {
+    const log = stockLogs.find(l => l.stockItemId === itemId && l.type === 'in');
+    if (!log) return null;
+    return log.createdAt;
   };
 
   const toggleCat = (cat) => {
@@ -167,13 +212,16 @@ export default function StockSupplies() {
       unit: form.pricelistId
         ? (pricelist.find(p => p.id === form.pricelistId)?.packageUnit || form.unit)
         : form.unit,
-      currentStock: parseFloat(form.currentStock) || 0,
       lowStockThreshold: form.lowStockThreshold ? parseFloat(form.lowStockThreshold) : 0,
       pricelistId: form.pricelistId || '',
+      notes: (form.notes || '').trim(),
     };
     if (!entry.name) return;
     if (editingId) { updateStockItem(editingId, entry); }
-    else { addStockItem(entry); }
+    else {
+      entry.currentStock = parseFloat(form.currentStock) || 0;
+      addStockItem(entry);
+    }
     closeForm();
   };
 
@@ -187,18 +235,12 @@ export default function StockSupplies() {
     closeUpdate();
   };
 
-  const getUnitLabel = (item) => {
-    const conv = { kg: 'g', L: 'ml', g: 'g', ml: 'ml' };
-    return conv[item.unit] || item.unit || '';
-  };
+  const getUnitLabel = (item) => item.unit || '';
 
   const formatStock = (item) => {
-    const unit = getUnitLabel(item);
     const val = (item.currentStock || 0);
-    if (item.unit === 'kg' || item.unit === 'L') {
-      return `${val.toLocaleString('en-PH')} ${unit}`;
-    }
-    return `${val} ${unit}`;
+    const unit = getUnitLabel(item);
+    return `${val.toLocaleString('en-PH')} ${unit}`;
   };
 
   const countByLoc = (loc) => stockItems.filter(s => s.location === loc).length;
@@ -238,6 +280,7 @@ export default function StockSupplies() {
     if (sortBy === 'lowFirst') arr.sort((a, b) => rank[statusOf(a)] - rank[statusOf(b)] || a.name.localeCompare(b.name));
     else if (sortBy === 'name') arr.sort((a, b) => a.name.localeCompare(b.name));
     else if (sortBy === 'stockHigh') arr.sort((a, b) => (b.currentStock || 0) - (a.currentStock || 0));
+    else if (sortBy === 'recent') arr.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     return arr;
   }, [itemsByLocation, sortBy]);
 
@@ -364,6 +407,26 @@ export default function StockSupplies() {
           })}
         </div>
 
+        {/* Search bar */}
+        <div style={{ position: 'relative' }}>
+          <Search size={14} color="var(--text-3)" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input
+            className="input"
+            value={mainSearch}
+            onChange={e => setMainSearch(e.target.value)}
+            placeholder="Search items…"
+            style={{ width: '100%', paddingLeft: 34, paddingRight: mainSearch ? 34 : undefined, fontSize: 13, borderRadius: 10 }}
+          />
+          {mainSearch && (
+            <button
+              onClick={() => setMainSearch('')}
+              style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: 4, display: 'flex', alignItems: 'center' }}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
         {/* Category filter chips + sort */}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, flex: 1, minWidth: 0 }}>
@@ -443,7 +506,9 @@ export default function StockSupplies() {
               const isLow = status === 'low' || status === 'out';
               const delta = pending[item.id] || 0;
               const shown = (item.currentStock || 0) + delta;
-              const numColor = delta !== 0 ? 'var(--accent)' : isLow ? 'var(--red)' : 'var(--accent)';
+              const numColor = delta !== 0 ? 'var(--accent)' : isLow ? 'var(--red)' : 'var(--text-1)';
+              const barColor = status === 'out' ? 'var(--red)' : status === 'low' ? '#f5a623' : 'var(--green)';
+              const restocked = lastRestocked(item.id);
               return (
                 <div key={item.id} className="card" style={{
                   padding: 12, display: 'flex', flexDirection: 'column', gap: 8,
@@ -458,6 +523,7 @@ export default function StockSupplies() {
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
                         {item.brand ? `${item.brand} · ` : ''}{formatStock({ ...item, currentStock: shown })}
+                        {restocked && <span style={{ marginLeft: 6 }}>· Restocked {relativeDate(restocked)}</span>}
                       </div>
                     </div>
                     {/* Inline quick-adjust stepper */}
@@ -471,10 +537,10 @@ export default function StockSupplies() {
                     </div>
                   </div>
 
-                  {/* Stock level bar */}
+                  {/* Stock level bar — color-coded */}
                   <div style={{ height: 4, borderRadius: 2, background: 'var(--surface-2)', overflow: 'hidden' }}>
                     <div style={{ height: '100%', borderRadius: 2, transition: 'width 0.3s',
-                      background: isLow ? 'var(--red)' : 'var(--accent)', width: barWidth(item, shown) }} />
+                      background: barColor, width: barWidth(item, shown) }} />
                   </div>
 
                   {/* Pending commit bar */}
@@ -498,7 +564,17 @@ export default function StockSupplies() {
                     </div>
                   )}
 
+                  {/* Notes */}
+                  {item.notes && (
+                    <div style={{ fontSize: 11, color: 'var(--text-3)', fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      📝 {item.notes}
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                    <button onClick={() => openCopy(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                      <Copy size={12} />
+                    </button>
                     <button onClick={() => { setHistoryAnimateOut(false); setHistoryItem(item); }} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <History size={12} /> Log
                     </button>
@@ -528,7 +604,8 @@ export default function StockSupplies() {
                     <th>Current Stock</th>
                     <th>Threshold</th>
                     <th>Status</th>
-                    <th style={{ width: 160 }}></th>
+                    <th>Last Restocked</th>
+                    <th style={{ width: 180 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -537,11 +614,14 @@ export default function StockSupplies() {
                     const isLow = status === 'low' || status === 'out';
                     const delta = pending[item.id] || 0;
                     const shown = (item.currentStock || 0) + delta;
+                    const barColor = status === 'out' ? 'var(--red)' : status === 'low' ? '#f5a623' : 'var(--green)';
+                    const restocked = lastRestocked(item.id);
                     return (
                       <tr key={item.id} style={{ background: isLow ? 'rgba(240,128,128,0.04)' : undefined }}>
                         <td style={{ fontWeight: 600, color: 'var(--text-1)' }}>
-                          {item.name}
-                          {item.brand && <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 11, marginLeft: 6 }}>{item.brand}</span>}
+                          <div>{item.name}</div>
+                          {item.brand && <span style={{ fontWeight: 400, color: 'var(--text-3)', fontSize: 11 }}>{item.brand}</span>}
+                          {item.notes && <div style={{ fontSize: 10, color: 'var(--text-3)', fontStyle: 'italic', marginTop: 2 }}>📝 {item.notes}</div>}
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
@@ -551,7 +631,7 @@ export default function StockSupplies() {
                           </div>
                         </td>
                         <td style={{ color: 'var(--text-2)' }}>{getUnitLabel(item)}</td>
-                        {/* Current stock + inline quick-adjust */}
+                        {/* Current stock + inline quick-adjust + mini bar */}
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <button onClick={() => bumpPending(item, -1)} aria-label="Decrease stock" style={{ ...stepBtn, width: 26, height: 26 }}><Minus size={13} /></button>
@@ -566,6 +646,10 @@ export default function StockSupplies() {
                               </>
                             )}
                           </div>
+                          {/* Mini stock bar */}
+                          <div style={{ height: 3, borderRadius: 2, background: 'var(--surface-2)', overflow: 'hidden', marginTop: 4, maxWidth: 120 }}>
+                            <div style={{ height: '100%', borderRadius: 2, transition: 'width 0.3s', background: barColor, width: barWidth(item, shown) }} />
+                          </div>
                         </td>
                         <td style={{ color: 'var(--text-2)' }}>
                           {item.lowStockThreshold ? item.lowStockThreshold.toLocaleString('en-PH') : '—'}
@@ -575,8 +659,14 @@ export default function StockSupplies() {
                             : status === 'low' ? <span className="badge badge-red">Low Stock</span>
                             : <span className="badge badge-green">OK</span>}
                         </td>
+                        <td style={{ color: 'var(--text-3)', fontSize: 11, whiteSpace: 'nowrap' }}>
+                          {restocked ? relativeDate(restocked) : '—'}
+                        </td>
                         <td>
                           <div style={{ display: 'flex', gap: 4 }}>
+                            <button onClick={() => openCopy(item)} title="Copy item" style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                              <Copy size={11} />
+                            </button>
                             <button onClick={() => { setHistoryAnimateOut(false); setHistoryItem(item); }} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <History size={11} />
                             </button>
@@ -723,7 +813,7 @@ export default function StockSupplies() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: editingId ? '1fr' : '1fr 1fr', gap: 10 }}>
                 <div ref={unitRef} style={{ position: 'relative' }}>
                   <label className="input-label">Unit</label>
                   <button
@@ -755,11 +845,13 @@ export default function StockSupplies() {
                     </div>
                   )}
                 </div>
-                <div>
-                  <label className="input-label">Initial Stock</label>
-                  <input type="number" className="input no-spinner" step="any" min="0" value={form.currentStock}
-                    onChange={e => setForm(f => ({ ...f, currentStock: e.target.value }))} placeholder="0" />
-                </div>
+                {!editingId && (
+                  <div>
+                    <label className="input-label">Initial Stock</label>
+                    <input type="number" className="input no-spinner" step="any" min="0" value={form.currentStock}
+                      onChange={e => setForm(f => ({ ...f, currentStock: e.target.value }))} placeholder="0" />
+                  </div>
+                )}
               </div>
 
               <div>
@@ -767,6 +859,14 @@ export default function StockSupplies() {
                 <input type="number" className="input no-spinner" step="any" min="0" value={form.lowStockThreshold}
                   onChange={e => setForm(f => ({ ...f, lowStockThreshold: e.target.value }))}
                   placeholder="Alert when stock drops below this amount" />
+              </div>
+
+              <div>
+                <label className="input-label">Notes (optional)</label>
+                <textarea className="input" rows={2} value={form.notes}
+                  onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                  placeholder="e.g. Walk-in cooler, Supplier: Metro Foods"
+                  style={{ resize: 'vertical', fontSize: 13 }} />
               </div>
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>

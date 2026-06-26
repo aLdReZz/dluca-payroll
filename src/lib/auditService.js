@@ -15,8 +15,8 @@ export async function logAction(uid, email, displayName, action, target, details
       details,
       timestamp: serverTimestamp(),
     });
-  } catch (err) {
-    console.warn('[Audit] Failed to log action:', err);
+  } catch {
+    // Audit logging failure is non-critical
   }
 }
 
