@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Download, Upload, CheckCircle, XCircle, AlertTriangle, Cloud, Trash2, RefreshCw, HardDrive } from 'lucide-react';
 import { useUserRole } from '../context/UserRoleContext';
-import { exportBackup, importBackup, saveBackupToCloud, listCloudBackups, restoreFromCloudBackup, deleteCloudBackup } from '../lib/backupService';
+import { exportBackup, exportBackupPerSection, importBackup, saveBackupToCloud, listCloudBackups, restoreFromCloudBackup, deleteCloudBackup } from '../lib/backupService';
 import { logAction } from '../lib/auditService';
 import { useAuth } from '../context/AuthContext';
 import { format } from 'date-fns';
@@ -12,6 +12,7 @@ export default function BackupRestore() {
   const fileRef = useRef(null);
 
   const [exporting, setExporting] = useState(false);
+  const [exportingSplit, setExportingSplit] = useState(false);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState(null);
   const [toast, setToast] = useState(null);
@@ -34,8 +35,9 @@ export default function BackupRestore() {
     try {
       const list = await listCloudBackups();
       setCloudBackups(list);
-    } catch {
-      // silent
+    } catch (e) {
+      console.error('[Backup] Failed to load cloud backup list:', e);
+      showToast(`Couldn't load cloud backups: ${e.message}`, 'error');
     } finally {
       setCloudLoading(false);
     }
@@ -61,11 +63,25 @@ export default function BackupRestore() {
     }
   };
 
+  // ─── Per-Section Download (one file per page) ────────────────
+  const handleExportPerSection = async () => {
+    setExportingSplit(true);
+    try {
+      const result = await exportBackupPerSection();
+      showToast(`Downloaded ${result.files} section file${result.files === 1 ? '' : 's'}!`, 'success');
+      if (user) logAction(user.uid, user.email, user.displayName, 'backup_export', '', { mode: 'per-section', files: result.files });
+    } catch (e) {
+      showToast(`Backup failed: ${e.message}`, 'error');
+    } finally {
+      setExportingSplit(false);
+    }
+  };
+
   // ─── Local Restore ──────────────────────────────────────────
   const handleFileSelect = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setPendingFile(file);
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setPendingFile(files);
     setConfirmModal('file');
     e.target.value = '';
   };
@@ -249,7 +265,7 @@ export default function BackupRestore() {
                         {formatDate(b.createdAt)}
                       </div>
                       <div style={{ fontSize: 10, color: 'var(--text-3)' }}>
-                        {b.sizeKB} KB{b.isChunked ? ` · ${b.chunkCount} chunks` : ''}
+                        {b.sizeKB} KB{b.sectionCount ? ` · ${b.sectionCount} sections` : ''}
                       </div>
                     </div>
                     <button
@@ -310,27 +326,44 @@ export default function BackupRestore() {
             </div>
             <div>
               <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>Download to Computer</div>
-              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Save a JSON file to your device</div>
+              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Save JSON file(s) to your device</div>
             </div>
           </div>
           <p style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.6, margin: '0 0 16px' }}>
-            Downloads everything as a file. Good for keeping an offline copy or transferring to another account.
+            <strong style={{ color: 'var(--text-2)' }}>One file</strong> keeps everything together. <strong style={{ color: 'var(--text-2)' }}>Separate files</strong> saves a file per section (Sales, Attendance, Pricelist…) — your browser may ask to allow multiple downloads.
           </p>
-          <button
-            onClick={handleExport}
-            disabled={exporting}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8,
-              background: 'var(--surface-2)', color: 'var(--text-1)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)', padding: '10px 20px',
-              fontSize: 13, fontWeight: 700, cursor: exporting ? 'not-allowed' : 'pointer',
-              opacity: exporting ? 0.6 : 1, transition: 'opacity 0.2s',
-            }}
-          >
-            <Download size={15} />
-            {exporting ? 'Preparing…' : 'Download Backup File'}
-          </button>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              onClick={handleExport}
+              disabled={exporting || exportingSplit}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8,
+                background: 'var(--surface-2)', color: 'var(--text-1)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)', padding: '10px 20px',
+                fontSize: 13, fontWeight: 700, cursor: exporting ? 'not-allowed' : 'pointer',
+                opacity: exporting ? 0.6 : 1, transition: 'opacity 0.2s',
+              }}
+            >
+              <Download size={15} />
+              {exporting ? 'Preparing…' : 'Download (one file)'}
+            </button>
+            <button
+              onClick={handleExportPerSection}
+              disabled={exporting || exportingSplit}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8,
+                background: 'var(--surface-2)', color: 'var(--text-1)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)', padding: '10px 20px',
+                fontSize: 13, fontWeight: 700, cursor: exportingSplit ? 'not-allowed' : 'pointer',
+                opacity: exportingSplit ? 0.6 : 1, transition: 'opacity 0.2s',
+              }}
+            >
+              <Download size={15} />
+              {exportingSplit ? 'Preparing…' : 'Download (separate files)'}
+            </button>
+          </div>
         </div>
 
         {/* ═══ Restore from File ═══ */}
@@ -347,11 +380,11 @@ export default function BackupRestore() {
             </div>
             <div>
               <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>Restore from File</div>
-              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Import a downloaded backup JSON</div>
+              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Import one or more backup JSON files</div>
             </div>
           </div>
           <p style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.6, margin: '0 0 16px' }}>
-            This will <strong style={{ color: 'var(--red)' }}>overwrite all current data</strong> with the file contents.
+            You can select <strong style={{ color: 'var(--text-2)' }}>multiple section files</strong> at once. Each restored section will <strong style={{ color: 'var(--red)' }}>overwrite the current data</strong> for that section.
           </p>
           <button
             onClick={() => fileRef.current?.click()}
@@ -366,12 +399,13 @@ export default function BackupRestore() {
             }}
           >
             <Upload size={15} />
-            {importing ? 'Restoring…' : 'Choose Backup File'}
+            {importing ? 'Restoring…' : 'Choose Backup File(s)'}
           </button>
           <input
             ref={fileRef}
             type="file"
             accept=".json"
+            multiple
             style={{ display: 'none' }}
             onChange={handleFileSelect}
           />
@@ -388,11 +422,15 @@ export default function BackupRestore() {
               </div>
               <div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>Restore from File?</div>
-                <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>{pendingFile?.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
+                  {pendingFile && (pendingFile.length === 1
+                    ? pendingFile[0].name
+                    : `${pendingFile.length} files selected`)}
+                </div>
               </div>
             </div>
             <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6, margin: '0 0 20px' }}>
-              This will <strong style={{ color: 'var(--red)' }}>overwrite all current data</strong> with the contents of this backup file.
+              This will <strong style={{ color: 'var(--red)' }}>overwrite current data</strong> for every section found in the selected file(s).
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button onClick={() => { setConfirmModal(null); setPendingFile(null); }} style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-2)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
