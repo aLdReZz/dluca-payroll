@@ -390,17 +390,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }
     // RDOT: employee worked on their day off
     let rdotMins = 0, rdotKey = '', rdotStatus = null;
-    if (isOff && record && record.inTime && record.outTime) {
-      rdotMins = loginMins;
-      if (rdotMins >= 300) rdotMins -= 60; // lunch deduction
-      rdotKey = `${getEmployeeMatchKey(employee)}_${dateStr}_rdot`;
-      rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
-    }
     if (record) {
       if (record.inTime && record.outTime) {
         const result = calcDailyPaid(record, daySched);
         if (isOff) {
-          // RDOT: only count as paid if approved
+          // RDOT: full login duration (calcDailyPaid already handles the
+          // punched-break lunch deduction); only counts as paid once approved
+          rdotMins = result.paidMins;
+          rdotKey = `${getEmployeeMatchKey(employee)}_${dateStr}_rdot`;
+          rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
           paidMins = rdotStatus === 'approved' ? rdotMins : 0;
         } else {
           loginMins = calcMins(record.inTime, record.outTime);
@@ -510,7 +508,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       // RDOT: employee worked on their day off
       let rdotMins = 0, rdotKey = '', rdotStatus = null;
       if (isOff && rec && rec.inTime && rec.outTime) {
-        rdotMins = paidMins; // calcDailyPaid returns full login time for off days
+        rdotMins = paidMins; // calcDailyPaid: login duration, minus 1hr lunch only if a break was punched
         rdotKey = `${nameKey}_${ds}_rdot`;
         rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
       }

@@ -255,7 +255,7 @@ export default function Payroll() {
       // RDOT: employee worked on their day off
       let rdotMins = 0, rdotKey = '', rdotStatus = null;
       if (isOff && rec && rec.inTime && rec.outTime) {
-        rdotMins = effectivePaid; // calcDailyPaid returns full login time for off days
+        rdotMins = effectivePaid; // calcDailyPaid: login duration, minus 1hr lunch only if a break was punched
         rdotKey = `${nameKey}_${ds}_rdot`;
         rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
       }

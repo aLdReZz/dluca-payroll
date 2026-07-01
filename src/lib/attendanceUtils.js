@@ -51,9 +51,13 @@ export function calcDailyPaid(record, daySched) {
   let loginMins = differenceInMinutes(clockOut, clockIn);
   if (loginMins < 0) loginMins += 1440;
 
-  // No schedule or off day — paid = login minus lunch if >= 5h, no OT
+  // No schedule or off day (RDOT) — paid = full login duration, no OT split.
+  // Lunch is only deducted if the employee actually punched a break — rest-day
+  // shifts often skip lunch entirely, so we never assume one like scheduled
+  // days do.
   if (!daySched || daySched.isOff || !daySched.in || !daySched.out) {
-    if (loginMins >= 300) loginMins -= 60;
+    const tookBreak = !!(record.breakInTime && record.breakOutTime);
+    if (tookBreak) loginMins = Math.max(loginMins - 60, 0);
     return { paidMins: loginMins, preShiftOT: 0, postShiftOT: 0, schedMins: 0 };
   }
 
