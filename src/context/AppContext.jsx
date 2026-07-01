@@ -190,7 +190,7 @@ export function AppProvider({ children }) {
     // No server doc yet (or read failed) — nothing to merge against.
     if (!Array.isArray(serverRecords)) {
       await saveToFirestore('staffRecords', localRecords);
-      savedKeys.forEach(k => dirtyStaffKeysRef.current.delete(k));
+      clearDirtyAfterGrace(savedKeys);
       return;
     }
 
@@ -210,7 +210,20 @@ export function AppProvider({ children }) {
     }
 
     await saveToFirestore('staffRecords', merged);
-    savedKeys.forEach(k => dirtyStaffKeysRef.current.delete(k));
+    clearDirtyAfterGrace(savedKeys);
+  }
+
+  // The live-sync listener (below) can fire from THIS client's own write —
+  // Firestore's onSnapshot reports local writes optimistically, so the
+  // debounced refetch can land right around when a save finishes. If we
+  // cleared the dirty flag the instant the save resolved, that refetch could
+  // win the race and briefly stomp the very edit we just persisted (it reads
+  // fine, but a slow/contended connection can still lose the race). Keeping
+  // the key dirty for a short grace period after saving means the live-sync
+  // merge keeps preferring our local copy — which by then matches what we
+  // just wrote — instead of blindly adopting whatever the refetch returns.
+  function clearDirtyAfterGrace(keys) {
+    setTimeout(() => { keys.forEach(k => dirtyStaffKeysRef.current.delete(k)); }, 2000);
   }
 
   // ─── Load all data from Firestore on login ───────────────────
