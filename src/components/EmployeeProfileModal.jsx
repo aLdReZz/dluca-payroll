@@ -32,13 +32,14 @@ function calcMins(inStr, outStr) {
   return d < 0 ? d + 1440 : d;
 }
 
-// 9 AM – 11 PM for schedule
+// 9 AM – 11 PM, plus midnight (next day) for schedule
 const SCHED_SLOTS = (() => {
   const s = [];
   for (let h = 9; h <= 23; h++) {
     const p = h < 12 ? 'AM' : 'PM', d = h > 12 ? h - 12 : h;
     s.push(`${d}:00 ${p}`);
   }
+  s.push('12:00 AM');
   return s;
 })();
 
