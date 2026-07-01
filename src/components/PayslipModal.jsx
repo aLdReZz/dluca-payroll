@@ -120,7 +120,7 @@ window.addEventListener('resize',rh);
   }
 
   return createPortal(
-    <div className="modal-overlay" onClick={() => onCloseRef.current()}>
+    <div className="modal-overlay" style={{ zIndex: 2100 }} onClick={() => onCloseRef.current()}>
       <div className="modal-content"
            onClick={e => e.stopPropagation()}
            style={{ maxWidth: 710, maxHeight: '85vh', height: iframeH > 0 ? 'auto' : undefined, padding: 0, display: 'flex', flexDirection: 'column', borderRadius: 16 }}>
