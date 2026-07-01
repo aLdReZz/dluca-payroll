@@ -112,9 +112,11 @@ export async function commitOps(ops) {
 
 // ─── One-time migration: legacy array doc → per-record collection ────────
 // Idempotent and marker-gated: once a collection is migrated, a marker in
-// app_data/__migrations__ short-circuits future runs. Never touches the legacy
+// app_data/migration_status short-circuits future runs. Never touches the legacy
 // data — it only copies it forward. Safe to call on every owner login.
-const MIGRATION_MARKER = '__migrations__';
+// NOTE: must NOT match Firestore's reserved __.*__ doc-id pattern (that's why
+// this isn't literally "__migrations__" — that name is rejected outright).
+const MIGRATION_MARKER = 'migration_status';
 
 // Turn an arbitrary map key into a safe Firestore document id. Doc ids can't
 // contain '/', be '.'/'..', or match __.*__ — encodeURIComponent handles '/'
