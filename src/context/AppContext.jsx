@@ -672,6 +672,10 @@ export function AppProvider({ children }) {
         const existing = existingMap.get(key);
         if (!existing) {
           freshRecords.push(r);
+        } else if (existing.manuallyEdited) {
+          // Locked — an admin manually corrected this day, so CSV re-uploads
+          // must never touch it again (partial field-fills would desync
+          // paidMinutes from the displayed in/out times).
         } else {
           const next = { ...existing };
           let changed = false;
@@ -738,6 +742,10 @@ export function AppProvider({ children }) {
         const existing = existingMap.get(key);
         if (!existing) {
           fresh.push(r);
+        } else if (existing.manuallyEdited) {
+          // Locked — an admin manually corrected this day, so CSV re-uploads
+          // must never touch it again (partial field-fills would desync
+          // paidMinutes from the displayed in/out times).
         } else {
           const next = { ...existing };
           let changed = false;
@@ -795,10 +803,12 @@ export function AppProvider({ children }) {
       if (idx >= 0) {
         oldRecord = { ...prev[idx] };
         const next = [...prev];
-        next[idx] = { ...next[idx], ...updates };
+        // Manual edits are authoritative — flag so a later CSV re-upload can't
+        // silently overwrite paidMinutes/breakMinutes for this day.
+        next[idx] = { ...next[idx], ...updates, manuallyEdited: true };
         return next;
       }
-      return [...prev, { staff, inDate, ...updates }];
+      return [...prev, { staff, inDate, ...updates, manuallyEdited: true }];
     });
     if (user) {
       const changes = [];
