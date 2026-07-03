@@ -240,8 +240,8 @@ export default function Payroll() {
 
   const empPayroll = useMemo(() => activeEmployees.map(emp => {
     let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0, approvedRdotMins = 0, pendingRdotMins = 0;
-    let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0;
-    let regPay = 0, otPay = 0, lateDed = 0;
+    let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0, restDayPremium = 0;
+    let regPay = 0, otPay = 0, lateDed = 0, basicMinsTotal = 0, basicPay = 0, rdotBasicPay = 0;
     const days = [];
     for (const day of periodDays) {
       const nameKey = getEmployeeMatchKey(emp);
@@ -279,10 +279,23 @@ export default function Payroll() {
       const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
 
       // Per-day earnings using that day's effective rate
-      const dayRegPay = (reg / 60) * dayRate * multiplier;
+      const dayBasicPay = (reg / 60) * dayRate;
+      const dayPremiumAmt = dayBasicPay * (multiplier - 1);
+      const dayRegPay = dayBasicPay + dayPremiumAmt;
       const dayPreOtPay = preOtStatus === 'approved' ? (pre / 60) * dayRate * 1.25 : 0;
       const dayPostOtPay = postOtStatus === 'approved' ? (post / 60) * dayRate * 1.25 : 0;
       regMinsTotal += reg; weightedRegMins += reg * multiplier;
+      // Days worked on a rest day (RDOT) get their own line — everything else is "basic"
+      if (isOff && reg > 0) {
+        rdotBasicPay += dayBasicPay;
+      } else {
+        basicMinsTotal += reg;
+        basicPay += dayBasicPay;
+      }
+      // Real declared holidays go to Holiday Premium; a plain worked rest day
+      // (no holiday) is a separate Rest Day / RDOT Premium
+      if (dayHolidayType) holidayPremium += dayPremiumAmt;
+      else if (isOff && reg > 0) restDayPremium += dayPremiumAmt;
       const dayOT = pre + post;
       otMinsTotal += dayOT;
       if (preOtStatus === 'approved') { approvedOTMins += pre; approvedPreOTMins += pre; }
@@ -304,7 +317,6 @@ export default function Payroll() {
       if (!d.forgiven && d.appLate > 0) return s + (d.appLate / 60) * d.dayRate;
       return s;
     }, 0);
-    holidayPremium = regPay - (days.reduce((s, d) => s + (d.reg / 60) * d.dayRate, 0));
     const periodAdj = (emp.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
     const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s,a) => s+a.amount, 0);
     const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
@@ -320,7 +332,7 @@ export default function Payroll() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, netSalary: regPay + otPay + scTotal - totalDed, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay, netSalary: regPay + otPay + scTotal - totalDed, payDate };
   }), [activeEmployees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({

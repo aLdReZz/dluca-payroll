@@ -539,9 +539,17 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     }
 
     const r = employee.rate || 0;
-    const regPay = payslipDays.reduce((s, d) => s + (d.reg / 60) * d.dayRate * (d.multiplier || 1), 0);
-    const basePay = payslipDays.reduce((s, d) => s + (d.reg / 60) * d.dayRate, 0);
-    const holidayPremium = regPay - basePay;
+    const isRdotDay = d => d.status === 'RDOT';
+    const basicMinsTotal = payslipDays.reduce((s, d) => !isRdotDay(d) ? s + d.reg : s, 0);
+    const basicPay = payslipDays.reduce((s, d) => !isRdotDay(d) ? s + (d.reg / 60) * d.dayRate : s, 0);
+    const rdotBasicPay = payslipDays.reduce((s, d) => isRdotDay(d) ? s + (d.reg / 60) * d.dayRate : s, 0);
+    // Real declared holidays go to Holiday Premium; a plain worked rest day
+    // (no holiday) is a separate Rest Day / RDOT Premium
+    const holidayPremium = payslipDays.reduce((s, d) => d.dayHolidayType
+      ? s + (d.reg / 60) * d.dayRate * ((d.multiplier || 1) - 1) : s, 0);
+    const restDayPremium = payslipDays.reduce((s, d) => (!d.dayHolidayType && isRdotDay(d))
+      ? s + (d.reg / 60) * d.dayRate * ((d.multiplier || 1) - 1) : s, 0);
+    const regPay = basicPay + rdotBasicPay + holidayPremium + restDayPremium;
     const lateDed = payslipDays.reduce((s, d) => !d.forgiven && d.appLate > 0 ? s + (d.appLate / 60) * d.dayRate : s, 0);
     const otPay = payslipDays.reduce((s, d) => {
       let o = 0;
@@ -576,7 +584,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       approvedPostOTMins: payslipDays.reduce((s, d) => d.postOtStatus === 'approved' ? s + d.post : s, 0),
       pendingOTMins: pending, lateMinsTotal, appliedLateMins, scTotal,
       regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj,
-      holidayPremium,
+      holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay,
       netSalary: regPay + otPay + scTotal - totalDed,
       payDate,
     };
@@ -1311,6 +1319,20 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                     <button onClick={() => { setEditingRateIdx(i); setEditRateVal(String(h.rate)); setEditRateDate(h.effectiveDate); setEditRateNote(h.note||''); }}
                       style={{ padding:'4px 7px', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text-2)', cursor:'pointer', fontSize:10, fontWeight:600 }}>
                       Edit
+                    </button>
+                    <button onClick={() => {
+                      const sorted = [...(employeeRef.current.rateHistory||[])].sort((a,b)=>new Date(b.effectiveDate)-new Date(a.effectiveDate));
+                      if (sorted.length <= 1) { alert('Cannot delete the only rate history entry.'); return; }
+                      const target = sorted[i];
+                      if (!window.confirm(`Delete the ₱${Number(target.rate).toFixed(2)}/hr entry effective ${new Date(target.effectiveDate+'T00:00:00').toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'})}?`)) return;
+                      sorted.splice(i, 1);
+                      const nextRate = sorted.length ? sorted[0].rate : employeeRef.current.rate;
+                      upsertEmployee({ ...employeeRef.current, rate: nextRate, rateHistory: sorted });
+                    }}
+                      style={{ padding:'4px 7px', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text-2)', cursor:'pointer', fontSize:10, fontWeight:600, display:'flex', alignItems:'center' }}
+                      onMouseEnter={e => { e.currentTarget.style.background = 'rgba(248,113,113,0.1)'; e.currentTarget.style.color = 'var(--red)'; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = 'var(--surface-2)'; e.currentTarget.style.color = 'var(--text-2)'; }}>
+                      <Trash2 size={12} />
                     </button>
                   </div>
                 </div>

@@ -38,6 +38,7 @@ export default function MyPayslips() {
 
     let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0;
+    let basicMinsTotal = 0, basicPay = 0, rdotBasicPay = 0, holidayPremium = 0, restDayPremium = 0;
     const days = [];
 
     for (const day of periodDays) {
@@ -50,10 +51,18 @@ export default function MyPayslips() {
       const empKey = getEmployeeMatchKey(employee);
       const rec = staffRecords.find(r => r.staff === empKey && r.inDate === ds) || null;
 
-      const { paidMins: effectivePaid, preShiftOT, postShiftOT } = calcDailyPaid(rec, daySched);
-      const reg = effectivePaid;
-      const pre = preShiftOT;
-      const post = postShiftOT;
+      const { paidMins, preShiftOT, postShiftOT } = calcDailyPaid(rec, daySched);
+      // RDOT: employee worked on their day off — requires manual admin approval,
+      // same as Payroll.jsx / EmployeeProfileModal.jsx, before it counts in pay.
+      let rdotMins = 0, rdotKey = '', rdotStatus = null;
+      if (isOff && rec && rec.inTime && rec.outTime) {
+        rdotMins = paidMins;
+        rdotKey = `${empKey}_${ds}_rdot`;
+        rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
+      }
+      const reg = isOff && rdotMins > 0 ? (rdotStatus === 'approved' ? rdotMins : 0) : paidMins;
+      const pre = isOff ? 0 : preShiftOT;
+      const post = isOff ? 0 : postShiftOT;
       const late = calcLate(rec, daySched);
       const preOtKey  = `${empKey}_${ds}_pre`;
       const postOtKey = `${empKey}_${ds}`;
@@ -67,6 +76,16 @@ export default function MyPayslips() {
 
       regMinsTotal += reg;
       weightedRegMins += reg * multiplier;
+      const dayBasicPay = (reg / 60) * (employee.rate || 0);
+      const dayPremiumAmt = dayBasicPay * (multiplier - 1);
+      if (isOff && reg > 0) {
+        rdotBasicPay += dayBasicPay;
+      } else {
+        basicMinsTotal += reg;
+        basicPay += dayBasicPay;
+      }
+      if (dayHolidayType) holidayPremium += dayPremiumAmt;
+      else if (isOff && reg > 0) restDayPremium += dayPremiumAmt;
       const dayOT = pre + post;
       otMinsTotal += dayOT;
       if (preOtStatus === 'approved') approvedOTMins += pre;
@@ -78,18 +97,18 @@ export default function MyPayslips() {
 
       const status = !rec
         ? (isOff ? 'OFF' : ds > todayPHStr ? '—' : 'ABSENT')
-        : rec.missingClockOut ? 'INCOMPLETE' : 'PRESENT';
+        : rec.missingClockOut ? 'INCOMPLETE' : isOff ? 'RDOT' : 'PRESENT';
 
       days.push({
         ds, dn, date: format(day, 'MMM d'), status, isOff, rec,
-        paid: effectivePaid, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus,
+        paid: reg, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus,
         late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc: 0,
-        multiplier, dayHolidayType,
+        multiplier, dayHolidayType, rdotMins, rdotKey, rdotStatus,
       });
     }
 
     const r = employee.rate || 0;
-    const regPay = (weightedRegMins / 60) * r;
+    const regPay = basicPay + rdotBasicPay + holidayPremium + restDayPremium;
     const otPay = (approvedOTMins / 60) * r * 1.25;
     const lateDed = (appliedLateMins / 60) * r;
 
@@ -110,7 +129,7 @@ export default function MyPayslips() {
       days, regMinsTotal, otMinsTotal, approvedOTMins, pendingOTMins,
       lateMinsTotal, appliedLateMins, scTotal: 0,
       regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj,
-      holidayPremium: regPay - (regMinsTotal / 60) * r,
+      holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay,
       netSalary: regPay + otPay + adjNet,
       payDate,
     };
