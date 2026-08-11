@@ -31,6 +31,7 @@ const OWNER_NAV = [
         label: 'Accounting', icon: BookOpen, to: null,
         children: [
           { label: 'Transactions',      to: '/accounting/transactions' },
+          { label: 'Reconcile',         to: '/accounting/reconcile' },
           { label: 'Profit & Loss',     to: '/accounting/pnl' },
           { label: 'Chart of Accounts', to: '/accounting/accounts' },
         ]

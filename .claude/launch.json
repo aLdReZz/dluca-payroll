@@ -6,6 +6,30 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 5173
+    },
+    {
+      "name": "carlstudio",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--yes", "serve", "C:\\Users\\Carl\\carlsanchez_portfolio", "-l", "5050"],
+      "port": 5050
+    },
+    {
+      "name": "carlstudio-vite",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--prefix", "C:\\Users\\Carl\\carlsanchez_portfolio", "--", "--port", "5060"],
+      "port": 5060
+    },
+    {
+      "name": "carlstudio-dist",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--yes", "serve", "C:\\Users\\Carl\\carlsanchez_portfolio\\dist", "-l", "5070"],
+      "port": 5070
+    },
+    {
+      "name": "carlstudio-mockups",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--yes", "serve", "C:\\Users\\Carl\\carlsanchez_portfolio\\public", "-l", "5080"],
+      "port": 5080
     }
   ]
 }

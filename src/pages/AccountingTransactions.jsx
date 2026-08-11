@@ -1,12 +1,15 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { Plus, Trash2, Pencil, X, ChevronDown, Search, Check, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, Upload } from 'lucide-react';
+import { Plus, Trash2, Pencil, X, ChevronDown, Search, Check, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, Upload, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { format, parseISO, isValid } from 'date-fns';
 import { getDateRange } from '../lib/utils';
 import DateRangePicker, { MiniCalendar } from '../components/DateRangePicker';
 import { categoriesForTxType } from '../lib/accounts';
 import { parseBankCSV } from '../lib/bankImport';
+import { parseExcelWorkbook } from '../lib/excelImport';
+import { computeAccountBalance, latestReconcile, isReconciled } from '../lib/accounting';
 
 
 const ACCOUNTS = [
@@ -608,8 +611,28 @@ function KPI({ label, value, color, count }) {
 
 // ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingTransactions() {
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, importLedgerEntries, deleteLedgerEntries, bulkUpdateLedgerEntries, chartOfAccounts } = useApp();
+  const navigate = useNavigate();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, importLedgerEntries, deleteLedgerEntries, bulkUpdateLedgerEntries, clearAccountingData, accountSettings, reconciliations, chartOfAccounts } = useApp();
   const fileInputRef = useRef(null);
+  const excelInputRef = useRef(null);
+  const [excelPreview, setExcelPreview] = useState(null); // { entries, stats } parsed, not yet imported
+
+  function handleImportExcelFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-importing same file
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const result = parseExcelWorkbook(ev.target.result);
+        if (!result.entries.length) { alert('No transactions found in this file.'); return; }
+        setExcelPreview(result);
+      } catch (err) {
+        alert('Could not read this Excel file: ' + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
 
   function handleImportFile(e) {
     const file = e.target.files?.[0];
@@ -780,9 +803,14 @@ export default function AccountingTransactions() {
       const lastEntry = [...entries].sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''))[0];
       const lastDate  = lastEntry?.date || null;
       const lastBy    = lastEntry?.updatedBy || lastEntry?.createdBy || null;
-      return { ...a, in: inAmt, out: outAmt, net: inAmt - outAmt, count: entries.length, lastDate, lastBy };
+      const settings = (accountSettings || []).find(s => s.account === a.value);
+      const starting = settings?.startingBalance || 0;
+      const rec = latestReconcile(reconciliations, a.value);
+      const recOk = isReconciled(rec);
+      const net = computeAccountBalance(ledgerEntries, a.value, '', starting);
+      return { ...a, in: inAmt, out: outAmt, net, count: entries.length, lastDate, lastBy, rec, recOk };
     });
-  }, [ledgerEntries]);
+  }, [ledgerEntries, accountSettings, reconciliations]);
 
   const allCats = useMemo(() => [...new Set((ledgerEntries || []).map(e => e.category))].sort(), [ledgerEntries]);
   const hasFilters = fType || fAcct || fCat || fStatus || dStart || dEnd || search;
@@ -846,6 +874,14 @@ export default function AccountingTransactions() {
     bulkUpdateLedgerEntries(ids, { status });
     clearSelection();
   }
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  async function handleClearAll() {
+    if (!window.confirm('Clear ALL accounting transactions and expenses? This cannot be undone. Your categories (Chart of Accounts) and sales data will be kept.')) return;
+    await clearAccountingData();
+    setConfirmClearAll(false);
+    setFAcct('');
+    clearSelection();
+  }
 
   return (
     <div>
@@ -857,7 +893,24 @@ export default function AccountingTransactions() {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
           <div style={{ display: 'flex', gap: 8 }}>
+            <button className="hdr-action" title="Clear all accounting data" onClick={handleClearAll} style={{
+              display: 'flex', alignItems: 'center', gap: 7,
+              background: 'rgba(248,113,113,0.08)', color: 'var(--red)',
+              border: '1px solid rgba(248,113,113,0.25)', borderRadius: 10, padding: '10px 16px',
+              fontSize: 13, fontWeight: 600, cursor: 'pointer',
+            }}>
+              <Trash2 size={15} /> <span className="hdr-action-label">Clear All</span>
+            </button>
             <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportFile} style={{ display: 'none' }} />
+            <input ref={excelInputRef} type="file" accept=".xlsx,.xls" onChange={handleImportExcelFile} style={{ display: 'none' }} />
+            <button className="hdr-action" title="Import historical Excel" onClick={() => excelInputRef.current?.click()} style={{
+              display: 'flex', alignItems: 'center', gap: 7,
+              background: 'var(--surface-2)', color: 'var(--text-1)',
+              border: '1px solid var(--border)', borderRadius: 10, padding: '10px 16px',
+              fontSize: 13, fontWeight: 600, cursor: 'pointer',
+            }}>
+              <FileSpreadsheet size={15} /> <span className="hdr-action-label">Import Excel</span>
+            </button>
             <button className="hdr-action" title="Import CSV" onClick={() => (fAcct ? fileInputRef.current?.click() : null)} style={{
               display: 'flex', alignItems: 'center', gap: 7,
               background: 'var(--surface-2)', color: fAcct ? 'var(--text-1)' : 'var(--text-3)',
@@ -918,6 +971,22 @@ export default function AccountingTransactions() {
                     {a.lastBy || '—'}
                   </span>
                 </div>
+                <button onClick={(e) => { e.stopPropagation(); navigate('/accounting/reconcile?account=' + a.value); }} style={{ marginTop: 8, fontSize: 10, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+                  {a.rec ? (
+                    <>
+                      <span style={{
+                        color: a.recOk ? '#34d399' : '#f87171',
+                        background: a.recOk ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)',
+                        padding: '2px 8px', borderRadius: 99,
+                      }}>
+                        {a.recOk ? '✓ Reconciled' : `△ Diff ${peso(a.rec.variance)}`}
+                      </span>
+                      <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>{format(parseISO(a.rec.asOfDate), 'MMM d')}</span>
+                    </>
+                  ) : (
+                    <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>Not reconciled yet →</span>
+                  )}
+                </button>
               </div>
             );
           })}
@@ -1433,6 +1502,54 @@ export default function AccountingTransactions() {
           onSave={handleSave}
           accounts={chartOfAccounts}
         />
+      )}
+
+      {/* Excel import preview */}
+      {excelPreview && (
+        <div className="modal-overlay" onClick={() => setExcelPreview(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>Import Historical Excel</div>
+              <button className="btn-icon" onClick={() => setExcelPreview(null)}><X size={18} /></button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
+              {[
+                { label: 'Expenses', val: excelPreview.stats.expense, c: '#f87171' },
+                { label: 'Income', val: excelPreview.stats.income, c: '#34d399' },
+                { label: 'Transfers', val: excelPreview.stats.transfer, c: '#a78bfa' },
+              ].map(s => (
+                <div key={s.label} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: s.c }}>{s.val}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: 2 }}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px', marginBottom: 16, fontSize: 12, color: 'var(--text-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div>Total rows: <strong style={{ color: 'var(--text-1)' }}>{excelPreview.stats.total}</strong></div>
+              <div>Excluded (Sales from Excel + Owner's Pay): <strong style={{ color: 'var(--text-1)' }}>{excelPreview.stats.excluded}</strong> — skipped so Utak sales don't double-count</div>
+              <div>Uncategorized: <strong style={{ color: excelPreview.stats.uncategorized ? 'var(--red)' : 'var(--text-1)' }}>{excelPreview.stats.uncategorized}</strong> — you'll categorize these in the app</div>
+            </div>
+
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 16, lineHeight: 1.6 }}>
+              Rows with a description were auto-categorized. Transfers (Cash-in, own-account moves) are imported as transfers. This can be re-run safely — duplicate rows are prevented on import.
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button className="btn btn-ghost" onClick={() => setExcelPreview(null)}>Cancel</button>
+              <button className="btn btn-primary" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }} onClick={() => {
+                // Dedup against existing entries (date + payee + amount + account)
+                const existing = new Set((ledgerEntries || []).map(e => `${e.date}|${e.payee}|${e.amount}|${e.account}`));
+                const fresh = excelPreview.entries.filter(e => !existing.has(`${e.date}|${e.payee}|${e.amount}|${e.account}`));
+                const n = importLedgerEntries(fresh);
+                setExcelPreview(null);
+                const dupes = excelPreview.entries.length - fresh.length;
+                alert(`Imported ${n} historical transactions${dupes ? ` (${dupes} already existed, skipped)` : ''}.`);
+              }}>Import {excelPreview.stats.total} Transactions</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -69,14 +69,22 @@ export function parseBankCSV(text) {
     const txn     = String(getField('TRANSACTION') || '').trim();
     const remarks = String(getField('REMARKS') || '').trim();
 
+    const combined = (txn + ' ' + remarks).toUpperCase();
+    // Grab/GHL payouts — money in but NET of fees. Flag so the UI can suggest
+    // logging the fee, and pre-categorize by platform.
+    const isGrab = combined.includes('GRAB') || (combined.includes('PESONET'));
+    const isGHL  = combined.includes('GHL');
+    const platformPayout = (isGrab || isGHL) && credit > 0;
+
     out.push({
       date,
       type: credit > 0 ? 'income' : 'expense',
       payee: txn,
       description: remarks && remarks.toLowerCase() !== 'checked' ? remarks : '',
-      category: '',                      // user categorizes manually
+      category: platformPayout ? (isGHL ? 'Sales - GHL' : 'Sales - GrabFood') : '',
       amount: credit > 0 ? credit : debit,
       status: 'cleared',                 // bank export is already reconciled
+      ...(platformPayout ? { platformPayout: true } : {}),
     });
   }
 

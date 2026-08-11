@@ -40,6 +40,8 @@ export function AppProvider({ children }) {
   const [expenses, setExpenses]                 = useState([]);
   const [incomeEntries, setIncomeEntries]       = useState([]);
   const [ledgerEntries, setLedgerEntries]       = useState([]);
+  const [accountSettings, setAccountSettings]   = useState([]);
+  const [reconciliations, setReconciliations]   = useState([]);
   const [chartOfAccounts, setChartOfAccounts]   = useState(DEFAULT_ACCOUNTS);
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
@@ -69,6 +71,8 @@ export function AppProvider({ children }) {
   const expensesRef        = useRef(expenses);        expensesRef.current = expenses;
   const incomeEntriesRef   = useRef(incomeEntries);   incomeEntriesRef.current = incomeEntries;
   const ledgerEntriesRef   = useRef(ledgerEntries);   ledgerEntriesRef.current = ledgerEntries;
+  const accountSettingsRef   = useRef(accountSettings);   accountSettingsRef.current = accountSettings;
+  const reconciliationsRef   = useRef(reconciliations);   reconciliationsRef.current = reconciliations;
   const chartOfAccountsRef = useRef(chartOfAccounts); chartOfAccountsRef.current = chartOfAccounts;
   const otApprovalsRef     = useRef(otApprovals);     otApprovalsRef.current = otApprovals;
   const lateForgivenRef    = useRef(lateForgivenKeys); lateForgivenRef.current = lateForgivenKeys;
@@ -497,6 +501,8 @@ export function AppProvider({ children }) {
       unsubs.push(subscribeCollection('expenses',      setExpenses,      { sort: newestFirst }));
       unsubs.push(subscribeCollection('incomeEntries', setIncomeEntries, { sort: newestFirst }));
       unsubs.push(subscribeCollection('ledgerEntries', setLedgerEntries, { sort: newestFirst }));
+      unsubs.push(subscribeCollection('accountSettings', setAccountSettings));
+      unsubs.push(subscribeCollection('reconciliations', setReconciliations, { sort: newestFirst }));
     })();
     return () => { cancelled = true; unsubs.forEach(u => u && u()); };
   }, [user, isStaff, isOwner, roleLoading]);
@@ -984,6 +990,24 @@ export function AppProvider({ children }) {
     persist(deleteMany('ledgerEntries', ids));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_delete', '', { count: ids.length });
   }
+  // Wipe ALL accounting data (ledger + legacy expenses/income) to start fresh.
+  // Chart of Accounts is intentionally preserved.
+  async function clearAccountingData() {
+    const ledgerIds = (ledgerEntriesRef.current || []).map(e => e.id);
+    const expenseIds = (expensesRef.current || []).map(e => e.id);
+    const incomeIds  = (incomeEntriesRef.current || []).map(e => e.id);
+    const ops = [];
+    if (ledgerIds.length) ops.push(deleteMany('ledgerEntries', ledgerIds));
+    if (expenseIds.length) ops.push(deleteMany('expenses', expenseIds));
+    if (incomeIds.length) ops.push(deleteMany('incomeEntries', incomeIds));
+    await Promise.all(ops);
+    // Local state is driven by the live subscription; also clear optimistically.
+    setLedgerEntries([]);
+    setExpenses([]);
+    setIncomeEntries([]);
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_clear_all', '', { ledger: ledgerIds.length, expenses: expenseIds.length, income: incomeIds.length });
+    return { ledger: ledgerIds.length, expenses: expenseIds.length, income: incomeIds.length };
+  }
   function bulkUpdateLedgerEntries(ids, updates) {
     const idSet = new Set(ids);
     const now = new Date().toISOString();
@@ -1003,6 +1027,38 @@ export function AppProvider({ children }) {
     persist(putMany('ledgerEntries', stamped));
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_import', '', { count: stamped.length });
     return stamped.length;
+  }
+
+  // ─── Account settings (starting balance) — per-record store ──
+  function saveAccountSettings(account, startingBalance, startingBalanceDate) {
+    const now = new Date().toISOString();
+    persist(putRecord('accountSettings', {
+      id: account,
+      account,
+      startingBalance: Number(startingBalance) || 0,
+      startingBalanceDate: startingBalanceDate || '',
+      updatedAt: now,
+    }));
+    if (user) logAction(user.uid, user.email, user.displayName, 'account_settings', account, { startingBalance });
+  }
+
+  // ─── Reconciliations — per-record store ─────────────────────
+  function addReconciliation({ account, asOfDate, actualBalance, computedBalance, note }) {
+    const now = new Date().toISOString();
+    const byName = user?.displayName || user?.email || 'Unknown';
+    const variance = Number(computedBalance || 0) - Number(actualBalance || 0);
+    persist(putRecord('reconciliations', {
+      id: uid('rec'),
+      account,
+      asOfDate,
+      actualBalance: Number(actualBalance) || 0,
+      computedBalance: Number(computedBalance) || 0,
+      variance,
+      note: note || '',
+      createdAt: now,
+      createdBy: byName,
+    }));
+    if (user) logAction(user.uid, user.email, user.displayName, 'reconcile', account, { asOfDate, variance });
   }
 
   // ─── Chart of Accounts (per-record store) ─────────────────
@@ -1306,6 +1362,11 @@ export function AppProvider({ children }) {
       importLedgerEntries: guard(importLedgerEntries),
       deleteLedgerEntries: guard(deleteLedgerEntries),
       bulkUpdateLedgerEntries: guard(bulkUpdateLedgerEntries),
+      clearAccountingData: guard(clearAccountingData),
+      accountSettings: isStaff ? [] : accountSettings,
+      saveAccountSettings: guard(saveAccountSettings),
+      reconciliations: isStaff ? [] : reconciliations,
+      addReconciliation: guard(addReconciliation),
       chartOfAccounts,
       addAccount: guard(addAccount),
       updateAccount: guard(updateAccount),

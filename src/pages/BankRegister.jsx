@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Pencil, X, ChevronDown, ChevronLeft, Check, ArrowDownLeft, ArrowUpRight, ArrowLeftRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { format, parseISO } from 'date-fns';
 import DateRangePicker from '../components/DateRangePicker';
 import { categoriesForTxType } from '../lib/accounts';
+import { computeAccountBalance, latestReconcile, isReconciled } from '../lib/accounting';
 
 // ─── Constants ────────────────────────────────────────────────────
 const ACCOUNTS = {
@@ -218,7 +219,7 @@ function EntryModal({ entry, accountId, onClose, onSave, accounts }) {
 export default function BankRegister() {
   const { accountId } = useParams();
   const navigate = useNavigate();
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts, loading } = useApp();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts, loading, accountSettings, saveAccountSettings, reconciliations, addReconciliation } = useApp();
 
   const acct = ACCOUNTS[accountId];
 
@@ -228,6 +229,45 @@ export default function BankRegister() {
   const [dEnd,     setDEnd]     = useState('');
   const [fType,    setFType]    = useState('');
   const [fStatus,  setFStatus]  = useState('');
+
+  // ── Reconciliation state ─────────────────────────────────────
+  // Default as-of date to the last weekday — GHL settles Mon–Fri, so weekend
+  // sales haven't landed in the bank yet and would look like a gap.
+  const lastWeekday = (() => {
+    const d = new Date();
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+    return format(d, 'yyyy-MM-dd');
+  })();
+  const [recDate,     setRecDate]     = useState(lastWeekday);
+  const [recActual,   setRecActual]   = useState('');
+  const [recNote,     setRecNote]     = useState('');
+  const [recSaved,    setRecSaved]    = useState(false);
+  const [showRecHist, setShowRecHist] = useState(false);
+  const [startBal,    setStartBal]    = useState('');
+  const [startDate,   setStartDate]   = useState('');
+  const [savedBal,    setSavedBal]    = useState(0);
+
+  const acctSettings = (accountSettings || []).find(s => s.account === accountId);
+  const startingBalance = acctSettings?.startingBalance ?? 0;
+  const recomputedBalance = useMemo(() =>
+    computeAccountBalance(ledgerEntries, accountId, recDate, startingBalance),
+    [ledgerEntries, accountId, recDate, startingBalance]
+  );
+  const accountRecs = useMemo(() =>
+    (reconciliations || []).filter(r => r.account === accountId).sort((a, b) => (b.asOfDate || '').localeCompare(a.asOfDate || '')),
+    [reconciliations, accountId]
+  );
+  const latest = latestReconcile(reconciliations, accountId);
+  const variance = Number(recomputedBalance || 0) - Number(recActual || 0);
+  const reconciled = Math.abs(variance) <= 1 && recActual !== '';
+
+  useEffect(() => {
+    if (acctSettings && savedBal === 0) {
+      setStartBal(String(acctSettings.startingBalance ?? ''));
+      setStartDate(acctSettings.startingBalanceDate || '');
+      setSavedBal(1);
+    }
+  }, [acctSettings]);
 
   if (!acct) {
     navigate('/accounting/transactions');
@@ -249,21 +289,24 @@ export default function BankRegister() {
     return true;
   }), [allForAccount, fType, fStatus, dStart, dEnd]);
 
-  // Running balance (most recent first → compute from bottom up)
+  // Running balance (most recent first → compute from bottom up) — treats
+  // transfers as real movement and starts from the account's starting balance.
   const withBalance = useMemo(() => {
     const reversed = [...filtered].reverse();
-    let running = 0;
+    let running = startingBalance || 0;
     const result = reversed.map(e => {
-      if (e.type === 'income')   running += e.amount;
-      if (e.type === 'expense')  running -= e.amount;
+      if (e.excluded) return { ...e, runningBalance: running };
+      if (e.type === 'income')              running += e.amount;
+      else if (e.type === 'expense')        running -= e.amount;
+      else if (e.type === 'transfer')       running -= e.amount; // money left
       return { ...e, runningBalance: running };
     });
     return result.reverse();
-  }, [filtered]);
+  }, [filtered, startingBalance]);
 
   const totalIn  = allForAccount.filter(e => e.type === 'income').reduce((s, e)  => s + e.amount, 0);
   const totalOut = allForAccount.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
-  const balance  = totalIn - totalOut;
+  const balance  = computeAccountBalance(allForAccount, accountId, '', startingBalance);
 
   function handleSave(entry) {
     if (entry.id) updateLedgerEntry(entry.id, entry);
@@ -337,6 +380,24 @@ export default function BankRegister() {
               <div style={{ fontSize: c.main ? 24 : 18, fontWeight: 800, color: c.color, letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums' }}>{peso(c.value)}</div>
             </div>
           ))}
+        </div>
+
+        {/* Reconcile — full page */}
+        <div style={{
+          background: 'var(--surface)', border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-lg)', padding: '14px 18px',
+          display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap',
+        }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-1)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Reconcile</div>
+            <div style={{ fontSize: 11, color: 'var(--text-3)', lineHeight: 1.5 }}>
+              Verify {acct.label} against the bank statement — mark cleared, spot platform fees, check the variance.
+            </div>
+          </div>
+          <button onClick={() => navigate('/accounting/reconcile?account=' + accountId)} style={{
+            background: 'var(--accent)', color: '#fff', border: 'none',
+            borderRadius: 8, padding: '9px 18px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+          }}>Open Reconcile</button>
         </div>
 
         {/* Filters */}

@@ -50,31 +50,29 @@ export function accountTypeForName(accounts, name) {
 // shows directly in the P&L (no assets/depreciation to track).
 export const DEFAULT_ACCOUNTS = [
   // ── Revenue ──
-  { id: 'acc-cash-sales',  name: 'Cash Sales',                 type: 'Revenue', description: 'Walk-in / register sales', isDefault: true },
-  { id: 'acc-grab',        name: 'Online Sales — GrabFood',    type: 'Revenue', description: 'Grab payouts (PESONET)', isDefault: true },
-  { id: 'acc-ghl',         name: 'Online Sales — GHL',         type: 'Revenue', description: 'GHL fund transfers', isDefault: true },
-  { id: 'acc-maya',        name: 'Online Sales — Maya',        type: 'Revenue', description: 'Maya Bank transfers', isDefault: true },
-  { id: 'acc-events',      name: 'Catering & Events',          type: 'Revenue', description: 'Weddings, events, bookings', isDefault: true },
+  { id: 'acc-cash-sales',  name: 'Sales - Cash',               type: 'Revenue', description: 'Walk-in / register cash sales', isDefault: true },
+  { id: 'acc-grab',        name: 'Sales - GrabFood',           type: 'Revenue', description: 'Grab payouts (PESONET)', isDefault: true },
+  { id: 'acc-ghl',         name: 'Sales - GHL',                type: 'Revenue', description: 'GHL fund transfers', isDefault: true },
+  { id: 'acc-gcash',       name: 'Sales - Gcash',              type: 'Revenue', description: 'GCash QR / wallet payments', isDefault: true },
+  { id: 'acc-events',      name: 'Sales - Event',              type: 'Revenue', description: 'Weddings, events, bookings', isDefault: true },
 
   // ── Other Income ──
   { id: 'acc-interest',    name: 'Interest Income',            type: 'Other Income', description: 'Bank interest earned', isDefault: true },
   { id: 'acc-refunds',     name: 'Refunds & Credit Memo',      type: 'Other Income', description: 'Credit memos, sukli, reimbursements', isDefault: true },
 
   // ── Cost of Goods Sold ──
-  { id: 'acc-cogs-meat',   name: 'COGS — Kitchen / Meats',     type: 'Cost of Goods Sold', description: 'Chicken, pork, ribs, beef, fish', isDefault: true },
-  { id: 'acc-cogs-bakery', name: 'COGS — Bakery',              type: 'Cost of Goods Sold', description: 'Pistachio, gelatin, baking goods', isDefault: true },
-  { id: 'acc-cogs-bar',    name: 'COGS — Bar / Beverage',      type: 'Cost of Goods Sold', description: 'Coffee beans, wine, syrups, sauces', isDefault: true },
-  { id: 'acc-cogs-dairy',  name: 'COGS — Dairy & Cheese',      type: 'Cost of Goods Sold', description: 'Mozzarella, kesong puti, evap', isDefault: true },
-  { id: 'acc-cogs-dry',    name: 'COGS — Groceries / Dry Goods', type: 'Cost of Goods Sold', description: 'Rice, SnR / SM grocery runs', isDefault: true },
-  { id: 'acc-freight',     name: 'Delivery / Freight In',      type: 'Cost of Goods Sold', description: 'Lalamove, delivery fees on goods', isDefault: true },
+  { id: 'acc-cogs-meat',   name: 'COGS - Kitchen',             type: 'Cost of Goods Sold', description: 'Meats, produce, kitchen ingredients', isDefault: true },
+  { id: 'acc-cogs-bakery', name: 'COGS - Bakery',              type: 'Cost of Goods Sold', description: 'Pistachio, gelatin, baking goods', isDefault: true },
+  { id: 'acc-cogs-bar',    name: 'COGS - Bar',                 type: 'Cost of Goods Sold', description: 'Coffee beans, syrups, beverages', isDefault: true },
+  { id: 'acc-freight',     name: 'Delivery Fee',               type: 'Cost of Goods Sold', description: 'Lalamove, delivery fees on goods', isDefault: true },
 
   // ── Operating Expenses ──
-  { id: 'acc-payroll',     name: 'Payroll — Salaries',         type: 'Operating Expense', description: 'Staff wages (RCBC salary)', isDefault: true },
+  { id: 'acc-payroll',     name: 'Payroll - Salaries',         type: 'Operating Expense', description: 'Staff wages (RCBC salary)', isDefault: true },
   { id: 'acc-sc-disburse', name: 'Service Charge Distribution', type: 'Operating Expense', description: 'SC paid to staff / admins (CJ, Paola, Carol)', isDefault: true },
   { id: 'acc-staff-meal',  name: 'Staff Meals & Welfare',      type: 'Operating Expense', description: 'Staff food and benefits', isDefault: true },
   { id: 'acc-rent',        name: 'Rent',                       type: 'Operating Expense', description: 'Monthly space rental', isDefault: true },
-  { id: 'acc-electricity', name: 'Utilities — Electricity (Meralco)', type: 'Operating Expense', description: 'Meralco bills', isDefault: true },
-  { id: 'acc-util-other',  name: 'Utilities — Water & Internet', type: 'Operating Expense', description: 'Water, internet, telco', isDefault: true },
+  { id: 'acc-electricity', name: 'Utilities - Electricity (Meralco)', type: 'Operating Expense', description: 'Meralco bills', isDefault: true },
+  { id: 'acc-util-other',  name: 'Utilities - Water & Internet', type: 'Operating Expense', description: 'Water, internet, telco', isDefault: true },
   { id: 'acc-kitchen-sup', name: 'Kitchen Supplies & Smallwares', type: 'Operating Expense', description: 'Utensils, rice cups, faucet, aprons', isDefault: true },
   { id: 'acc-packaging',   name: 'Packaging & Takeout',        type: 'Operating Expense', description: 'Takeout boxes, cups, bags, napkins', isDefault: true },
   { id: 'acc-cleaning',    name: 'Cleaning & Sanitation',      type: 'Operating Expense', description: 'Tide, mop liquid, sanitizers', isDefault: true },
@@ -82,6 +80,7 @@ export const DEFAULT_ACCOUNTS = [
   { id: 'acc-repairs',     name: 'Repairs & Maintenance',      type: 'Operating Expense', description: 'Technician labor, AC cleaning, plumbing', isDefault: true },
   { id: 'acc-marketing',   name: 'Marketing & Promotions',     type: 'Operating Expense', description: 'Ads, photoshoots, props', isDefault: true },
   { id: 'acc-bank-fees',   name: 'Bank Charges & Fees',        type: 'Operating Expense', description: 'Instapay / transfer service charges', isDefault: true },
+  { id: 'acc-platform-fees', name: 'Platform Fees',            type: 'Operating Expense', description: 'Grab/GHL commission (MSF) & withholding tax on payouts', isDefault: true },
   { id: 'acc-software',    name: 'Software & Subscriptions',   type: 'Operating Expense', description: 'UTAK.IO and other apps', isDefault: true },
   { id: 'acc-dues',        name: 'Dues & Memberships',         type: 'Operating Expense', description: 'PCCI and other memberships', isDefault: true },
   { id: 'acc-permits',     name: 'Licenses, Permits & Professional Fees', type: 'Operating Expense', description: 'Permits, notary, brgy clearance, contractors', isDefault: true },
