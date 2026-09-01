@@ -332,7 +332,7 @@ export default function Payroll() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay, netSalary: regPay + otPay + scTotal - totalDed, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay, netSalary: regPay + otPay + adjIncome + scTotal - totalDed, payDate };
   }), [activeEmployees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({

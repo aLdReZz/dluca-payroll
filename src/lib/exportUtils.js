@@ -21,6 +21,21 @@ function hr(m) {
 function minsToHr(m) { return hr(m); }
 function formatPHP(n) { return '₱' + fmt(n); }
 
+// Pre/Post OT pay using each day's effective rate (matches the payroll tab),
+// not the employee's current base rate — so a mid-period rate change stays
+// consistent between the table and the printed payslip.
+function otPayBreakdown(ep) {
+  let pre = 0, post = 0;
+  const rateFor = d => d.dayRate || ep.emp.rate || 0;
+  for (const d of ep.days || []) {
+    if (d.isOff) continue;
+    const r = rateFor(d);
+    if (d.preOtStatus === 'approved' && d.pre > 0) pre += (d.pre / 60) * r * 1.25;
+    if (d.postOtStatus === 'approved' && d.post > 0) post += (d.post / 60) * r * 1.25;
+  }
+  return { pre, post };
+}
+
 // ─── Shared CSS ──────────────────────────────────────────────────────────────
 export const PAYSLIP_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap');
@@ -115,6 +130,7 @@ export function buildPayslipBody(ep, periodLabel) {
   const totalDed      = lateDed + dedAdj.reduce((s, a) => s + a.amount, 0);
   const displayNet    = totalEarnings - totalDed; // Earnings − Deductions (SC included)
   const totalOTMins   = (approvedPreOTMins || 0) + (approvedPostOTMins || 0);
+  const { pre: preOtPay, post: postOtPay } = otPayBreakdown(ep);
 
   const payDate = ep.payDate || new Date().toLocaleDateString('en-PH',
     { month: 'short', day: 'numeric', year: 'numeric' });
@@ -174,10 +190,10 @@ export function buildPayslipBody(ep, periodLabel) {
         ? `<div class="ed-row"><span>Rest Day Premium (RDOT)</span><span>₱${fmt(restDayPrem)}</span></div>`
         : ''}
       ${approvedPreOTMins > 0
-        ? `<div class="ed-row"><span>Pre-Shift OT (${hr(approvedPreOTMins)} × 1.25)</span><span>₱${fmt((approvedPreOTMins/60)*(emp.rate||0)*1.25)}</span></div>`
+        ? `<div class="ed-row"><span>Pre-Shift OT (${hr(approvedPreOTMins)} × 1.25)</span><span>₱${fmt(preOtPay)}</span></div>`
         : ''}
       ${approvedPostOTMins > 0
-        ? `<div class="ed-row"><span>Post-Shift OT (${hr(approvedPostOTMins)} × 1.25)</span><span>₱${fmt((approvedPostOTMins/60)*(emp.rate||0)*1.25)}</span></div>`
+        ? `<div class="ed-row"><span>Post-Shift OT (${hr(approvedPostOTMins)} × 1.25)</span><span>₱${fmt(postOtPay)}</span></div>`
         : ''}
       ${incAdj.map(a => `<div class="ed-row"><span>${a.label}</span><span>₱${fmt(a.amount)}</span></div>`).join('')}
       ${scTotal > 0
@@ -259,8 +275,7 @@ export function downloadPayrollCSV(empPayroll, periodLabel) {
     'SC Share (₱)', 'Income Adj (₱)', 'Deduction Adj (₱)', 'Net Salary (₱)',
   ];
   const rows = empPayroll.map(ep => {
-    const preOtPay  = ((ep.approvedPreOTMins || 0) / 60) * (ep.emp.rate || 0) * 1.25;
-    const postOtPay = ((ep.approvedPostOTMins || 0) / 60) * (ep.emp.rate || 0) * 1.25;
+    const { pre: preOtPay, post: postOtPay } = otPayBreakdown(ep);
     return [
     empDisplayName(ep.emp), ep.emp.role || 'Staff', (ep.emp.rate || 0).toFixed(2), periodLabel,
     (ep.regMinsTotal / 60).toFixed(2), ((ep.approvedPreOTMins || 0) / 60).toFixed(2), ((ep.approvedPostOTMins || 0) / 60).toFixed(2), ep.appliedLateMins,
