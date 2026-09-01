@@ -32,10 +32,10 @@ function calcMins(inStr, outStr) {
   return d < 0 ? d + 1440 : d;
 }
 
-// 9 AM – 11 PM, plus midnight (next day) for schedule
+// 11 AM – 11 PM, plus midnight (next day) for schedule
 const SCHED_SLOTS = (() => {
   const s = [];
-  for (let h = 9; h <= 23; h++) {
+  for (let h = 11; h <= 23; h++) {
     const p = h < 12 ? 'AM' : 'PM', d = h > 12 ? h - 12 : h;
     s.push(`${d}:00 ${p}`);
   }
@@ -661,7 +661,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       {which === 'in' && isOff ? (
         <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:8, padding:'6px 0' }}>
           <span style={{ fontSize:11, color:'var(--text-3)' }}>Rest day — no shift</span>
-          <button onClick={() => handleSchedInChange('9:00 AM')} style={{ padding:'6px 14px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:11, fontWeight:600, cursor:'pointer' }}>+ Set a shift</button>
+          <button onClick={() => handleSchedInChange('11:00 AM')} style={{ padding:'6px 14px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-1)', fontSize:11, fontWeight:600, cursor:'pointer' }}>+ Set a shift</button>
         </div>
       ) : (
         <>
@@ -753,7 +753,10 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
               return (
                 <div key={i} style={{ borderTop:'1px solid var(--glass-border)' }}>
                   <div style={{ display:'grid', gridTemplateColumns:'38px 26px minmax(0,1fr) minmax(0,1fr) 62px', gap:8, alignItems:'center', justifyItems:'center', minHeight:40, padding:'4px 8px' }}>
-                    <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)', textAlign:'center' }}>{log.date}</span>
+                    <span style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1 }}>
+                      <span style={{ fontSize:10.5, fontWeight:700, color:'var(--text-1)', textAlign:'center' }}>{log.date}</span>
+                      <span style={{ fontSize:8, fontWeight:600, color:'var(--text-3)' }}>{log.dayName}</span>
+                    </span>
                     <span style={{ display:'flex', justifyContent:'center' }}><StatusBadge status={log.status} initial /></span>
                     <span style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:9, color: log.scheduled==='Off'?'var(--text-3)':'var(--accent)', minWidth:0, overflow:'hidden' }}>
                       {splitRange(log.scheduled).map((t,idx,arr) => (
@@ -840,13 +843,18 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       <td style={{ padding:'7px 8px', fontSize:11, fontWeight:600, whiteSpace:'nowrap' }}>
                         {(() => {
                           const hType = holidays[log.dateStr];
-                          return hType ? (
-                            <span style={{ color: hType === 'regular' ? 'var(--red)' : 'var(--orange)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <span style={{ width: 6, height: 6, borderRadius: '50%', background: hType === 'regular' ? 'var(--red)' : 'var(--orange)', flexShrink: 0 }} />
-                              {log.date}
+                          return (
+                            <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                              {hType ? (
+                                <span style={{ color: hType === 'regular' ? 'var(--red)' : 'var(--orange)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: hType === 'regular' ? 'var(--red)' : 'var(--orange)', flexShrink: 0 }} />
+                                  {log.date}
+                                </span>
+                              ) : (
+                                <span style={{ color: 'var(--text-1)' }}>{log.date}</span>
+                              )}
+                              <span style={{ fontSize: 8.5, fontWeight: 600, color: 'var(--text-3)' }}>{log.dayName}</span>
                             </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-1)' }}>{log.date}</span>
                           );
                         })()}
                       </td>
