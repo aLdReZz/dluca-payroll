@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
-import { calcDailyPaid, parseTime, LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier } from '../lib/attendanceUtils';
+import { calcDailyPaid, parseTime, LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
 import { peso } from '../lib/utils';
 import PayslipModal from '../components/PayslipModal';
 
@@ -39,11 +39,21 @@ export default function MyPayslips() {
     let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0;
     let basicMinsTotal = 0, basicPay = 0, rdotBasicPay = 0, holidayPremium = 0, restDayPremium = 0;
+    let leaveDayCount = 0, leavePay = 0;
     const days = [];
 
     for (const day of periodDays) {
       const ds = format(day, 'yyyy-MM-dd');
       const dn = format(day, 'EEE');
+      if (isPaidLeaveDay(employee, ds)) {
+        // Paid leave: fixed 8 regular hours, same as the Payroll page.
+        const reg = PAID_LEAVE_MINUTES;
+        const dayPay = (reg / 60) * (employee.rate || 0);
+        regMinsTotal += reg; weightedRegMins += reg; basicMinsTotal += reg; basicPay += dayPay;
+        leaveDayCount += 1; leavePay += dayPay;
+        days.push({ ds, dn, date: format(day, 'MMM d'), status: 'LEAVE', isOff: false, rec: null, paid: reg, reg, pre: 0, post: 0, preOtKey: '', preOtStatus: null, postOtKey: '', postOtStatus: null, late: 0, lateKey: '', forgiven: false, appLate: 0, sc: 0, multiplier: 1, dayHolidayType: undefined, rdotMins: 0, rdotKey: '', rdotStatus: null });
+        continue;
+      }
       const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
@@ -130,6 +140,7 @@ export default function MyPayslips() {
       lateMinsTotal, appliedLateMins, scTotal: 0,
       regPay, otPay, lateDed, adjIncome, adjDed, adjNet, periodAdj,
       holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay,
+      leaveDayCount, leavePay,
       netSalary: regPay + otPay + adjNet,
       payDate,
     };
@@ -241,10 +252,12 @@ export default function MyPayslips() {
                         <span style={{
                           background: d.status === 'PRESENT' ? 'rgba(52,211,153,0.1)' :
                                       d.status === 'ABSENT' ? 'rgba(248,113,113,0.1)' :
-                                      d.status === 'INCOMPLETE' ? 'rgba(251,191,36,0.1)' : 'rgba(255,255,255,0.05)',
+                                      d.status === 'INCOMPLETE' ? 'rgba(251,191,36,0.1)' :
+                                      d.status === 'LEAVE' ? 'rgba(91,156,255,0.14)' : 'rgba(255,255,255,0.05)',
                           color: d.status === 'PRESENT' ? 'var(--green)' :
                                   d.status === 'ABSENT' ? 'var(--red)' :
-                                  d.status === 'INCOMPLETE' ? 'var(--yellow)' : 'var(--text-3)',
+                                  d.status === 'INCOMPLETE' ? 'var(--yellow)' :
+                                  d.status === 'LEAVE' ? 'var(--accent)' : 'var(--text-3)',
                           padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700,
                         }}>
                           {d.status}

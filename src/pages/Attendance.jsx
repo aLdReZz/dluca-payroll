@@ -11,7 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker, { MiniCalendar } from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
-import { LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier, getDayTypeLabel } from '../lib/attendanceUtils';
+import { LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier, getDayTypeLabel, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
 import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 
 // ─── Upload status toast ──────────────────────────────────────
@@ -167,7 +167,7 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeActive, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeActive, setEmployeeHoliday, removeEmployeeHoliday, setEmployeeLeaveDays, holidays, addHoliday, removeHoliday } = useApp();
   const { user } = useAuth();
   const userEmail = user?.email || '';
 
@@ -232,6 +232,7 @@ export default function Attendance() {
   const [editingScheduleEmp, setEditingScheduleEmp] = useState(null);
   const [editingScheduleWeek, setEditingScheduleWeek] = useState(''); // weekStart string for week-specific save
   const [scheduleRows, setScheduleRows] = useState({});
+  const [scheduleLeave, setScheduleLeave] = useState({}); // { Mon: true } = paid leave that day
 
   // Mobile view: 'week' grid (default) | 'day' all-staff timeline.
   // Tapping an employee name opens the full EmployeeProfileModal (Activity Log).
@@ -383,6 +384,9 @@ export default function Attendance() {
       initial[day] = { in: s?.in || '', out: s?.out || '' };
     });
     setScheduleRows(initial);
+    const leave = {};
+    DAYS.forEach((day, i) => { leave[day] = isPaidLeaveDay(emp, format(addDays(weekStartDate, i), 'yyyy-MM-dd')); });
+    setScheduleLeave(leave);
     setEditingScheduleEmp(emp);
     setEditingScheduleWeek(weekStartStr);
   };
@@ -409,6 +413,16 @@ export default function Attendance() {
     });
     // Save as week-specific — does NOT affect other weeks
     saveWeekSchedule(editingScheduleEmp.id, editingScheduleWeek, newSchedule);
+
+    // Paid leave changes for this week (only days that actually changed)
+    const leaveChanges = {};
+    const wsDate = new Date(editingScheduleWeek + 'T00:00:00');
+    DAYS.forEach((day, i) => {
+      const ds = format(addDays(wsDate, i), 'yyyy-MM-dd');
+      const want = !!scheduleLeave[day];
+      if (want !== isPaidLeaveDay(editingScheduleEmp, ds)) leaveChanges[ds] = want;
+    });
+    if (Object.keys(leaveChanges).length) setEmployeeLeaveDays(editingScheduleEmp.id, leaveChanges);
 
     // Push notification to the employee
     if (editingScheduleEmp.email) {
@@ -513,14 +527,15 @@ export default function Attendance() {
   const barFill = (status) => ({
     on: 'rgba(110,231,168,0.8)', late: 'rgba(255,217,122,0.85)',
     scheduled: 'rgba(91,156,255,0.55)', missing: 'rgba(240,128,128,0.8)',
+    leave: 'rgba(91,156,255,0.85)',
   }[status] || 'rgba(255,255,255,0.2)');
   const cellTint = (status) => ({
     on: 'rgba(110,231,168,0.16)', late: 'rgba(255,217,122,0.16)',
     absent: 'rgba(240,128,128,0.16)', missing: 'rgba(240,128,128,0.16)',
-    scheduled: 'rgba(91,156,255,0.10)',
+    scheduled: 'rgba(91,156,255,0.10)', leave: 'rgba(91,156,255,0.22)',
   }[status] || 'rgba(255,255,255,0.035)');
   const statusColor = (status) => ({
-    on: '#6ee7a8', late: '#ffd97a', absent: '#f08080', missing: '#f08080', scheduled: '#5b9cff',
+    on: '#6ee7a8', late: '#ffd97a', absent: '#f08080', missing: '#f08080', scheduled: '#5b9cff', leave: '#5b9cff',
   }[status] || 'transparent');
   // Status + timeline geometry for one employee on one day.
   const getDayInfo = (emp, day) => {
@@ -532,7 +547,8 @@ export default function Attendance() {
     const isOff = daySched?.isOff || !daySched?.in;
     const isFuture = dateStr > todayPHStr;
     let status, label, lateMins = 0;
-    if (isOff) { status = 'off'; label = 'Off'; }
+    if (isPaidLeaveDay(emp, dateStr)) { status = 'leave'; label = 'Paid leave · 8h'; }
+    else if (isOff) { status = 'off'; label = 'Off'; }
     else if (record?.missingClockOut) { status = 'missing'; label = `${record.inTime} – ???`; }
     else if (record?.inTime) {
       const ai = parseTime(record.inTime), si = parseTime(daySched.in);
@@ -800,7 +816,9 @@ export default function Attendance() {
                           background: cellTint(info.status),
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                         }}>
-                          {!info.isOff && (info.status === 'scheduled'
+                          {info.status === 'leave'
+                            ? <span style={{ fontSize: 9, fontWeight: 800, color: '#5b9cff' }}>PL</span>
+                            : !info.isOff && (info.status === 'scheduled'
                             ? <span style={{ width: 8, height: 8, borderRadius: 3, border: '1.5px solid var(--accent)', boxSizing: 'border-box' }} />
                             : <span style={{ width: 9, height: 9, borderRadius: 3, background: statusColor(info.status) }} />)}
                         </button>
@@ -812,7 +830,7 @@ export default function Attendance() {
 
               {/* Legend + hint */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-                {[['On time', '#6ee7a8'], ['Late', '#ffd97a'], ['Absent', '#f08080']].map(([l, c]) => (
+                {[['On time', '#6ee7a8'], ['Late', '#ffd97a'], ['Absent', '#f08080'], ['Paid leave', '#5b9cff']].map(([l, c]) => (
                   <span key={l} style={{ fontSize: 11, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 5 }}>
                     <span style={{ width: 9, height: 9, borderRadius: 3, background: c }} />{l}
                   </span>
@@ -854,15 +872,15 @@ export default function Attendance() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {activeEmployees.map(emp => {
                   const info = getDayInfo(emp, selectedDay);
-                  const labelColor = info.status === 'on' ? 'var(--green)' : info.status === 'late' ? 'var(--yellow)' : (info.status === 'absent' || info.status === 'missing') ? 'var(--red)' : 'var(--text-3)';
+                  const labelColor = info.status === 'leave' ? 'var(--accent)' : info.status === 'on' ? 'var(--green)' : info.status === 'late' ? 'var(--yellow)' : (info.status === 'absent' || info.status === 'missing') ? 'var(--red)' : 'var(--text-3)';
                   return (
                     <button key={emp.id} onClick={() => openScheduleModal(emp, selectedDay)} style={{
                       border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%',
-                      opacity: info.isOff ? 0.5 : 1,
+                      opacity: info.isOff && info.status !== 'leave' ? 0.5 : 1,
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
                         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)} <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>· {emp.role}</span></span>
-                        <span style={{ fontSize: 11, color: labelColor }}>{info.isOff ? 'Off' : info.label}</span>
+                        <span style={{ fontSize: 11, color: labelColor }}>{info.status === 'leave' ? info.label : info.isOff ? 'Off' : info.label}</span>
                       </div>
                       <div style={{ position: 'relative', height: 9, background: 'rgba(255,255,255,0.06)', borderRadius: 999 }}>
                         {!info.isOff && info.width > 0 && (
@@ -1013,7 +1031,8 @@ export default function Attendance() {
                           const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
                           return now >= si;
                         })();
-                        const isAbsent = !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in) && shiftStarted;
+                        const onLeave = isPaidLeaveDay(emp, dateStr);
+                        const isAbsent = !onLeave && !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in) && shiftStarted;
                         let lateMins = 0;
                         const isLate = !!record && !record.missingClockOut && !isOff && (() => {
                           const ai = parseTime(record.inTime);
@@ -1028,7 +1047,9 @@ export default function Attendance() {
                         // Paid hours — computed dynamically from actual in/out
                         // If employee stayed the full shift: paid = schedule − late minutes
                         // Otherwise: paid = actual time worked
-                        if (record && !record.missingClockOut) {
+                        if (onLeave) {
+                          weeklyPaidMins += PAID_LEAVE_MINUTES;
+                        } else if (record && !record.missingClockOut) {
                           const ai = parseTime(record.inTime);
                           const ao = parseTime(record.outTime);
                           if (ai && ao) {
@@ -1068,21 +1089,25 @@ export default function Attendance() {
                                 transition: 'all 0.15s',
                                 borderRadius: 'var(--radius-sm)',
                                 overflow: 'hidden',
-                                background: isAbsent
+                                background: onLeave
+                                  ? 'rgba(91,156,255,0.08)'
+                                  : isAbsent
                                   ? 'rgba(248,113,113,0.07)'
                                   : isLate
                                   ? 'rgba(251,191,36,0.06)'
                                   : isOff
                                   ? 'rgba(255,255,255,0.02)'
                                   : 'transparent',
-                                border: isAbsent
+                                border: onLeave
+                                  ? '1px solid rgba(91,156,255,0.25)'
+                                  : isAbsent
                                   ? '1px solid rgba(248,113,113,0.18)'
                                   : isLate
                                   ? '1px solid rgba(251,191,36,0.18)'
                                   : isOff
                                   ? '1px solid rgba(255,255,255,0.04)'
                                   : '1px solid transparent',
-                                opacity: isOff ? 0.55 : 1,
+                                opacity: isOff && !onLeave ? 0.55 : 1,
                               }}
                               className="attendance-cell"
                             >
@@ -1103,7 +1128,11 @@ export default function Attendance() {
                                   transition: 'background 0.15s',
                                 }}
                               >
-                                {(!record || !record.inTime) ? (
+                                {onLeave ? (
+                                  <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--accent)',
+                                    background: 'rgba(91,156,255,0.15)', padding: '2px 8px',
+                                    borderRadius: 10, letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>PAID LEAVE</span>
+                                ) : (!record || !record.inTime) ? (
                                   daySched && daySched.isOff ? (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
                                   ) : isFuture ? (
@@ -1273,13 +1302,13 @@ export default function Attendance() {
               </button>
             </div>
             <p style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 10, marginTop: 4 }}>
-              Leave In Time blank to mark that day as day off.
+              Leave In Time blank to mark that day as day off. Tick <b style={{ color: 'var(--accent)' }}>PL</b> for paid leave (paid 8 hours).
             </p>
 
             <form onSubmit={handleSaveSchedule}>
               {/* Column headers */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px 30px',
                 gap: '0 5px', fontSize: 9, fontWeight: 700,
                 color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em',
                 paddingBottom: 6, borderBottom: '1px solid var(--border)', marginBottom: 6,
@@ -1290,6 +1319,7 @@ export default function Attendance() {
                 <div>In</div>
                 <div>Out</div>
                 <div>Hrs</div>
+                <div title="Paid leave (8 hours)">PL</div>
               </div>
 
               {/* Day rows */}
@@ -1299,6 +1329,7 @@ export default function Attendance() {
                   const dayEls = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => {
                     const row = scheduleRows[day] || { in: '', out: '' };
                     const hasIn = !!row.in;
+                    const isLeave = !!scheduleLeave[day];
                     const dayDate = addDays(weekStart, i);
                     let dayMins = 0;
                     if (row.in && row.out) {
@@ -1313,11 +1344,11 @@ export default function Attendance() {
                     const durText = dayMins > 0 ? (dayMins / 60).toFixed(1) + 'h' : '';
                     return (
                       <div key={day} style={{
-                        display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                        display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px 30px',
                         gap: '0 5px', alignItems: 'center',
                         padding: '4px 7px', borderRadius: 'var(--radius-sm)',
-                        background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
-                        border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,
+                        background: isLeave ? 'rgba(91,156,255,0.16)' : hasIn ? 'var(--accent-glow)' : 'var(--surface)',
+                        border: `1px solid ${isLeave || hasIn ? 'var(--accent)' : 'var(--border)'}`,
                         transition: 'all 0.2s',
                       }}>
                         <div style={{
@@ -1350,14 +1381,27 @@ export default function Attendance() {
                           fontSize: 10, fontWeight: 600,
                           color: 'var(--text-3)',
                           textAlign: 'center',
-                        }}>{durText}</div>
+                        }}>{isLeave ? '8h' : durText}</div>
+
+                        <button type="button"
+                          aria-pressed={isLeave}
+                          aria-label={`Paid leave on ${day}`}
+                          title={isLeave ? 'Paid leave — click to remove' : 'Mark as paid leave (8 hours)'}
+                          onClick={() => setScheduleLeave(prev => ({ ...prev, [day]: !prev[day] }))}
+                          style={{
+                            height: 24, borderRadius: 6, cursor: 'pointer', padding: 0,
+                            fontSize: 9, fontWeight: 800, letterSpacing: '0.04em',
+                            border: `1px solid ${isLeave ? 'var(--accent)' : 'var(--border)'}`,
+                            background: isLeave ? 'var(--accent)' : 'transparent',
+                            color: isLeave ? '#fff' : 'var(--text-3)',
+                          }}>PL</button>
                       </div>
                     );
                   });
                   const totalText = weeklyTotal > 0 ? (weeklyTotal / 60).toFixed(1) + 'h' : '';
                   const totalEl = (
                     <div key="total" style={{
-                      display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                      display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px 30px',
                       gap: '0 5px', alignItems: 'center',
                       padding: '4px 7px', borderRadius: 'var(--radius-sm)',
                       borderTop: '1px solid var(--border)',
@@ -1367,6 +1411,7 @@ export default function Attendance() {
                       <div />
                       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textAlign: 'right', paddingRight: 8 }}>Week</div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', textAlign: 'center' }}>{totalText}</div>
+                      <div />
                     </div>
                   );
                   return [...dayEls, totalEl];

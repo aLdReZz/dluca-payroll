@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey, getRateForDate } from '../lib/utils';
-import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution, getHolidayMultiplier } from '../lib/attendanceUtils';
+import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution, getHolidayMultiplier, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
 import { auth } from '../lib/firebase';
 import PayslipModal from '../components/PayslipModal';
@@ -20,7 +20,7 @@ function minsToHr(m) {
 
 // ─── Desktop helpers ──────────────────────────────────────────────
 function StatusBadge({ status }) {
-  const cfg = { PRESENT: ['var(--green)', 'rgba(52,211,153,0.1)'], ABSENT: ['var(--red)', 'rgba(248,113,113,0.1)'], OFF: ['var(--text-3)', 'rgba(255,255,255,0.05)'], INCOMPLETE: ['var(--yellow)', 'rgba(251,191,36,0.1)'], RDOT: ['var(--purple, #a78bfa)', 'rgba(167,139,250,0.15)'] };
+  const cfg = { PRESENT: ['var(--green)', 'rgba(52,211,153,0.1)'], ABSENT: ['var(--red)', 'rgba(248,113,113,0.1)'], OFF: ['var(--text-3)', 'rgba(255,255,255,0.05)'], INCOMPLETE: ['var(--yellow)', 'rgba(251,191,36,0.1)'], RDOT: ['var(--purple, #a78bfa)', 'rgba(167,139,250,0.15)'], LEAVE: ['var(--accent)', 'rgba(91,156,255,0.14)'] };
   const [c, bg] = cfg[status] || cfg.OFF;
   return <span style={{ background: bg, color: c, padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700 }}>{status}</span>;
 }
@@ -144,6 +144,7 @@ function StatusPill({ status }) {
     OFF:        [C.text3, 'rgba(255,255,255,0.04)', 'O'],
     INCOMPLETE: [C.accent, C.accentBg, 'I'],
     RDOT:       [C.purple, 'rgba(167,139,250,0.15)', 'R'],
+    LEAVE:      ['#5b9cff', 'rgba(91,156,255,0.14)', 'L'],
   };
   const [c, bg, letter] = cfg[status] || cfg.OFF;
   return (
@@ -242,11 +243,25 @@ export default function Payroll() {
     let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0, approvedRdotMins = 0, pendingRdotMins = 0;
     let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0, restDayPremium = 0;
     let regPay = 0, otPay = 0, lateDed = 0, basicMinsTotal = 0, basicPay = 0, rdotBasicPay = 0;
+    let leaveDayCount = 0, leavePay = 0;
     const days = [];
     for (const day of periodDays) {
       const nameKey = getEmployeeMatchKey(emp);
       const ds = format(day, 'yyyy-MM-dd');
       const dn = format(day, 'EEE');
+      // Paid leave: fixed 8 regular hours at that day's rate. No OT, late,
+      // holiday premium or rest-day rules apply; any clock-in that day is ignored.
+      if (isPaidLeaveDay(emp, ds)) {
+        const dayRate = getRateForDate(emp, ds);
+        const reg = PAID_LEAVE_MINUTES;
+        const dayPay = (reg / 60) * dayRate;
+        const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
+        regMinsTotal += reg; weightedRegMins += reg; basicMinsTotal += reg;
+        basicPay += dayPay; regPay += dayPay; scTotal += sc;
+        leaveDayCount += 1; leavePay += dayPay;
+        days.push({ ds, dn, date: format(day,'MMM d'), status: 'LEAVE', isOff: false, rec: recordMap.get(`${nameKey}_${ds}`) || null, paid: reg, reg, pre: 0, post: 0, preOtKey: `${nameKey}_${ds}_pre`, preOtStatus: null, postOtKey: `${nameKey}_${ds}`, postOtStatus: null, late: 0, lateKey: `${nameKey}_${ds}`, forgiven: false, appLate: 0, sc, multiplier: 1, dayHolidayType: undefined, dayRate, rdotMins: 0, rdotKey: '', rdotStatus: null, isLeave: true });
+        continue;
+      }
       const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const daySched = getWeekSchedule(emp, weekStartStr)?.[dn];
       const isOff = !daySched || daySched.isOff || !daySched.in;
@@ -332,7 +347,7 @@ export default function Payroll() {
         return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
       } catch { return ''; }
     })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay, netSalary: regPay + otPay + adjIncome + scTotal - totalDed, payDate };
+    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay, leaveDayCount, leavePay, netSalary: regPay + otPay + adjIncome + scTotal - totalDed, payDate };
   }), [activeEmployees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({

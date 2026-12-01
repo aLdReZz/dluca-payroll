@@ -6,7 +6,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, startOfWeek } fr
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey, getRateForDate } from '../lib/utils';
-import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier, parseTime } from '../lib/attendanceUtils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier, parseTime, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function minsToHours(m) {
@@ -500,6 +500,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
     for (const day of days) {
       const ds = format(day, 'yyyy-MM-dd');
+      if (isPaidLeaveDay(employee, ds)) {
+        // Paid leave: fixed 8 regular hours, same as the Payroll page.
+        regMinsTotal += PAID_LEAVE_MINUTES;
+        payslipDays.push({ status: 'LEAVE', date: ds, paid: PAID_LEAVE_MINUTES, reg: PAID_LEAVE_MINUTES, pre: 0, preOtStatus: null, post: 0, postOtStatus: null, late: 0, appLate: 0, sc: 0, forgiven: false, multiplier: 1, dayHolidayType: undefined, dayRate: getRateForDate(employee, ds), rdotMins: 0, rdotKey: '', rdotStatus: null });
+        continue;
+      }
       const dn = format(day, 'EEE');
       const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
@@ -585,6 +591,8 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       pendingOTMins: pending, lateMinsTotal, appliedLateMins, scTotal,
       regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj,
       holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay,
+      leaveDayCount: payslipDays.filter(d => d.status === 'LEAVE').length,
+      leavePay: payslipDays.reduce((s, d) => d.status === 'LEAVE' ? s + (d.reg / 60) * d.dayRate : s, 0),
       netSalary: regPay + otPay + scTotal - totalDed,
       payDate,
     };

@@ -888,6 +888,25 @@ export function AppProvider({ children }) {
     ));
   }
 
+  // Paid leave: changes = { 'yyyy-MM-dd': true|false }. Stored on the employee
+  // (employees doc) so it syncs like everything else on the roster.
+  function setEmployeeLeaveDays(empId, changes) {
+    const entries = Object.entries(changes || {});
+    if (!entries.length) return;
+    const target = employeesRef.current.find(e => e.id === empId);
+    const name = target ? getEmployeeDisplayName(target) : empId;
+    setEmployees(prev => prev.map(e => {
+      if (e.id !== empId) return e;
+      const ld = { ...(e.leaveDays || {}) };
+      for (const [ds, on] of entries) { if (on) ld[ds] = 'paid'; else delete ld[ds]; }
+      return { ...e, leaveDays: ld };
+    }));
+    if (user) logAction(user.uid, user.email, user.displayName, 'paid_leave', name, {
+      added: entries.filter(([, on]) => on).map(([ds]) => ds),
+      removed: entries.filter(([, on]) => !on).map(([ds]) => ds),
+    });
+  }
+
   function removeEmployeeHoliday(empId, dateStr) {
     setEmployees(prev => prev.map(e => {
       if (e.id !== empId) return e;
@@ -1341,6 +1360,7 @@ export function AppProvider({ children }) {
       removeHoliday: guard(removeHoliday),
       setEmployeeHoliday: guard(setEmployeeHoliday),
       removeEmployeeHoliday: guard(removeEmployeeHoliday),
+      setEmployeeLeaveDays: guard(setEmployeeLeaveDays),
       pricelist,
       addPricelistItem: guard(addPricelistItem),
       updatePricelistItem: guard(updatePricelistItem),

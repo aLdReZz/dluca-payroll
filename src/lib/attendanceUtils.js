@@ -10,6 +10,14 @@ export function getTodayPH() {
   return format(phNow, 'yyyy-MM-dd');
 }
 
+/** A paid-leave day pays this many regular minutes (fixed 8 hours). */
+export const PAID_LEAVE_MINUTES = 480;
+
+/** True when the admin marked `dateStr` (yyyy-MM-dd) as paid leave for this employee. */
+export function isPaidLeaveDay(emp, dateStr) {
+  return !!emp?.leaveDays?.[dateStr];
+}
+
 /** Minutes of lateness before a deduction is applied (grace period). */
 export const LATE_THRESHOLD_MINUTES = 0;
 
