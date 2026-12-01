@@ -1,15 +1,40 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import Papa from 'papaparse';
-import { format, parse, differenceInMinutes, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
-import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X, CreditCard, FileSpreadsheet } from 'lucide-react';
+import { format, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
+import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
-import { peso, parseSCManualCSV, getEmployeeDisplayName, getEmployeeMatchKey, getRateForDate } from '../lib/utils';
-import { parseTime as parseT2, LATE_THRESHOLD_MINUTES, calcDailyPaid, getTodayPH, computeSCDistribution, getHolidayMultiplier } from '../lib/attendanceUtils';
+import { peso, parseSCManualCSV, getEmployeeDisplayName } from '../lib/utils';
+import { getTodayPH, computeSCDistribution } from '../lib/attendanceUtils';
 import { openAllPayslips, downloadPayrollCSV, buildPayslipFullHtml } from '../lib/exportUtils';
 import { auth } from '../lib/firebase';
 import PayslipModal from '../components/PayslipModal';
 import ActivityLogPanel from '../components/ActivityLogPanel';
+import { calculatePayroll } from '../lib/payrollCalculation';
+import { buildPayrollLookups, buildDailyServiceCharge } from '../lib/payrollData';
+import PayrollDayDetails from '../components/PayrollDayDetails';
+import { CountUp, Stagger, Rise, GlassHero, Ambient } from '../components/DashMotion';
+import '../styles/glassV2.css';
+
+const pesoWhole = (n) => '₱' + Math.round(n).toLocaleString('en-PH');
+
+// Gradient hero: period net salary counting up, pay breakdown, and how many
+// active staff have pay this period.
+function PayrollHero({ totals, empPayroll, periodLabel }) {
+  const paid = empPayroll.filter(ep => ep.regMinsTotal > 0 || ep.scTotal > 0).length;
+  const total = empPayroll.length;
+  return (
+    <GlassHero
+      chip={periodLabel} label="Total net salary" value={totals.netSalary} format={pesoWhole}
+      stats={[
+        { label: 'Regular pay', value: totals.regPay, format: pesoWhole },
+        { label: 'OT pay', value: totals.otPay, format: pesoWhole },
+        { label: 'SC share', value: totals.scTotal, format: pesoWhole },
+      ]}
+      ring={{ pct: total ? paid / total : 0, value: paid, format: (n) => `${Math.round(n)}/${total}`, label: 'Staff paid' }}
+    />
+  );
+}
 
 
 function minsToHr(m) {
@@ -20,7 +45,7 @@ function minsToHr(m) {
 
 // ─── Desktop helpers ──────────────────────────────────────────────
 function StatusBadge({ status }) {
-  const cfg = { PRESENT: ['var(--green)', 'rgba(52,211,153,0.1)'], ABSENT: ['var(--red)', 'rgba(248,113,113,0.1)'], OFF: ['var(--text-3)', 'rgba(255,255,255,0.05)'], INCOMPLETE: ['var(--yellow)', 'rgba(251,191,36,0.1)'], RDOT: ['var(--purple, #a78bfa)', 'rgba(167,139,250,0.15)'] };
+  const cfg = { PRESENT: ['var(--green)', 'rgba(52,211,153,0.1)'], ABSENT: ['var(--red)', 'rgba(248,113,113,0.1)'], OFF: ['var(--text-3)', 'rgba(255,255,255,0.05)'], INCOMPLETE: ['var(--yellow)', 'rgba(251,191,36,0.1)'], RDOT: ['var(--purple, #a78bfa)', 'rgba(167,139,250,0.15)'], LEAVE: ['var(--accent)', 'rgba(91,156,255,0.14)'] };
   const [c, bg] = cfg[status] || cfg.OFF;
   return <span style={{ background: bg, color: c, padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700 }}>{status}</span>;
 }
@@ -74,27 +99,6 @@ function MoreMenu({ items }) {
   );
 }
 
-function calcLate(record, daySched) {
-  if (!record?.inTime) return 0;
-  if (!daySched || daySched.isOff || !daySched.in) return 0;
-  const si = parseT2(daySched.in), ai = parseT2(record.inTime);
-  if (!si || !ai) return 0;
-  const diff = differenceInMinutes(ai, si);
-  return diff > LATE_THRESHOLD_MINUTES ? diff : 0;
-}
-
-function getDailySC(transactions, dateStr) {
-  let pool = 0;
-  for (const tx of transactions) {
-    if (tx.refunded || !tx.date) continue;
-    try {
-      if (format(parse(tx.date, 'd MMM yyyy', new Date()), 'yyyy-MM-dd') === dateStr)
-        pool += tx.serviceAmount || 0;
-    } catch {}
-  }
-  return pool;
-}
-
 // ─── Design tokens ──────────────────────────────────────────────────
 const C = {
   bg:        '#111116',
@@ -144,6 +148,7 @@ function StatusPill({ status }) {
     OFF:        [C.text3, 'rgba(255,255,255,0.04)', 'O'],
     INCOMPLETE: [C.accent, C.accentBg, 'I'],
     RDOT:       [C.purple, 'rgba(167,139,250,0.15)', 'R'],
+    LEAVE:      ['#5b9cff', 'rgba(91,156,255,0.14)', 'L'],
   };
   const [c, bg, letter] = cfg[status] || cfg.OFF;
   return (
@@ -156,9 +161,12 @@ function StatusPill({ status }) {
   );
 }
 
+const MONEY_EMOJIS = ['💰','💵','💸','🤑','🪙','💲','💳'];
+  const randomMoneyEmoji = () => MONEY_EMOJIS[Math.floor(Math.random() * MONEY_EMOJIS.length)];
+
 // ─── Main component ─────────────────────────────────────────────────
 export default function Payroll() {
-  const { employees, activeEmployees, staffRecords, transactions, otApprovals, lateForgivenKeys, holidays, approveOT, rejectOT, forgiveLate, unforgiveLate, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution } = useApp();
+  const { activeEmployees, staffRecords, transactions, otApprovals, lateForgivenKeys, holidays, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, setSCDistribution, scManualMinutes = {}, saveSCMinutes, publishPayslips } = useApp();
 
   // Switch at 900px to match the app's chrome breakpoint (sidebar ↔ bottom nav).
   // Previously 768px, which left a 768–899px gap where the mobile bottom-nav
@@ -192,7 +200,24 @@ export default function Payroll() {
   useEffect(() => {
     if (emailToast) { const t = setTimeout(() => setEmailToast(null), 5000); return () => clearTimeout(t); }
   }, [emailToast]);
-  const [scManualMinutes, setScManualMinutes] = useState({});
+  const [payrollSaving, setPayrollSaving] = useState(false);
+  const importBusy = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  async function clearSCMinutes() {
+    if (payrollSaving) return;
+    setPayrollSaving(true);
+    try { await saveSCMinutes({}, true, { start: customStart, end: customEnd }); setScCsvToast({ text: 'Manual SC minutes cleared for this period', type: 'success' }); }
+    catch (error) { setScCsvToast({ text: error.message, type: 'error' }); }
+    finally { setPayrollSaving(false); }
+  }
+  async function publishPeriod() {
+    if (payrollSaving) return;
+    setPayrollSaving(true);
+    try { await publishPayslips(empPayroll, customStart, customEnd, periodLabel); setScCsvToast({ text: 'Payslips published to staff accounts. No email or accounting payment was sent.', type: 'success' }); }
+    catch (error) { setScCsvToast({ text: error.message, type: 'error' }); }
+    finally { setPayrollSaving(false); }
+  }
   const [scCsvToast, setScCsvToast] = useState(null);
   const scCsvFileRef = useRef(null);
   useEffect(() => {
@@ -213,127 +238,28 @@ export default function Payroll() {
     ? `${format(new Date(customStart + 'T00:00:00'), 'MMM d')} - ${format(new Date(customEnd + 'T00:00:00'), 'MMM d, yyyy')}`
     : 'Select a date range';
 
-  const scByDay = useMemo(() => {
-    const map = {};
-    for (const day of periodDays) {
-      const ds = format(day, 'yyyy-MM-dd');
-      map[ds] = getDailySC(transactions, ds);
-    }
-    return map;
-  }, [periodDays, transactions]);
-
-  const recordMap = useMemo(() => { const m = new Map(); for (const r of staffRecords) m.set(`${r.staff}_${r.inDate}`, r); return m; }, [staffRecords]);
-  const recordsByDate = useMemo(() => { const m = new Map(); for (const r of staffRecords) { if (!m.has(r.inDate)) m.set(r.inDate, []); m.get(r.inDate).push(r); } return m; }, [staffRecords]);
+  const scByDay = useMemo(() => buildDailyServiceCharge(transactions, periodDays), [transactions, periodDays]);
+  const { recordMap, getWeekSchedule: payrollSchedule } = useMemo(() => buildPayrollLookups(staffRecords, customStart, customEnd), [staffRecords, customStart, customEnd]);
 
   const scDistribution = useMemo(() => {
-    return computeSCDistribution(scByDay, periodDays, activeEmployees, recordMap, getWeekSchedule, startOfWeek, scManualMinutes);
-  }, [scByDay, periodDays, activeEmployees, recordMap, getWeekSchedule, scManualMinutes]);
+    return computeSCDistribution(scByDay, periodDays, activeEmployees, recordMap, payrollSchedule, startOfWeek, scManualMinutes);
+  }, [scByDay, periodDays, activeEmployees, recordMap, payrollSchedule, scManualMinutes]);
 
   const scDistSentRef = useRef(null);
   useEffect(() => {
-    const key = scDistribution.ghostTotals.total;
+    const key = scDistribution;
     if (scDistSentRef.current !== key) {
       scDistSentRef.current = key;
       setSCDistribution(scDistribution);
     }
   }, [scDistribution, setSCDistribution]);
 
-  const empPayroll = useMemo(() => activeEmployees.map(emp => {
-    let regMinsTotal = 0, weightedRegMins = 0, otMinsTotal = 0, approvedOTMins = 0, pendingOTMins = 0, approvedPreOTMins = 0, approvedPostOTMins = 0, approvedRdotMins = 0, pendingRdotMins = 0;
-    let lateMinsTotal = 0, appliedLateMins = 0, scTotal = 0, holidayPremium = 0, restDayPremium = 0;
-    let regPay = 0, otPay = 0, lateDed = 0, basicMinsTotal = 0, basicPay = 0, rdotBasicPay = 0;
-    const days = [];
-    for (const day of periodDays) {
-      const nameKey = getEmployeeMatchKey(emp);
-      const ds = format(day, 'yyyy-MM-dd');
-      const dn = format(day, 'EEE');
-      const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
-      const daySched = getWeekSchedule(emp, weekStartStr)?.[dn];
-      const isOff = !daySched || daySched.isOff || !daySched.in;
-      const rec = recordMap.get(`${nameKey}_${ds}`);
-      const { paidMins: effectivePaid, preShiftOT, postShiftOT, schedMins: rawSched } = calcDailyPaid(rec, daySched);
-      // RDOT: employee worked on their day off
-      let rdotMins = 0, rdotKey = '', rdotStatus = null;
-      if (isOff && rec && rec.inTime && rec.outTime) {
-        rdotMins = effectivePaid; // calcDailyPaid: login duration, minus 1hr lunch only if a break was punched
-        rdotKey = `${nameKey}_${ds}_rdot`;
-        rdotStatus = rdotMins > 0 ? (otApprovals[rdotKey] || 'pending') : null;
-      }
-      const reg = isOff && rdotMins > 0 ? (rdotStatus === 'approved' ? rdotMins : 0) : effectivePaid;
-      const pre = isOff ? 0 : preShiftOT;
-      const post = isOff ? 0 : postShiftOT;
-      const dayRate = getRateForDate(emp, ds);
-      const schedMins = rawSched >= 300 ? rawSched - 60 : rawSched;
-      const late = calcLate(rec, daySched);
-      const preOtKey  = `${nameKey}_${ds}_pre`;
-      const postOtKey = `${nameKey}_${ds}`;
-      // Fallback for pre: use _pre key. Post uses existing key for backward compat.
-      const preOtStatus  = pre > 0 ? (otApprovals[preOtKey] || 'pending') : null;
-      const postOtStatus = post > 0 ? (otApprovals[postOtKey] || 'pending') : null;
-      const lateKey = `${nameKey}_${ds}`;
-      const forgiven = lateForgivenKeys.includes(lateKey);
-      const sc = scDistribution.employeeShares.get(emp.id)?.daily[ds] || 0;
-
-      // Holiday / special day multiplier
-      const dayHolidayType = holidays[ds];
-      const multiplier = getHolidayMultiplier(dayHolidayType, isOff);
-
-      // Per-day earnings using that day's effective rate
-      const dayBasicPay = (reg / 60) * dayRate;
-      const dayPremiumAmt = dayBasicPay * (multiplier - 1);
-      const dayRegPay = dayBasicPay + dayPremiumAmt;
-      const dayPreOtPay = preOtStatus === 'approved' ? (pre / 60) * dayRate * 1.25 : 0;
-      const dayPostOtPay = postOtStatus === 'approved' ? (post / 60) * dayRate * 1.25 : 0;
-      regMinsTotal += reg; weightedRegMins += reg * multiplier;
-      // Days worked on a rest day (RDOT) get their own line — everything else is "basic"
-      if (isOff && reg > 0) {
-        rdotBasicPay += dayBasicPay;
-      } else {
-        basicMinsTotal += reg;
-        basicPay += dayBasicPay;
-      }
-      // Real declared holidays go to Holiday Premium; a plain worked rest day
-      // (no holiday) is a separate Rest Day / RDOT Premium
-      if (dayHolidayType) holidayPremium += dayPremiumAmt;
-      else if (isOff && reg > 0) restDayPremium += dayPremiumAmt;
-      const dayOT = pre + post;
-      otMinsTotal += dayOT;
-      if (preOtStatus === 'approved') { approvedOTMins += pre; approvedPreOTMins += pre; }
-      if (postOtStatus === 'approved') { approvedOTMins += post; approvedPostOTMins += post; }
-      if (preOtStatus === 'pending' && pre > 0) pendingOTMins += pre;
-      if (postOtStatus === 'pending' && post > 0) pendingOTMins += post;
-      if (rdotStatus === 'approved') approvedRdotMins += rdotMins;
-      if (rdotStatus === 'pending' && rdotMins > 0) pendingRdotMins += rdotMins;
-      lateMinsTotal += late;
-      if (!forgiven) appliedLateMins += late;
-      scTotal += sc;
-      regPay += dayRegPay;
-      otPay += dayPreOtPay + dayPostOtPay;
-      const status = !rec ? (isOff ? 'OFF' : ds > todayPHStr ? '--' : 'ABSENT') : rec.missingClockOut ? 'INCOMPLETE' : isOff ? 'RDOT' : 'PRESENT';
-      days.push({ ds, dn, date: format(day,'MMM d'), status, isOff, rec, paid: reg, reg, pre, post, preOtKey, preOtStatus, postOtKey, postOtStatus, late, lateKey, forgiven, appLate: forgiven ? 0 : late, sc, multiplier, dayHolidayType, dayRate, rdotMins, rdotKey, rdotStatus });
-    }
-    // Late deduction uses each day's rate
-    lateDed = days.reduce((s, d) => {
-      if (!d.forgiven && d.appLate > 0) return s + (d.appLate / 60) * d.dayRate;
-      return s;
-    }, 0);
-    const periodAdj = (emp.adjustments || []).filter(a => a.date >= customStart && a.date <= customEnd);
-    const adjIncome = periodAdj.filter(a => a.type === 'income').reduce((s,a) => s+a.amount, 0);
-    const adjDed    = periodAdj.filter(a => a.type === 'deduction').reduce((s,a) => s+a.amount, 0);
-    const totalDed = lateDed + adjDed;
-    const payDate = (() => {
-      try {
-        const end = new Date(customEnd + 'T00:00:00');
-        if (end.getDate() <= 15) {
-          end.setDate(20);
-        } else {
-          end.setMonth(end.getMonth() + 1, 5);
-        }
-        return end.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
-      } catch { return ''; }
-    })();
-    return { emp, days, regMinsTotal, otMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, pendingOTMins, approvedRdotMins, pendingRdotMins, lateMinsTotal, appliedLateMins, scTotal, regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj, holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay, netSalary: regPay + otPay + adjIncome + scTotal - totalDed, payDate };
-  }), [activeEmployees, staffRecords, recordMap, periodDays, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays]);
+  /* The pure helper returns new result objects. Keep the explicit React runtime caches.
+     No React Compiler transform is configured for this app. */
+  /* eslint-disable react-hooks/preserve-manual-memoization */
+  const empPayroll = useMemo(() => calculatePayroll({ activeEmployees, periodDays, recordMap, getWeekSchedule: payrollSchedule,
+    otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays, todayPHStr }),
+    [activeEmployees, periodDays, recordMap, payrollSchedule, otApprovals, lateForgivenKeys, scDistribution, customStart, customEnd, holidays, todayPHStr]);
 
   const totals = useMemo(() => empPayroll.reduce((acc, ep) => ({
     regPay: acc.regPay + ep.regPay, otPay: acc.otPay + ep.otPay,
@@ -343,14 +269,15 @@ export default function Payroll() {
     totalDed: acc.totalDed + ep.totalDed,
   }), { regPay: 0, otPay: 0, lateDed: 0, netSalary: 0, scTotal: 0, adjIncome: 0, adjDed: 0, pendingOT: 0, totalDed: 0 }), [empPayroll]);
 
+  /* eslint-enable react-hooks/preserve-manual-memoization */
+
   const ghostSC   = scDistribution.ghostTotals.total;
   const ghostSC1  = ghostSC * 0.45;
   const ghostSC2  = ghostSC * 0.45;
   const ghostSC3  = ghostSC * 0.10;
 
   const FUNC_URL = 'https://us-central1-dluca-v2.cloudfunctions.net/sendPayslip';
-  const MONEY_EMOJIS = ['💰','💵','💸','🤑','🪙','💲','💳'];
-  const randomMoneyEmoji = () => MONEY_EMOJIS[Math.floor(Math.random() * MONEY_EMOJIS.length)];
+
 
   const sendEmail = async (ep) => {
     if (!ep.emp.email) {
@@ -412,15 +339,39 @@ export default function Payroll() {
     setEmailToast({ text: msg, type: failed > 0 || withoutEmail.length > 0 ? 'warn' : 'success' });
   };
 
+  const importSCFile = (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file || payrollSaving || importBusy.current) return;
+    importBusy.current = true;
+    setPayrollSaving(true);
+    const finish = () => { importBusy.current = false; if (mounted.current) setPayrollSaving(false); };
+    Papa.parse(file, {
+      header: true, skipEmptyLines: true,
+      complete: async (results) => {
+        if (!mounted.current) { finish(); return; }
+        try {
+          const { manualMinutes, errors } = parseSCManualCSV(results.data);
+          if (errors.length) throw new Error(`Import not saved: ${errors.slice(0, 3).join('; ')}`);
+          await saveSCMinutes(manualMinutes);
+          if (mounted.current) setScCsvToast({ text: `SC minutes imported for ${Object.keys(manualMinutes).length} days`, type: 'success' });
+        } catch (error) { if (mounted.current) setScCsvToast({ text: error.message, type: 'error' }); }
+        finally { finish(); }
+      },
+      error: error => { if (mounted.current) setScCsvToast({ text: error.message, type: 'error' }); finish(); },
+    });
+  };
+
   const hasData = empPayroll.some(ep => ep.regMinsTotal > 0 || ep.scTotal > 0);
 
   const moreItems = [
+    { label: payrollSaving ? 'Saving…' : 'Publish reviewed payslips', onClick: publishPeriod },
     { label: 'Print All', icon: <Printer size={14} />, onClick: () => openAllPayslips(empPayroll, periodLabel) },
     { label: emailSending.size > 0 ? 'Sending...' : 'Email All', icon: <Mail size={14} />, onClick: sendAllEmails },
     { label: 'Export CSV', icon: <Download size={14} />, onClick: () => downloadPayrollCSV(empPayroll, periodLabel) },
     { label: 'Upload SC Minutes', icon: <Upload size={14} />, onClick: () => scCsvFileRef.current?.click() },
-    ...(Object.keys(scManualMinutes).length > 0
-      ? [{ label: 'Clear SC Minutes', icon: <X size={14} />, onClick: () => { setScManualMinutes({}); setScCsvToast({ text: 'Manual SC minutes cleared', type: 'success' }); }, danger: true }]
+    ...(Object.keys(scManualMinutes).some(date => date >= customStart && date <= customEnd)
+      ? [{ label: 'Clear period SC minutes', icon: <X size={14} />, onClick: clearSCMinutes, danger: true }]
       : []),
     { label: 'Activity Log', icon: <Eye size={14} />, onClick: () => setActivityOpen(true) },
   ];
@@ -430,7 +381,8 @@ export default function Payroll() {
   // ════════════════════════════════════════════════════════════════
   if (isDesktop) {
     return (
-      <div className="fade-in">
+      <div className="glass-v2">
+        <Ambient />
         {/* Header */}
         <div className="page-header" style={{ flexWrap: 'wrap', gap: 6 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -451,9 +403,9 @@ export default function Payroll() {
               <button className="btn btn-ghost btn-sm" onClick={() => scCsvFileRef.current?.click()}>
                 <FileSpreadsheet size={13} /> SC Minutes
               </button>
-              {Object.keys(scManualMinutes).length > 0 && (
-                <button className="btn btn-ghost btn-sm" onClick={() => { setScManualMinutes({}); setScCsvToast({ text: 'Manual SC minutes cleared', type: 'success' }); }} style={{ color: 'var(--red)' }}>
-                  <X size={13} /> Clear SC
+              {Object.keys(scManualMinutes).some(date => date >= customStart && date <= customEnd) && (
+                <button className="btn btn-ghost btn-sm" onClick={clearSCMinutes} style={{ color: 'var(--red)' }}>
+                  <X size={13} /> Clear period SC
                 </button>
               )}
               <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)}>
@@ -468,43 +420,27 @@ export default function Payroll() {
           </div>
           <input type="file" accept=".csv" style={{ display: 'none' }}
             ref={scCsvFileRef}
-            onChange={e => {
-              const file = e.target.files[0];
-              if (!file) return;
-              Papa.parse(file, {
-                header: true, skipEmptyLines: true,
-                complete: (results) => {
-                  const { manualMinutes, errors } = parseSCManualCSV(results.data);
-                  setScManualMinutes(manualMinutes);
-                  if (errors.length) {
-                    setScCsvToast({ text: `Imported with ${errors.length} issues: ${errors.slice(0, 3).join('; ')}`, type: 'warn' });
-                  } else {
-                    setScCsvToast({ text: `SC minutes imported for ${Object.keys(manualMinutes).length} days`, type: 'success' });
-                  }
-                },
-                error: (err) => setScCsvToast({ text: err.message, type: 'error' }),
-              });
-              e.target.value = '';
-            }}
+            onChange={importSCFile}
           />
         </div>
 
         <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-        <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <Stagger className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Rise style={{ display: 'flex', alignItems: 'center', gap: 12 }}><button className="btn btn-ghost btn-sm" disabled={payrollSaving || !hasData} onClick={publishPeriod}>{payrollSaving ? 'Saving…' : 'Publish reviewed payslips'}</button><span style={{ fontSize: 12, color: 'var(--text-2)' }}>Staff see this saved payroll, including approved OT and service charge.</span></Rise>
+          <PayrollHero totals={totals} empPayroll={empPayroll} periodLabel={periodLabel} />
           {/* Summary cards */}
-          <div className="metric-grid">
+          <Stagger className="metric-grid">
             {[
-              { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
-              { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
-              { label: 'Late Deduction', val: peso(totals.lateDed), icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
-              { label: 'Employee SC', val: peso(totals.scTotal), icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
-              { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% of pool', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
-              { label: 'Total Net Salary', val: peso(totals.netSalary), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
-            ].map(({ label, val, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
-              <div key={label} className="metric-card fade-in" style={{ position: 'relative' }}>
+              { label: 'Regular Pay', amt: totals.regPay, icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
+              { label: 'OT Pay', amt: totals.otPay, icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
+              { label: 'Late Deduction', amt: totals.lateDed, icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
+              { label: 'Employee SC', amt: totals.scTotal, icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
+              { label: 'Ghost Share', amt: ghostSC, icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% of pool', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
+            ].map(({ label, amt, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
+              <Rise key={label} className="metric-card" style={{ position: 'relative' }}>
                 <div className="metric-header"><span className="metric-label">{label}</span><div className="metric-icon" style={{ background: cl, color: c }}><Icon size={15} /></div></div>
-                <div className="metric-value">{val}</div>
+                <div className="metric-value"><CountUp value={amt} format={peso} /></div>
                 {sub && <div className="metric-sub" style={{ color: c === 'var(--red)' ? 'var(--red)' : 'var(--text-3)' }}>{sub}</div>}
                 {ghost1 !== undefined && (
                   <div className="ghost-tooltip">
@@ -513,12 +449,12 @@ export default function Payroll() {
                     <div className="ghost-tooltip-row"><span>Ghost 3</span><span>{peso(ghost3)}</span></div>
                   </div>
                 )}
-              </div>
+              </Rise>
             ))}
-          </div>
+          </Stagger>
 
           {/* Payroll table */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <Rise className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)', minWidth: 800 }}>
                 {['Employee', 'Paid Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
@@ -557,11 +493,12 @@ export default function Payroll() {
                   </div>
 
                   {expandedEmp === ep.emp.id && (
-                    <div style={{ background: 'var(--bg-2)', borderTop: '1px solid var(--glass-border)', padding: '12px 16px', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                    <PayrollDayDetails ep={ep} scope={`${ep.emp.id}:${customStart}:${customEnd}`}>
+                    {visibleDays => <div style={{ background: 'var(--bg-2)', borderTop: '1px solid var(--glass-border)', padding: '12px 16px', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
                       <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.8fr 0.8fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '6px 10px', fontSize: 9, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--glass-border)', minWidth: 1000 }}>
                         <span>Date</span><span>Day</span><span>Status</span><span>Paid</span><span>Pre-OT</span><span>Post-OT</span><span>Late</span><span>Reg Pay</span><span>OT Pay</span><span>Late Ded</span><span>SC Share</span><span style={{ textAlign: 'right' }}>Total</span>
                       </div>
-                      {ep.days.map(d => {
+                      {visibleDays.map(d => {
                         const dr = d.dayRate || (ep.emp.rate || 0);
                         const preOtPay  = d.preOtStatus === 'approved' ? (d.pre / 60) * dr * 1.25 : 0;
                         const postOtPay = d.postOtStatus === 'approved' ? (d.post / 60) * dr * 1.25 : 0;
@@ -570,7 +507,7 @@ export default function Payroll() {
                         const lateDed = !d.forgiven ? (d.appLate / 60) * dr : 0;
                         const total = regPay + otPay;
                         return (
-                        <div key={d.ds} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.8fr 0.8fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center', minWidth: 1000 }}>
+                        <div key={d.ds} data-testid="payroll-day-row" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.7fr 0.8fr 0.9fr 0.8fr 0.8fr 0.8fr 1fr 1fr 1fr 1fr 1fr', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.03)', fontSize: 11, alignItems: 'center', minWidth: 1000 }}>
                           {d.dayHolidayType ? (
                             <span style={{ fontWeight: 700, color: d.dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: d.dayHolidayType === 'regular' ? 'var(--red)' : 'var(--orange)', flexShrink: 0 }} />
@@ -654,13 +591,14 @@ export default function Payroll() {
                           ✉️ {emailSending.has(ep.emp.id) ? 'Sending...' : 'Email'}
                         </button>
                       </div>
-                    </div>
+                    </div>}
+                    </PayrollDayDetails>
                   )}
                 </div>
               ))}
             </div>
-          </div>
-        </div>
+          </Rise>
+        </Stagger>
 
         {/* Payslip modal */}
         {payslipModal && (
@@ -691,7 +629,8 @@ export default function Payroll() {
   // MOBILE LAYOUT
   // ════════════════════════════════════════════════════════════════
   return (
-    <div className="fade-in" style={{ paddingBottom: 32 }}>
+    <div className="glass-v2" style={{ paddingBottom: 32 }}>
+      <Ambient />
       {/* ── Header (shared design system) ──────────────────────── */}
       <div className="page-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -706,43 +645,26 @@ export default function Payroll() {
 
         <input type="file" accept=".csv" style={{ display: 'none' }}
           ref={scCsvFileRef}
-          onChange={e => {
-            const file = e.target.files[0];
-            if (!file) return;
-            Papa.parse(file, {
-              header: true, skipEmptyLines: true,
-              complete: (results) => {
-                const { manualMinutes, errors } = parseSCManualCSV(results.data);
-                setScManualMinutes(manualMinutes);
-                if (errors.length) {
-                  setScCsvToast({ text: `Imported with ${errors.length} issues: ${errors.slice(0, 3).join('; ')}`, type: 'warn' });
-                } else {
-                  setScCsvToast({ text: `SC minutes imported for ${Object.keys(manualMinutes).length} days`, type: 'success' });
-                }
-              },
-              error: (err) => setScCsvToast({ text: err.message, type: 'error' }),
-            });
-            e.target.value = '';
-          }}
-        />
+          onChange={importSCFile}
+          />
       </div>
 
       <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <Stagger className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <PayrollHero totals={totals} empPayroll={empPayroll} periodLabel={periodLabel} />
       {/* ── Summary cards (shared metric grid) ─────────────────── */}
-      <div className="metric-grid">
+      <Stagger className="metric-grid">
         {[
-          { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.green, colorBg: C.greenBg },
-          { label: 'OT Pay',     val: peso(totals.otPay),   icon: TrendingUp, color: C.blue, colorBg: 'rgba(125,180,255,0.10)' },
-          { label: 'Late Ded',   val: peso(totals.lateDed), icon: Clock,      color: C.red, colorBg: C.redBg },
-          { label: 'SC Share',   val: peso(totals.scTotal), icon: Users,      color: C.yellow, colorBg: 'rgba(255,217,122,0.10)' },
-          { label: 'Ghost SC',   val: peso(ghostSC),        icon: Shield,     color: C.purple, colorBg: 'rgba(191,163,255,0.10)', clickable: true },
-          { label: 'Net Pay',    val: peso(totals.netSalary), icon: CreditCard, color: C.accent, colorBg: C.accentBg },
-        ].map(({ label, val, icon: Icon, color, colorBg, clickable }) => {
+          { label: 'Regular Pay', amt: totals.regPay, icon: DollarSign, color: C.green, colorBg: C.greenBg },
+          { label: 'OT Pay',     amt: totals.otPay,   icon: TrendingUp, color: C.blue, colorBg: 'rgba(125,180,255,0.10)' },
+          { label: 'Late Ded',   amt: totals.lateDed, icon: Clock,      color: C.red, colorBg: C.redBg },
+          { label: 'SC Share',   amt: totals.scTotal, icon: Users,      color: C.yellow, colorBg: 'rgba(255,217,122,0.10)' },
+          { label: 'Ghost SC',   amt: ghostSC,        icon: Shield,     color: C.purple, colorBg: 'rgba(191,163,255,0.10)', clickable: true },
+        ].map(({ label, amt, icon: Icon, color, colorBg, clickable }) => {
           const isGhost = label === 'Ghost SC';
           return (
-          <div key={label} className="metric-card fade-in" style={{
+          <Rise key={label} className="metric-card" style={{
             cursor: clickable ? 'pointer' : 'default',
             border: ghostExpanded && isGhost ? '1px solid var(--glass-hover)' : undefined,
           }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
@@ -752,11 +674,11 @@ export default function Payroll() {
                 <Icon size={15} />
               </div>
             </div>
-            <div className="metric-value">{val}</div>
-          </div>
+            <div className="metric-value"><CountUp value={amt} format={peso} /></div>
+          </Rise>
           );
         })}
-      </div>
+      </Stagger>
 
       {/* ── Ghost breakdown (animated) ──────────────────────── */}
         <div style={{
@@ -784,13 +706,16 @@ export default function Payroll() {
         </div>
 
       {/* ── Employee cards ─────────────────────────────────────── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <Stagger style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {empPayroll.map(ep => {
           const isExpanded = expandedEmp === ep.emp.id;
           const active = ep.regMinsTotal > 0 || ep.scTotal > 0;
 
           return (
-            <div key={ep.emp.id} style={{
+            // Rise wraps the card so its entrance opacity can't override the
+            // card's own dimming of inactive staff.
+            <Rise key={ep.emp.id}>
+            <div style={{
               ...glass(),
               overflow: 'hidden',
               opacity: active ? 1 : 0.4,
@@ -867,17 +792,9 @@ export default function Payroll() {
                 ))}
               </div>
 
-              {/* Expanded day-by-day */}
-                <div style={{
-                  maxHeight: isExpanded ? '3000px' : '0px',
-                  overflow: 'hidden',
-                  transition: 'max-height 0.8s ease, padding 0.8s ease, border-color 0.8s ease',
-                  borderTop: `1px solid ${isExpanded ? C.border : 'transparent'}`,
-                  background: C.glass2,
-                  padding: isExpanded ? '10px 12px 12px' : '0 12px',
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
-                }}>
+              {/* Mount daily details only while expanded or during the collapse animation. */}
+              <PayrollDayDetails ep={ep} scope={`${ep.emp.id}:${customStart}:${customEnd}`} open={isExpanded} animate>
+                {visibleDays => <div style={{ borderTop: `1px solid ${C.border}`, background: C.glass2, padding: '10px 12px 12px' }}>
                   {/* Column labels */}
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 4,
@@ -894,7 +811,7 @@ export default function Payroll() {
                     <span style={{ flex: '0.6', textAlign: 'right' }}>SC</span>
                   </div>
 
-                  {ep.days.map(d => {
+                  {visibleDays.map(d => {
                     const dr = d.dayRate || (ep.emp.rate || 0);
                     const dailyRegPay = d.reg > 0 ? (d.reg / 60) * dr * (d.multiplier || 1) : 0;
                     const dailyPreOTPay = !d.isOff && d.pre > 0 && d.preOtStatus === 'approved' ? (d.pre / 60) * dr * 1.25 : 0;
@@ -904,7 +821,7 @@ export default function Payroll() {
                     const poolToday = scByDay[d.ds] || 0;
 
                     return (
-                      <div key={d.ds} style={{
+                      <div key={d.ds} data-testid="payroll-day-row" style={{
                         display: 'flex', alignItems: 'center', gap: 4,
                         padding: '6px 2px',
                         borderBottom: `1px solid rgba(255,255,255,0.025)`,
@@ -990,8 +907,10 @@ export default function Payroll() {
                       </button>
                     </div>
                   </div>
-                </div>
+                </div>}
+              </PayrollDayDetails>
             </div>
+            </Rise>
           );
         })}
 
@@ -1010,8 +929,8 @@ export default function Payroll() {
             </div>
           </div>
         )}
-      </div>
-      </div>{/* /page-body */}
+      </Stagger>
+      </Stagger>{/* /page-body */}
 
 
       {/* ── Payslip modal ──────────────────────────────────────── */}

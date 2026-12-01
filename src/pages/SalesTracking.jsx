@@ -1,19 +1,29 @@
-import React, { useState, useRef, useMemo, useCallback } from 'react';
+import { useState, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import Papa from 'papaparse';
-import { parse, format, isValid } from 'date-fns';
 import {
   Upload, FileSpreadsheet, ChevronDown, ChevronRight,
-  Search, Filter, Trash2, CheckCircle, XCircle, AlertCircle, Clock
+  Search, Filter, CheckCircle, XCircle, AlertCircle, Clock
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
 import {
-  peso, getDateRange, parseUTakDate, filterTransactionsByDate, filterLineItemsByDate
+  peso, getDateRange
 } from '../lib/utils';
+import { filterSales, getSalesPage, getPageLineItems, getUploadedSalesRange } from '../lib/salesTracking';
+
+// Mount one layout rather than retaining a second hidden set of sales.
+const mobileQuery = '(max-width: 900px)';
+function subscribeLayout(onChange) {
+  const media = window.matchMedia(mobileQuery);
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+const getMobileLayout = () => window.matchMedia(mobileQuery).matches;
+const getServerLayout = () => false;
 
 // ─── Upload status toast ──────────────────────────────────────
-function Toast({ message, type, onClose }) {
+function Toast({ message, type }) {
   if (!message) return null;
   return (
     <div className="fade-in" style={{
@@ -31,7 +41,7 @@ function Toast({ message, type, onClose }) {
 }
 
 // ─── Transaction row (desktop table) ──────────────────────────
-// Items are pre-resolved by the parent via lineItemsMap — no O(n) scan per row
+// Only the current page retains line-item arrays.
 function TransactionRow({ tx, items }) {
   const [expanded, setExpanded] = useState(false);
   const profit = tx.total - tx.totalCost - tx.serviceAmount;
@@ -39,7 +49,11 @@ function TransactionRow({ tx, items }) {
     <>
       <tr onClick={() => setExpanded(e => !e)} style={{ cursor: 'pointer' }}>
         <td style={{ width: 28 }}>
-          {expanded ? <ChevronDown size={14} color="var(--accent)" /> : <ChevronRight size={14} color="var(--text-3)" />}
+          <button type="button" aria-label={`Details for receipt ${tx.receiptNo}`} aria-expanded={expanded}
+            onClick={e => { e.stopPropagation(); setExpanded(value => !value); }}
+            style={{ display: 'flex', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}>
+            {expanded ? <ChevronDown size={14} color="var(--accent)" /> : <ChevronRight size={14} color="var(--text-3)" />}
+          </button>
         </td>
         <td>{tx.date}</td>
         <td style={{ color: 'var(--text-2)' }}>{tx.time}</td>
@@ -75,7 +89,8 @@ function TransactionCard({ tx, items }) {
   const [expanded, setExpanded] = useState(false);
   const profit = tx.total - tx.totalCost - tx.serviceAmount;
   return (
-    <div className="mobile-tx-card fade-in" onClick={() => setExpanded(e => !e)}>
+    <div className="mobile-tx-card fade-in" role="button" tabIndex={0} aria-label={`Details for receipt ${tx.receiptNo}`} aria-expanded={expanded}
+      onClick={() => setExpanded(e => !e)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(value => !value); } }}>
       <div className="mobile-tx-row">
         <div>
           <div style={{ fontWeight: 600, fontSize: 14 }}>{peso(tx.total)}</div>
@@ -108,6 +123,10 @@ function TransactionCard({ tx, items }) {
 export default function SalesTracking() {
   const { transactions, lineItems, importTransactions } = useApp();
   const fileInputRef = useRef(null);
+  const listRef = useRef(null);
+  const isMobile = useSyncExternalStore(subscribeLayout, getMobileLayout, getServerLayout);
+  const [pageSize, setPageSize] = useState(50);
+  const [pageNumber, setPageNumber] = useState(1);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState({ message: '', type: '' });
   const [uploading, setUploading] = useState(false);
@@ -142,6 +161,7 @@ export default function SalesTracking() {
         try {
           setUploadStatus('saving');
           const count = await importTransactions(results.data);
+          setPageNumber(1);
           setUploading(false);
           setUploadStatus('');
           if (count === 0) {
@@ -181,33 +201,17 @@ export default function SalesTracking() {
     [rangeKey, customStart, customEnd]
   );
 
-  // Build a txId → lineItems[] map once — O(n) — so each row never has to scan
-  const lineItemsMap = useMemo(() => {
-    const map = new Map();
-    for (const li of lineItems) {
-      if (!map.has(li.txId)) map.set(li.txId, []);
-      map.get(li.txId).push(li);
-    }
-    return map;
-  }, [lineItems]);
+  const filteredTx = useMemo(() => filterSales(transactions, lineItems, {
+    start, end, allDates, cashier: filterCashier, payment: filterPayment,
+    type: filterType, query: searchQuery,
+  }), [transactions, lineItems, start, end, allDates, filterCashier, filterPayment, filterType, searchQuery]);
 
-  const filteredTx = useMemo(() => {
-    let tx = filterTransactionsByDate(transactions, start, end, allDates);
-
-    if (filterCashier !== 'all') tx = tx.filter(t => t.cashier === filterCashier);
-    if (filterPayment !== 'all') tx = tx.filter(t => t.paymentType === filterPayment);
-    if (filterType !== 'all')    tx = tx.filter(t => t.type === filterType);
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      tx = tx.filter(t =>
-        t.receiptNo?.toLowerCase().includes(q) ||
-        t.cashier?.toLowerCase().includes(q) ||
-        lineItemsMap.get(t.id)?.some(i => i.item?.toLowerCase().includes(q))
-      );
-    }
-
-    return tx;
-  }, [transactions, lineItemsMap, start, end, allDates, filterCashier, filterPayment, filterType, searchQuery]);
+  const pageInfo = useMemo(() => getSalesPage(filteredTx, pageNumber, pageSize), [filteredTx, pageNumber, pageSize]);
+  const lineItemsMap = useMemo(() => getPageLineItems(lineItems, pageInfo.items), [lineItems, pageInfo.items]);
+  function changePage(number) {
+    setPageNumber(number);
+    listRef.current?.scrollIntoView({ block: 'start' });
+  }
 
   // Unique filter options
   const cashiers = useMemo(() => [...new Set(transactions.map(t => t.cashier).filter(Boolean))], [transactions]);
@@ -215,30 +219,17 @@ export default function SalesTracking() {
 
   // Summary totals
   const summary = useMemo(() => {
-    let gross = 0, cogs = 0, sc = 0, profit = 0;
+    let gross = 0, cogs = 0, sc = 0;
     for (const tx of filteredTx) {
       gross += tx.total;
       cogs  += tx.totalCost;
       sc    += tx.serviceAmount;
     }
-    profit = gross - cogs - sc;
+    const profit = gross - cogs - sc;
     return { gross, cogs, sc, profit, count: filteredTx.length };
   }, [filteredTx]);
 
-  // Uploaded date ranges summary
-  const uploadedRanges = useMemo(() => {
-    if (transactions.length === 0) return null;
-    const dates = transactions
-      .map(t => { try { const d = parseUTakDate(t.date); return (d && isValid(d)) ? d : null; } catch { return null; } })
-      .filter(Boolean)
-      .sort((a, b) => a - b);
-    if (dates.length === 0) return null;
-    return {
-      from: format(dates[0], 'MMM d, yyyy'),
-      to:   format(dates[dates.length - 1], 'MMM d, yyyy'),
-      count: transactions.length,
-    };
-  }, [transactions]);
+  const uploadedRanges = useMemo(() => getUploadedSalesRange(transactions), [transactions]);
 
   const hasData = transactions.length > 0;
 
@@ -257,7 +248,7 @@ export default function SalesTracking() {
           customStart={customStart}
           customEnd={customEnd}
           contextDate={start}
-          onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); }}
+          onChange={(key, cs, ce) => { setRangeKey(key); setCustomStart(cs || ''); setCustomEnd(ce || ''); setPageNumber(1); }}
         />
         <button className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(true)} style={{ marginLeft: 8 }}>
           <Clock size={14} />
@@ -363,7 +354,7 @@ export default function SalesTracking() {
                   className="input"
                   placeholder="Search receipt #, cashier, item..."
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  onChange={e => { setSearchQuery(e.target.value); setPageNumber(1); }}
                   style={{ paddingLeft: 32 }}
                 />
               </div>
@@ -381,24 +372,24 @@ export default function SalesTracking() {
             {showFilters && (
               <div className="card card-sm fade-in" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 <div>
-                  <label className="input-label">Cashier</label>
-                  <select className="input" value={filterCashier} onChange={e => setFilterCashier(e.target.value)}
+                  <label className="input-label" htmlFor="sales-cashier">Cashier</label>
+                  <select id="sales-cashier" className="input" value={filterCashier} onChange={e => { setFilterCashier(e.target.value); setPageNumber(1); }}
                     style={{ minWidth: 140 }}>
                     <option value="all">All Cashiers</option>
                     {cashiers.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="input-label">Payment</label>
-                  <select className="input" value={filterPayment} onChange={e => setFilterPayment(e.target.value)}
+                  <label className="input-label" htmlFor="sales-payment">Payment</label>
+                  <select id="sales-payment" className="input" value={filterPayment} onChange={e => { setFilterPayment(e.target.value); setPageNumber(1); }}
                     style={{ minWidth: 140 }}>
                     <option value="all">All Types</option>
                     {paymentTypes.map(p => <option key={p} value={p}>{p}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="input-label">Order Type</label>
-                  <select className="input" value={filterType} onChange={e => setFilterType(e.target.value)}
+                  <label className="input-label" htmlFor="sales-order-type">Order Type</label>
+                  <select id="sales-order-type" className="input" value={filterType} onChange={e => { setFilterType(e.target.value); setPageNumber(1); }}
                     style={{ minWidth: 140 }}>
                     <option value="all">All</option>
                     <option value="dineIn">Dine-in</option>
@@ -406,54 +397,69 @@ export default function SalesTracking() {
                   </select>
                 </div>
                 <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end' }}
-                  onClick={() => { setFilterCashier('all'); setFilterPayment('all'); setFilterType('all'); }}>
+                  onClick={() => { setFilterCashier('all'); setFilterPayment('all'); setFilterType('all'); setPageNumber(1); }}>
                   Clear Filters
                 </button>
               </div>
             )}
 
-            {/* Transaction Table — Desktop */}
-            <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
-              <div className="table-wrapper">
-                <table>
-                  <thead>
-                    <tr>
-                      <th></th><th>Date</th><th>Time</th><th>Receipt</th><th>Cashier</th>
-                      <th>Type</th><th>Payment</th><th>Items</th><th>Total</th>
-                      <th>COGS</th><th>Service</th><th>Profit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredTx.length === 0 ? (
-                      <tr>
-                        <td colSpan={12} style={{ textAlign: 'center', padding: 32, color: 'var(--text-3)' }}>
-                          <AlertCircle size={20} style={{ marginBottom: 6 }} />
-                          <div>No transactions found for this filter.</div>
-                        </td>
-                      </tr>
-                    ) : filteredTx.map(tx => (
-                      <TransactionRow key={tx.id} tx={tx} items={lineItemsMap.get(tx.id) || []} />
-                    ))}
-                  </tbody>
-                </table>
+            <section ref={listRef} aria-label="Sales transactions" style={{ scrollMarginTop: 80 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+                <span role="status" style={{ fontSize: 12, color: 'var(--text-2)' }}>
+                  Showing {pageInfo.from.toLocaleString()}–{pageInfo.to.toLocaleString()} of {pageInfo.total.toLocaleString()} matching transactions
+                </span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-2)' }}>
+                  Per page
+                  <select aria-label="Sales per page" className="input" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPageNumber(1); }} style={{ width: 76 }}>
+                    {[25, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                </label>
               </div>
-            </div>
-
-            {/* Transaction Cards — Mobile */}
-            <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {filteredTx.length === 0 ? (
-                <div className="card" style={{ textAlign: 'center', padding: 24, color: 'var(--text-3)', fontSize: 13 }}>
-                  No transactions found for this filter.
+              {/* Only the active viewport layout is mounted. */}
+              {!isMobile ? <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div className="table-wrapper">
+                  <table aria-label="Sales transactions">
+                    <thead>
+                      <tr>
+                        <th></th><th>Date</th><th>Time</th><th>Receipt</th><th>Cashier</th>
+                        <th>Type</th><th>Payment</th><th>Items</th><th>Total</th>
+                        <th>COGS</th><th>Service</th><th>Profit</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredTx.length === 0 ? (
+                        <tr>
+                          <td colSpan={12} style={{ textAlign: 'center', padding: 32, color: 'var(--text-3)' }}>
+                            <AlertCircle size={20} style={{ marginBottom: 6 }} />
+                            <div>No transactions found for this filter.</div>
+                          </td>
+                        </tr>
+                      ) : pageInfo.items.map(tx => (
+                        <TransactionRow key={tx.id} tx={tx} items={lineItemsMap.get(tx.id) || []} />
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              ) : filteredTx.map(tx => (
-                <TransactionCard key={tx.id} tx={tx} items={lineItemsMap.get(tx.id) || []} />
-              ))}
-            </div>
+              </div> :
 
-            {/* Row count */}
-            <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-3)', padding: '4px 0' }}>
-              Showing {filteredTx.length.toLocaleString()} of {transactions.length.toLocaleString()} transactions
-            </div>
+              <div aria-label="Sales transaction cards" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {filteredTx.length === 0 ? (
+                  <div className="card" style={{ textAlign: 'center', padding: 24, color: 'var(--text-3)', fontSize: 13 }}>
+                    No transactions found for this filter.
+                  </div>
+                ) : pageInfo.items.map(tx => (
+                  <TransactionCard key={tx.id} tx={tx} items={lineItemsMap.get(tx.id) || []} />
+                ))}
+              </div>}
+
+              <nav aria-label="Sales pages" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '14px 0 4px' }}>
+                <button className="btn btn-ghost btn-sm" disabled={pageInfo.page === 1} onClick={() => changePage(1)} aria-label="First sales page">First</button>
+                <button className="btn btn-ghost btn-sm" disabled={pageInfo.page === 1} onClick={() => changePage(pageInfo.page - 1)} aria-label="Previous sales page">Previous</button>
+                <span style={{ fontSize: 12, color: 'var(--text-2)' }}>Page {pageInfo.page.toLocaleString()} of {pageInfo.pageCount.toLocaleString()}</span>
+                <button className="btn btn-ghost btn-sm" disabled={pageInfo.page === pageInfo.pageCount} onClick={() => changePage(pageInfo.page + 1)} aria-label="Next sales page">Next</button>
+                <button className="btn btn-ghost btn-sm" disabled={pageInfo.page === pageInfo.pageCount} onClick={() => changePage(pageInfo.pageCount)} aria-label="Last sales page">Last</button>
+              </nav>
+            </section>
           </>
         )}
       </div>

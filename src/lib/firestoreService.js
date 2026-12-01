@@ -1,5 +1,10 @@
-import { firestoreDb } from './firebase';
-import { doc, getDoc, setDoc, writeBatch, onSnapshot } from 'firebase/firestore';
+import { firestoreDb, functions } from './firebase';
+import { readSalesSnapshot, watchSalesSnapshots } from './salesSync.js';
+import { httpsCallable } from 'firebase/functions';
+import { readWriteLock } from './recordStore';
+import { attendanceInWindow, attendanceRecordWindow } from './historyWindows';
+import { assertWritesReady, captureWriteSession } from './writeSafety';
+import { doc, getDocFromServer, setDoc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
 
 const COLLECTION   = 'app_data';
 const CHUNK_SIZE   = 900;  // ~900 items per chunk ≈ 700-800KB — well within Firestore's 1MB doc limit
@@ -18,82 +23,146 @@ function chunkArray(arr, size) {
 export function subscribeToChunkedMeta(key, onChange, onError) {
   const metaRef = doc(firestoreDb, COLLECTION, `${key}__meta`);
   return onSnapshot(
-    metaRef,
-    (snap) => onChange(snap.exists() ? snap.data() : null),
+    metaRef, { includeMetadataChanges: true },
+    (snap) => { if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) onChange(snap.exists() ? snap.data() : null); },
+    (err) => { if (onError) onError(err); }
+  );
+}
+
+// Watch a single (non-chunked) app_data document. Fires `onChange(items)` only
+// for server-confirmed snapshots — this client's own optimistic local writes
+// (hasPendingWrites) are skipped. Returns an unsubscribe function.
+export function subscribeToDoc(key, onChange, onError) {
+  return onSnapshot(
+    doc(firestoreDb, COLLECTION, key), { includeMetadataChanges: true },
+    (snap) => {
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites || !snap.exists()) return;
+      const data = snap.data();
+      onChange(data.items !== undefined ? data.items : data.data !== undefined ? data.data : data);
+    },
     (err) => { if (onError) onError(err); }
   );
 }
 
 // ─── Read ─────────────────────────────────────────────────────
-export async function getFromFirestore(key) {
+const windowsOverlap = (left, right) => (!right.end || left.start <= right.end) && (!right.start || left.end >= right.start);
+
+export async function getFromFirestore(key, options = {}) {
   try {
     if (CHUNKED_KEYS.has(key)) {
-      const metaSnap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__meta`));
+      const metaSnap = await getDocFromServer(doc(firestoreDb, COLLECTION, `${key}__meta`));
       if (!metaSnap.exists()) return null;
-      const { chunkCount } = metaSnap.data();
-      if (!chunkCount) return [];
-      const snaps = await Promise.all(
-        Array.from({ length: chunkCount }, (_, i) =>
-          getDoc(doc(firestoreDb, COLLECTION, `${key}__chunk_${i}`))
-        )
-      );
+      const { chunkCount, generation } = metaSnap.data();
+      if (!Number.isInteger(chunkCount) || chunkCount < 0) throw new Error('Invalid shared data manifest.');
+      if (!chunkCount) { if (metaSnap.data().total !== 0) throw new Error('Invalid empty data manifest.'); return []; }
+      const window = key === 'staffRecords' && options.window ? options.window : null;
+      const chunkWindows = Array.isArray(metaSnap.data().chunkWindows) && metaSnap.data().chunkWindows.length === chunkCount
+        ? metaSnap.data().chunkWindows : null;
       const items = [];
-      for (const s of snaps) if (s.exists()) items.push(...(s.data().items || []));
+      let verifiedTotal = 0;
+      // Attendance manifests written by current clients include a window and
+      // count for each immutable chunk. Those manifests let a selected pay
+      // period skip unrelated chunks. Legacy manifests are still read safely,
+      // one chunk at a time, and filtered before records enter React state.
+      for (let i = 0; i < chunkCount; i++) {
+        const indexed = chunkWindows?.[i];
+        if (window && indexed && Number.isInteger(indexed.count) && indexed.count >= 0 && !windowsOverlap(indexed, window)) {
+          verifiedTotal += indexed.count;
+          continue;
+        }
+        const snap = await getDocFromServer(doc(firestoreDb, COLLECTION, chunkId(key, i, generation)));
+        if (!snap.exists()) throw new Error('A shared data chunk is missing; reload or review a backup.');
+        const chunkItems = snap.data().items || [];
+        if (indexed && indexed.count !== chunkItems.length) throw new Error('Shared records are incomplete. Reload before saving.');
+        verifiedTotal += chunkItems.length;
+        if (window) items.push(...chunkItems.filter(row => attendanceInWindow(row, window)));
+        else items.push(...chunkItems);
+      }
+      if (metaSnap.data().total !== verifiedTotal) throw new Error('Shared records are incomplete. Reload before saving.');
       return items;
     }
-    const snap = await getDoc(doc(firestoreDb, COLLECTION, key));
+    const snap = await getDocFromServer(doc(firestoreDb, COLLECTION, key));
     if (!snap.exists()) return null;
     const data = snap.data();
-    return data.items !== undefined ? data.items : data.data;
+    return key.endsWith('__meta') ? data : data.items !== undefined ? data.items : data.data;
   } catch (err) {
     console.error(`[Firestore] read failed for "${key}":`, err);
     throw err;
   }
 }
 
+// Read both sales manifests before and after their exact chunk generations.
+// A failed/incomplete read never becomes an empty replacement on screen.
+export function readVerifiedSalesSnapshot(options) {
+  return readSalesSnapshot(async id => {
+    const snap = await getDocFromServer(doc(firestoreDb, COLLECTION, id));
+    return snap.exists() ? snap.data() : null;
+  }, options);
+}
+
+export function subscribeVerifiedSales({ onData, onError, onLoading }) {
+  return watchSalesSnapshots({ subscribeMeta: subscribeToChunkedMeta,
+    readSnapshot: readVerifiedSalesSnapshot, onData, onError, onLoading });
+}
+
 // ─── Write ────────────────────────────────────────────────────
-// Fast path: no blocking pre-reads. Write all chunks + meta directly.
-// Stale chunks (from a previous larger dataset) are harmless — the meta
-// chunkCount is the source of truth on read, so extra chunks are never read.
-export async function saveToFirestore(key, value) {
-  try {
-    if (CHUNKED_KEYS.has(key) && Array.isArray(value)) {
-      const chunks = chunkArray(value, CHUNK_SIZE);
-      const metaRef = doc(firestoreDb, COLLECTION, `${key}__meta`);
+// Shared attendance uses immutable chunk generations and a transaction.
+// The previous complete generation remains available if a new save fails.
+const chunkId = (key, i, generation) => generation ? `${key}__g_${generation}__chunk_${i}` : `${key}__chunk_${i}`;
 
-      // Build batch groups. Firestore writeBatch max = 500 ops.
-      // We group up to 490 chunk-writes per batch.
-      const BATCH_LIMIT = 490;
-      const batchPromises = [];
-      let batch = writeBatch(firestoreDb);
-      let ops = 0;
-
-      for (let i = 0; i < chunks.length; i++) {
-        batch.set(doc(firestoreDb, COLLECTION, `${key}__chunk_${i}`), { items: chunks[i] });
-        ops++;
-        if (ops >= BATCH_LIMIT) {
-          batchPromises.push(batch.commit());
-          batch = writeBatch(firestoreDb);
-          ops = 0;
-        }
+export async function updateSharedData(key, mutate) {
+  const lease = captureWriteSession();
+  if (!['employees', 'staffRecords'].includes(key)) throw new Error('Unsupported shared-data transaction.');
+  const generation = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return runTransaction(firestoreDb, async tx => {
+    assertWritesReady(lease);
+    await readWriteLock(tx);
+    const ref = doc(firestoreDb, COLLECTION, key === 'staffRecords' ? `${key}__meta` : key);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Shared records are missing. Saving is blocked; no defaults will replace them.');
+    let current;
+    let roster = [];
+    if (key === 'staffRecords') {
+      const rosterSnap = await tx.get(doc(firestoreDb, COLLECTION, 'employees'));
+      if (!rosterSnap.exists() || !Array.isArray(rosterSnap.data().items)) throw new Error('Employee records must be verified before saving attendance.');
+      roster = rosterSnap.data().items;
+      const meta = snap.data();
+      if (!Number.isInteger(meta.chunkCount) || meta.chunkCount < 0 || !Number.isInteger(meta.total) || meta.total < 0) throw new Error('Invalid attendance manifest. Saving is blocked.');
+      const snapshots = await Promise.all(Array.from({ length: meta.chunkCount || 0 }, (_, i) => tx.get(doc(firestoreDb, COLLECTION, chunkId(key, i, meta.generation)))));
+      current = snapshots.flatMap(part => {
+        if (!part.exists()) throw new Error('Attendance data is incomplete. Saving is blocked.');
+        return part.data().items || [];
+      });
+      if (current.length !== meta.total) throw new Error('Attendance records are incomplete. Saving is blocked.');
+    } else current = snap.data().items;
+    if (!Array.isArray(current)) throw new Error('Shared records have an invalid format. Saving is blocked.');
+    const next = mutate(current);
+    if (!Array.isArray(next)) throw new Error('Invalid shared-data update.');
+    assertWritesReady(lease);
+    if (key === 'staffRecords') {
+      const chunks = chunkArray(next, CHUNK_SIZE);
+      const chunkWindows = chunks.map(items => {
+        const windows = items.map(attendanceRecordWindow).filter(Boolean);
+        return { count: items.length,
+          start: windows.length ? windows.reduce((value, item) => item.start < value ? item.start : value, windows[0].start) : '',
+          end: windows.length ? windows.reduce((value, item) => item.end > value ? item.end : value, windows[0].end) : '' };
+      });
+      if (chunks.length + roster.length > 440) throw new Error('Attendance dataset is too large for a safe atomic save.');
+      chunks.forEach((items, i) => tx.set(doc(firestoreDb, COLLECTION, chunkId(key, i, generation)), { items }));
+      for (const employee of roster) {
+        const name = employee.attendanceKey || employee.nickname || employee.firstName || employee.name || '';
+        tx.set(doc(firestoreDb, COLLECTION, `attendance_${employee.id}`), { items: next.filter(record => record.staff === name || (record._isSchedule && String(record.empId) === String(employee.id))) });
       }
-      if (ops > 0) batchPromises.push(batch.commit());
+      tx.set(ref, { _writeAt: serverTimestamp(), _writeVersion: (snap.data()._writeVersion || 0) + 1, generation, chunkCount: chunks.length, chunkWindows, total: next.length, updatedAt: Date.now() });
+    } else tx.set(ref, { items: next, _writeAt: serverTimestamp(), _writeVersion: (snap.data()._writeVersion || 0) + 1 });
+    return next;
+  });
+}
 
-      // Write ALL chunks first; only then update meta. Meta (chunkCount/total) is
-      // the source of truth on read, so writing it last means a partial chunk
-      // failure never points meta at half-written data — the previous consistent
-      // dataset stays readable and the new chunks are recoverable.
-      await Promise.all(batchPromises);
-      await setDoc(metaRef, { chunkCount: chunks.length, total: value.length, updatedAt: Date.now() });
-      return;
-    }
-
-    // Small data — single document
-    const payload = Array.isArray(value) ? { items: value } : { data: value };
-    await setDoc(doc(firestoreDb, COLLECTION, key), payload);
-  } catch (err) {
-    throw err;
-  }
+export async function saveToFirestore(key, value) {
+  assertWritesReady();
+  if (key === 'staffRecords') return updateSharedData(key, () => value);
+  throw new Error('Whole-dataset writes are disabled. Use the verified import or restore workflow.');
 }
 
 // ─── Orphaned chunk recovery (READ-ONLY) ───────────────────────
@@ -111,7 +180,7 @@ export async function saveToFirestore(key, value) {
 export async function recoverOrphanedChunks(key) {
   if (!CHUNKED_KEYS.has(key)) return null;
   try {
-    const metaSnap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__meta`));
+    const metaSnap = await getDocFromServer(doc(firestoreDb, COLLECTION, `${key}__meta`));
     const declaredTotal = metaSnap.exists() ? (metaSnap.data().total || 0) : 0;
 
     // Scan chunks — allow gaps (up to 5 consecutive misses) in case
@@ -122,7 +191,7 @@ export async function recoverOrphanedChunks(key) {
     let orphanCount = 0;
     let consecutiveMisses = 0;
     for (let i = 0; i < MAX_SCAN; i++) {
-      const snap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__chunk_${i}`));
+      const snap = await getDocFromServer(doc(firestoreDb, COLLECTION, `${key}__chunk_${i}`));
       if (!snap.exists()) {
         consecutiveMisses++;
         if (consecutiveMisses >= MAX_CONSECUTIVE_MISSES) break;
@@ -160,7 +229,7 @@ export async function recoverFromAttendanceCopies(employeeIds) {
     const foundIds = [];
     for (const id of employeeIds) {
       try {
-        const snap = await getDoc(doc(firestoreDb, COLLECTION, `attendance_${id}`));
+        const snap = await getDocFromServer(doc(firestoreDb, COLLECTION, `attendance_${id}`));
         if (!snap.exists()) continue;
         const data = snap.data();
         const items = data?.items || [];
@@ -190,65 +259,19 @@ export async function recoverFromAttendanceCopies(employeeIds) {
 //   2. Find the last partial chunk (if any), read it to merge with new items
 //   3. Append new chunks starting AFTER the existing data
 //   4. Update meta with the new total
-export async function appendToFirestore(key, _ignoredExistingCount, newItems) {
-  if (!CHUNKED_KEYS.has(key) || !Array.isArray(newItems) || !newItems.length) return;
-
-  try {
-    // ── Read the REAL existing count from Firestore meta ──
-    const metaSnap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__meta`));
-    const realExistingCount = metaSnap.exists() ? (metaSnap.data().total || 0) : 0;
-
-    const firstAffectedChunk = Math.floor(realExistingCount / CHUNK_SIZE);
-    const offsetInChunk      = realExistingCount % CHUNK_SIZE;
-
-    // Read the partial last chunk (if Firestore has one) so we can append into it
-    let partialChunkItems = [];
-    if (offsetInChunk > 0) {
-      const snap = await getDoc(doc(firestoreDb, COLLECTION, `${key}__chunk_${firstAffectedChunk}`));
-      if (snap.exists()) {
-        partialChunkItems = snap.data().items || [];
-        // Defensive: trim to offsetInChunk in case the chunk had stale extra items
-        if (partialChunkItems.length > offsetInChunk) {
-          partialChunkItems = partialChunkItems.slice(0, offsetInChunk);
-        }
-      }
-    }
-
-    const dataToWrite = [...partialChunkItems, ...newItems];
-    const newChunks   = chunkArray(dataToWrite, CHUNK_SIZE);
-
-    const totalItems  = realExistingCount + newItems.length;
-    const totalChunks = firstAffectedChunk + newChunks.length;
-
-    const BATCH_LIMIT  = 490;
-    const batchPromises = [];
-    let batch = writeBatch(firestoreDb);
-    let ops   = 0;
-
-    for (let i = 0; i < newChunks.length; i++) {
-      const chunkIndex = firstAffectedChunk + i;
-      batch.set(doc(firestoreDb, COLLECTION, `${key}__chunk_${chunkIndex}`), { items: newChunks[i] });
-      ops++;
-      if (ops >= BATCH_LIMIT) {
-        batchPromises.push(batch.commit());
-        batch = writeBatch(firestoreDb);
-        ops = 0;
-      }
-    }
-    if (ops > 0) batchPromises.push(batch.commit());
-
-    // Commit all chunk writes first, then bump meta last — a partial chunk
-    // failure leaves meta (the read source of truth) pointing at the prior
-    // consistent total rather than at half-written new chunks.
-    await Promise.all(batchPromises);
-    await setDoc(doc(firestoreDb, COLLECTION, `${key}__meta`), {
-      chunkCount: totalChunks,
-      total:      totalItems,
-      updatedAt:  Date.now(),
-    });
-
-    return totalItems;
-  } catch (err) {
-    throw err;
+// No split append API: a sale and its details are one import operation.
+export async function importSalesAtomically(transactions, lineItems) {
+  const lease = captureWriteSession();
+  const importId = crypto.randomUUID();
+  const { chunkBackupItems } = await import('./backupSchema');
+  const parts = [...chunkBackupItems(transactions).map(items => ({ section: 'transactions', items })),
+    ...chunkBackupItems(lineItems).map(items => ({ section: 'lineItems', items }))];
+  for (let i = 0; i < parts.length; i++) {
+    assertWritesReady(lease);
+    await setDoc(doc(firestoreDb, 'import_staging', `${importId}__${i}`), { ...parts[i], uid: lease.uid });
   }
+  assertWritesReady(lease);
+  const response = await httpsCallable(functions, 'safeDataOperation', { timeout: 540000 })({ action: 'importSales', importId, chunks: parts.length });
+  assertWritesReady(lease);
+  return response.data;
 }

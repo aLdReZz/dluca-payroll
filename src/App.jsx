@@ -1,3 +1,5 @@
+import { subscribeSaves, getSaveStatus } from './lib/saveStatus';
+import UnsavedChangesGuard from './components/UnsavedChangesGuard';
 import React, { useState, useEffect, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { LayoutDashboard, BarChart2, Users, CreditCard, BookOpen, CalendarCheck, FileText, UserCircle, MoreHorizontal, Package, Tag, ShoppingCart, DollarSign, ArrowLeftRight, TrendingUp, ListTree, Settings, Download, CheckCircle2 } from 'lucide-react';
@@ -5,6 +7,7 @@ import Sidebar from './components/Sidebar';
 import FloatingBottomNav from './components/FloatingBottomNav';
 import MoreGrid from './components/MoreGrid';
 import NotAuthorizedScreen from './components/NotAuthorizedScreen';
+import RouteLoading from './components/RouteLoading';
 import { useAuth } from './context/AuthContext';
 import { useApp } from './context/AppContext';
 import { useUserRole } from './context/UserRoleContext';
@@ -29,12 +32,7 @@ const BankRegister           = React.lazy(() => import('./pages/BankRegister'));
 const Reconcile              = React.lazy(() => import('./pages/Reconcile'));
 const BackupRestore          = React.lazy(() => import('./pages/BackupRestore'));
 
-// Subtle inline skeleton for page transitions
-const PageLoading = () => (
-  <div className="page-loading">
-    <div className="page-loading-bar" />
-  </div>
-);
+const PageLoading = RouteLoading;
 
 // ─── Error Boundary — prevents blank page on render crash ────
 class ErrorBoundary extends React.Component {
@@ -163,7 +161,7 @@ const Placeholder = ({ name }) => (
       <div className="card" style={{ textAlign: 'center', padding: 64 }}>
         <div style={{ fontSize: 40, marginBottom: 12 }}>🚧</div>
         <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>{name}</div>
-        <div style={{ color: 'var(--text-2)', fontSize: 13 }}>This page is coming soon.</div>
+        <div style={{ color: 'var(--text-2)', fontSize: 13 }}>Not available yet. Purchase requests cannot be entered or saved on this page.</div>
       </div>
     </div>
   </div>
@@ -172,19 +170,16 @@ const Placeholder = ({ name }) => (
 // Global banner shown when a Firestore save has failed all retries — so a failed
 // write is never mistaken for a successful one. Auto-clears on the next save.
 function SaveErrorBanner() {
-  const { saveError } = useApp();
-  if (!saveError) return null;
-  return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, right: 0, zIndex: 1500,
-      background: '#f08080', color: '#3a0d0d',
-      padding: 'calc(env(safe-area-inset-top, 0px) + 8px) 16px 8px',
-      fontSize: 12.5, fontWeight: 700, textAlign: 'center',
-      boxShadow: '0 2px 12px rgba(0,0,0,0.35)',
-    }}>
-      ⚠ Couldn't save your latest changes — check your connection. We'll retry automatically.
-    </div>
-  );
+  const { saveError, dismissSaveErrors } = useApp();
+  const [status, setStatus] = useState(getSaveStatus);
+  useEffect(() => subscribeSaves(() => setStatus(getSaveStatus())), []);
+  if (!saveError && !status.pending && !status.unsaved && !status.errors.length) return null;
+  const failed = saveError || !!status.errors.length;
+  return <div role={failed ? 'alert' : 'status'} style={{ position: 'fixed', bottom: 84, right: 16, maxWidth: 460, zIndex: 1500,
+    background: 'var(--surface-2)', color: 'var(--text-1)', border: `1px solid ${failed ? 'var(--red)' : 'var(--border)'}`, padding: '10px 14px', borderRadius: 10, fontSize: 12 }}>
+    {failed ? `Save needs attention. ${status.errors[0] || 'Keep this page open, check the changed record and retry.'}` : status.pending ? 'Saving changes to the server…' : 'Unsaved changes — keep this page open until saved.'}
+    {failed && <button type="button" className="btn btn-ghost btn-sm" onClick={dismissSaveErrors}>Dismiss after reviewing</button>}
+  </div>;
 }
 
 const OWNER_BOTTOM_NAV = [
@@ -257,38 +252,13 @@ function StaffRoutes() {
 function ProtectedApp() {
   const { user } = useAuth();
   const { role, roleLoading, isStaff } = useUserRole();
+  const { routeLoading } = useApp();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Close the More grid whenever the route changes (e.g. tapping a quick tab).
   useEffect(() => { setMoreOpen(false); }, [location.pathname]);
-
-  // Preload only the chunks this role can actually reach, so navigation is
-  // instant without staff downloading owner-only pages (and vice versa).
-  useEffect(() => {
-    const id = setTimeout(() => {
-      if (isStaff) {
-        import('./pages/MyAttendance');
-        import('./pages/MyPayslips');
-        import('./pages/MyProfile');
-      } else {
-        import('./pages/Dashboard');
-        import('./pages/SalesTracking');
-        import('./pages/Attendance');
-        import('./pages/Payroll');
-        import('./pages/UserManagement');
-        import('./pages/Pricelist');
-        import('./pages/StockSupplies');
-        import('./pages/Costing');
-        import('./pages/AccountingTransactions');
-        import('./pages/AccountingPnL');
-        import('./pages/AccountingAccounts');
-        import('./pages/BankRegister');
-      }
-    }, 1000);
-    return () => clearTimeout(id);
-  }, [isStaff]);
 
   if (!user) return <Navigate to="/login" replace />;
   if (roleLoading) return <SplashScreen />;
@@ -310,7 +280,7 @@ function ProtectedApp() {
 
       <main className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
         <div className="route-fade" key={location.pathname}>
-          {isStaff ? <StaffRoutes /> : <OwnerRoutes />}
+          {routeLoading ? <PageLoading /> : isStaff ? <StaffRoutes /> : <OwnerRoutes />}
         </div>
       </main>
 
@@ -320,18 +290,45 @@ function ProtectedApp() {
   );
 }
 
-export default function App() {
+function AppContent() {
   const { user, loading: authLoading } = useAuth();
-  const { loading: dataLoading } = useApp();
+  const { loading: dataLoading, dataLoadError, sessionVerified } = useApp();
+  const { roleError, isOwner } = useUserRole();
+  const [recoveryMessage, setRecoveryMessage] = useState('');
+  async function checkInterruptedOperation() {
+    setRecoveryMessage('Checking…');
+    try { const { recoverInterruptedOperation } = await import('./lib/backupService'); const result = await recoverInterruptedOperation(); setRecoveryMessage(result.message); }
+    catch (error) { setRecoveryMessage(error.message); }
+  }
+  const { signOut } = useAuth();
 
-  if (authLoading || (user && dataLoading)) return <SplashScreen />;
+  const protection = user && (dataLoadError || roleError) ? (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+      <div role="alert" style={{ maxWidth: 480 }}>
+        <h2 style={{ fontWeight: 500 }}>Records are protected</h2>
+        <p>{dataLoadError || roleError}</p>
+        {isOwner && <><button className="btn btn-ghost" onClick={checkInterruptedOperation}>Check interrupted backup / restore</button>{recoveryMessage && <p>{recoveryMessage}</p>}</>}
+        <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>Reconnect and reload</button>
+          <button className="btn btn-secondary" onClick={signOut}>Sign out</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+  if (protection && !sessionVerified) return protection;
+
+  if (authLoading || (user && dataLoading && !sessionVerified)) return <SplashScreen />;
 
   return (
-    <ErrorBoundary>
+    <><div style={{ position: 'relative', zIndex: 1600 }}>{protection && <div role="alert" style={{ position: 'fixed', top: 12, right: 16, maxWidth: 520, padding: 14, background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10 }}><strong>Saving paused</strong><p style={{ fontSize: 12 }}>{dataLoadError || roleError} Keep unsaved forms open.</p>{isOwner && <button className="btn btn-ghost btn-sm" onClick={checkInterruptedOperation}>Check interrupted operation</button>}{recoveryMessage && <p>{recoveryMessage}</p>}</div>}</div><ErrorBoundary>
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/*"     element={<ProtectedApp />} />
       </Routes>
-    </ErrorBoundary>
+    </ErrorBoundary></>
   );
+}
+
+export default function App() {
+  return <><UnsavedChangesGuard /><AppContent /></>;
 }

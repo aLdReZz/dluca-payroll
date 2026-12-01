@@ -1,290 +1,168 @@
-import React, { useState, useMemo } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronRight, Plus, X } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
 import { useApp } from '../context/AppContext';
+import ListPagination from '../components/ListPagination';
+import { getListPage } from '../lib/listPagination';
+import { selectReportLines, filterReportLines, sumReportCents } from '../lib/reportDetails';
 import DateRangePicker from '../components/DateRangePicker';
-import { format, parseISO, startOfMonth, endOfMonth } from 'date-fns';
-import { accountTypeForName } from '../lib/accounts';
+import AccountingEntryEditor from '../components/AccountingEntryEditor';
+import { buildProfitLoss, buildProfitLossHierarchy, MONEY_ACCOUNTS, PNL_TYPES, validEntryDate } from '../lib/profitLoss';
+import { getDateRange } from '../lib/utils';
+import '../components/accounting.css';
+import './AccountingPnL.css';
+import { planSalesCategories } from '../lib/salesCategories';
 
-function peso(n) {
-  return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const peso = cents => '₱' + (cents / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sectionLabels = { Revenue: 'Income', 'Operating Expense': 'Expenses' };
+const sectionLabel = type => sectionLabels[type] || type;
+
+function Detail({ selection, lines, start, end, onClose, onEdit }) {
+  const dialog = useRef(null);
+  const [search, setSearch] = useState('');
+  useEffect(() => { const element = dialog.current; element.showModal(); return () => element.close(); }, []);
+  const [page, setPage] = useState(1);
+  const filtered = useMemo(() => filterReportLines(lines, search), [lines, search]);
+  const pagination = getListPage(filtered, page);
+  const reportTotal = useMemo(() => sumReportCents(lines), [lines]);
+  const matchingTotal = useMemo(() => sumReportCents(filtered), [filtered]);
+  const tableWrap = useRef(null);
+  function changePage(next) { setPage(next); tableWrap.current?.scrollTo({ top: 0 }); }
+  return createPortal(<dialog ref={dialog} className="accounting-dialog pnl-detail-dialog" aria-labelledby="pnl-detail-title" onCancel={e => { e.preventDefault(); onClose(); }}>
+    <div className="accounting-dialog-header"><div><h2 id="pnl-detail-title">{selection.title}</h2><p>{start || 'Beginning'} – {end || 'Latest entry'} · {lines.length} transactions</p></div><button className="accounting-icon-button" aria-label="Close transaction details" onClick={onClose}><X size={20} /></button></div>
+    <div className="pnl-detail-toolbar"><input aria-label="Search report transactions" placeholder="Search payee, memo or category" value={search} onChange={e => { setSearch(e.target.value); changePage(1); }} /><strong>{selection.kind === 'review' ? 'Net money movement' : 'Report total'}: {peso(reportTotal)}</strong></div>
+    <div className="pnl-table-wrap" ref={tableWrap}><table className="pnl-detail-table"><thead><tr><th>Date</th><th>Transaction</th><th className="optional-column">Account</th><th className="amount">{selection.kind === 'review' ? 'Money movement' : 'Report amount'}</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+      {pagination.rows.map(line => <tr key={line.entry.id}><td>{line.entry.date || 'Missing date'}</td><td><button className="pnl-link" onClick={() => onEdit(line.entry)}>{line.entry.payee || line.entry.description || 'Transaction'}</button>{line.entry.payee && line.entry.description && line.entry.description.trim() !== line.entry.payee.trim() && <small>{line.entry.description}</small>}</td><td className="optional-column">{MONEY_ACCOUNTS.find(a => a.value === line.entry.account)?.label || line.entry.account}</td><td className="amount">{Number.isFinite(line.cents) ? peso(line.cents) : 'Invalid amount'}</td><td><button className="accounting-button" onClick={() => onEdit(line.entry)} aria-label={`Edit ${line.entry.payee || 'transaction'} on ${line.entry.date}`}>Edit</button></td></tr>)}
+      {!filtered.length && <tr><td colSpan={5}>{search.trim() ? 'No transactions match your search.' : 'No transactions remain in this category for the selected dates.'}</td></tr>}
+    </tbody></table></div>
+    <ListPagination pagination={pagination} onPageChange={changePage} label="Report transactions" />
+    <div className="accounting-dialog-actions"><span style={{ marginRight: 'auto', fontSize: 12 }}>{filtered.length.toLocaleString()} matching · Matching total: {peso(matchingTotal)}</span><button className="accounting-button" onClick={onClose}>Back to P&amp;L</button></div>
+  </dialog>, document.body);
 }
 
-function pctStr(part, total) {
-  if (!total) return '';
-  return `(${(part / total * 100).toFixed(1)}%)`;
+// Keep rows mounted so reversing a transition midway stays smooth. Hidden
+// descendants are inert immediately, even while their closing animation runs.
+function CategoryRow({ visible, parent = false, label, amount }) {
+  return <tr className={`pnl-statement-category pnl-animated-row${parent ? ' pnl-statement-parent' : ''}`} data-visible={visible} aria-hidden={!visible} inert={!visible}>
+    <th scope="row"><div className="pnl-row-reveal"><div className="pnl-row-clip"><div className="pnl-row-content">{label}</div></div></div></th>
+    <td><div className="pnl-row-reveal"><div className="pnl-row-clip"><div className="pnl-row-content">{amount}</div></div></div></td>
+  </tr>;
 }
 
-// ─── P&L line row ─────────────────────────────────────────────────
-function Row({ label, value, indent = 0, bold = false, topBorder = false, valueColor, sub, expandable, expanded, onToggle, children }) {
-  const color = valueColor || 'var(--text-1)';
-  return (
-    <>
-      <div
-        onClick={expandable ? onToggle : undefined}
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: `${bold ? 14 : 11}px 24px`,
-          paddingLeft: 24 + indent * 18,
-          borderTop: topBorder ? (bold ? '2px solid var(--border)' : '1px solid var(--border)') : undefined,
-          background: bold && indent === 0 ? 'rgba(255,255,255,0.025)' : undefined,
-          cursor: expandable ? 'pointer' : undefined,
-        }}
-        className={expandable ? 'pnl-hover' : ''}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {expandable && <span style={{ color: 'var(--text-3)', display: 'flex' }}>{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>}
-          <span style={{ fontSize: 13, fontWeight: bold ? 700 : 400, color: indent > 0 ? 'var(--text-2)' : 'var(--text-1)' }}>{label}</span>
-          {sub && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{sub}</span>}
-        </div>
-        <span style={{ fontSize: bold ? 14 : 13, fontWeight: bold ? 700 : 500, color, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.3px' }}>
-          {value === null ? '—' : peso(value)}
-        </span>
-      </div>
-      {expandable && expanded && children}
-    </>
-  );
-}
-
-function SectionLabel({ label }) {
-  return (
-    <div style={{
-      padding: '10px 24px 4px', fontSize: 10, fontWeight: 700,
-      color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.1em',
-      borderTop: '1px solid var(--border)',
-    }}>{label}</div>
-  );
-}
-
-function KPI({ label, value, color, note }) {
-  return (
-    <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '16px 20px', flex: 1, minWidth: 130 }}>
-      <div style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 800, color, letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-      {note && <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 3 }}>{note}</div>}
-    </div>
-  );
-}
-
-// ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingPnL() {
-  const { transactions, ledgerEntries, chartOfAccounts, loading } = useApp();
+  const { ledgerEntries, chartOfAccounts, loading, accountingLoading, accountingError, addLedgerEntry, updateLedgerEntry, reconciliations, groupRestaurantSales } = useApp();
+  const [groupingSales,setGroupingSales] = useState(false);
+  const salesSetup = useMemo(()=>planSalesCategories(ledgerEntries,chartOfAccounts),[ledgerEntries,chartOfAccounts]);
+  async function simplifySales() {
+    setGroupingSales(true);
+    try { const result=await groupRestaurantSales(); setMessage(result.verified?'Restaurant sales grouped. All amounts and balances verified unchanged.':'Sales grouping saved; check current totals.'); }
+    catch(error) { setMessage(error.message); }
+    finally { setGroupingSales(false); }
+  }
+  const [params, setParams] = useSearchParams();
+  const initialStart = params.get('start') || '';
+  const initialEnd = params.get('end') || '';
+  const initialAllDates = params.get('all') === '1';
+  const hasInitialPeriod = validEntryDate(initialStart) && validEntryDate(initialEnd) && initialStart <= initialEnd;
+  const [rangeKey, setRangeKey] = useState(initialAllDates ? 'all_dates' : hasInitialPeriod ? 'custom' : 'this_month');
+  const [customStart, setCustomStart] = useState(hasInitialPeriod ? initialStart : '');
+  const [customEnd, setCustomEnd] = useState(hasInitialPeriod ? initialEnd : '');
+  const range = getDateRange(rangeKey, customStart, customEnd);
+  const start = !range.allDates && range.start ? format(range.start, 'yyyy-MM-dd') : '';
+  const end = !range.allDates && range.end ? format(range.end, 'yyyy-MM-dd') : '';
+  const report = useMemo(() => buildProfitLoss(ledgerEntries, chartOfAccounts, { start, end }), [ledgerEntries, chartOfAccounts, start, end]);
+  const hierarchy = useMemo(() => new Map(report.groups.map(group => [group.type, buildProfitLossHierarchy(group)])), [report]);
+  // Apply the default to groups that arrive after the Firestore subscription loads.
+  const [expansion, setExpansion] = useState({ defaultCollapsed: true, exceptions: [] });
+  const isCollapsed = key => expansion.defaultCollapsed !== expansion.exceptions.includes(key);
+  const [selection, setSelection] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [message, setMessage] = useState('');
+  const dateLabel = range.allDates ? 'All dates' : `${start ? format(parseISO(start), 'd MMM yyyy') : 'Beginning'} – ${end ? format(parseISO(end), 'd MMM yyyy') : 'Latest entry'}`;
+  const detailLines = useMemo(() => selectReportLines(report, selection), [report, selection]);
 
-  const defaultStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
-  const defaultEnd   = format(endOfMonth(new Date()), 'yyyy-MM-dd');
-  const [dStart, setDStart] = useState(defaultStart);
-  const [dEnd,   setDEnd]   = useState(defaultEnd);
+  function changeRange(key, nextStart, nextEnd) {
+    const selected = getDateRange(key, nextStart || '', nextEnd || '');
+    setRangeKey(key); setCustomStart(nextStart || ''); setCustomEnd(nextEnd || ''); setSelection(null);
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (!selected.allDates && selected.start && selected.end) {
+        next.set('start', format(selected.start, 'yyyy-MM-dd'));
+        next.set('end', format(selected.end, 'yyyy-MM-dd'));
+        next.delete('all');
+      } else { next.delete('start'); next.delete('end'); next.set('all', '1'); }
+      return next;
+    }, { replace: true });
+  }
 
-  const [posOpen,    setPosOpen]    = useState(false);
-  const [cogsOpen,   setCogsOpen]   = useState(true);
-  const [opexOpen,   setOpexOpen]   = useState(true);
-  const [otherIncOpen, setOtherIncOpen] = useState(true);
-  const [otherExpOpen, setOtherExpOpen] = useState(true);
-
-  // ─── POS sales (Utak CSV) ────────────────────────────────────
-  const filteredTx = useMemo(() =>
-    (transactions || []).filter(t => t.date && t.date >= dStart && t.date <= dEnd),
-    [transactions, dStart, dEnd]
-  );
-  const posSales      = filteredTx.reduce((s, t) => s + (t.total || 0), 0);
-  const posServiceChg = filteredTx.reduce((s, t) => s + (t.serviceAmount || 0), 0);
-  const posCogs       = filteredTx.reduce((s, t) => s + (t.totalCost || 0), 0);
-  const posNetSales   = posSales - posServiceChg;
-
-  // ─── Ledger entries filtered (exclude transfers) ─────────────
-  const filteredLedger = useMemo(() =>
-    (ledgerEntries || []).filter(e => e.date >= dStart && e.date <= dEnd && e.type !== 'transfer'),
-    [ledgerEntries, dStart, dEnd]
-  );
-
-  // ─── Group ledger entries by ACCOUNT TYPE (from Chart of Accounts) ──
-  const groups = useMemo(() => {
-    const g = {}; // accountType -> { total, byCat: {category: amount} }
-    filteredLedger.forEach(e => {
-      const t = accountTypeForName(chartOfAccounts, e.category);
-      if (!g[t]) g[t] = { total: 0, byCat: {} };
-      g[t].total += e.amount;
-      g[t].byCat[e.category] = (g[t].byCat[e.category] || 0) + e.amount;
+  async function save(entry) {
+    if (editing?.id) {
+      const current = ledgerEntries.find(e => e.id === editing.id);
+      if (!current) throw new Error('This entry was removed. Close the editor and refresh the list.');
+      if (current.updatedAt !== editing.updatedAt) throw new Error('This entry changed while you were editing. Close and reopen it to use the latest version.');
+    }
+    const result = entry.id ? await updateLedgerEntry(entry.id, entry) : await addLedgerEntry(entry);
+    if (result !== false) setMessage('Transaction saved. Report totals update automatically.');
+    return result;
+  }
+  function toggle(key) {
+    setExpansion(previous => ({ ...previous, exceptions: previous.exceptions.includes(key) ? previous.exceptions.filter(item => item !== key) : [...previous.exceptions, key] }));
+  }
+  function categoryRows(nodes, type, depth = 0, visible = true) {
+    return nodes.flatMap(node => {
+      const hasChildren = node.children.length > 0;
+      const nodeCollapsed = isCollapsed(node.key);
+      const open = () => setSelection({ title: node.path.join(' › '), categories: node.categories, types: [type] });
+      const row = <CategoryRow key={node.key} visible={visible} parent={hasChildren}
+        label={<div className="pnl-tree-label" style={{ '--pnl-depth': depth }}>
+          {hasChildren ? <button className="pnl-tree-toggle" aria-label={`${nodeCollapsed ? 'Expand' : 'Collapse'} ${node.path.join(' › ')}`} aria-expanded={!nodeCollapsed} onClick={() => toggle(node.key)}><ChevronRight size={14} /><span>{node.label}</span></button> : <><span className="pnl-tree-spacer" /><span>{node.label}</span></>}
+        </div>}
+        amount={<button className="pnl-link" aria-label={`View ${node.path.join(' › ')} transactions`} onClick={open}>{peso(node.cents)}</button>} />;
+      if (!hasChildren) return [row];
+      const childrenVisible = visible && !nodeCollapsed;
+      const openDirect = () => setSelection({ title: `${node.path.join(' › ')} · Direct entries`, categories: node.ownCategories, types: [type] });
+      const direct = node.ownCategories.length ? <CategoryRow key={`${node.key}-direct`} visible={childrenVisible}
+        label={<div className="pnl-tree-label" style={{ '--pnl-depth': depth + 1 }}><span className="pnl-tree-spacer" /><span>Direct entries</span></div>}
+        amount={<button className="pnl-link" aria-label={`View ${node.path.join(' › ')} direct entries`} onClick={openDirect}>{peso(node.ownCents)}</button>} /> : null;
+      return [row, direct, ...categoryRows(node.children, type, depth + 1, childrenVisible)];
     });
-    return g;
-  }, [filteredLedger, chartOfAccounts]);
-
-  const get = (type) => groups[type] || { total: 0, byCat: {} };
-  const revenueG    = get('Revenue');
-  const otherIncG   = get('Other Income');
-  const cogsG       = get('Cost of Goods Sold');
-  const opexG       = get('Operating Expense');
-  const otherExpG   = get('Other Expense');
-
-  // ─── Totals (standard P&L structure) ─────────────────────────
-  const totalRevenue  = posNetSales + revenueG.total;       // operating revenue, net of service charge
-  const totalCogs     = posCogs + cogsG.total;
-  const grossProfit   = totalRevenue - totalCogs;
-  const operatingProfit = grossProfit - opexG.total;
-  const netProfit     = operatingProfit + otherIncG.total - otherExpG.total;
-
-  const grossMargin = totalRevenue ? (grossProfit / totalRevenue * 100).toFixed(1) : null;
-  const netMargin   = totalRevenue ? (netProfit   / totalRevenue * 100).toFixed(1) : null;
-
-  const noPosData    = filteredTx.length === 0;
-  const noLedgerData = filteredLedger.length === 0;
-
-  const sortCats = (byCat) => Object.entries(byCat).sort((a, b) => b[1] - a[1]);
-
-  if (loading) return (
-    <div>
-      <div className="page-header">
-        <div>
-          <div className="page-title">Profit &amp; Loss</div>
-          <div className="page-subtitle">Loading…</div>
-        </div>
-      </div>
-      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 60, borderRadius: 'var(--radius)' }} />)}
-      </div>
+  }
+  function totalRow(label, cents, types, profit = false, emphasis = false) {
+    const open = () => setSelection({ title: label, types, profit });
+    return <tr key={label} className={`pnl-statement-total${emphasis ? ' pnl-statement-profit' : ''}`}><th scope="row">{label}</th><td><button className="pnl-link" aria-label={`View ${label} transactions`} onClick={open}>{peso(cents)}</button></td></tr>;
+  }
+  if (accountingError) return <div className="page-body" role="alert">{accountingError}</div>;
+  if (loading || accountingLoading) return <div className="page-body">Loading accounting entries…</div>;
+  return <div>
+    <div className="page-header" style={{ flexWrap: 'wrap', gap: 14 }}><div><div className="page-title">Profit &amp; Loss</div><div className="page-subtitle">Cash basis · {dateLabel}</div></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><DateRangePicker value={rangeKey} customStart={customStart} customEnd={customEnd} onChange={changeRange} /><button className="accounting-button primary" onClick={() => setEditing({ type: 'income' })}><Plus size={15} />Money in</button><button className="accounting-button primary" onClick={() => setEditing({ type: 'expense' })}><Plus size={15} />Money out</button></div>
     </div>
-  );
-
-  return (
-    <div>
-      <div className="page-header">
-        <div>
-          <div className="page-title">Profit &amp; Loss</div>
-          <div className="page-subtitle">{format(parseISO(dStart), 'MMM d')} – {format(parseISO(dEnd), 'MMM d, yyyy')}</div>
-        </div>
-        <DateRangePicker
-          value={dStart === defaultStart && dEnd === defaultEnd ? 'this_month' : 'custom'}
-          customStart={dStart}
-          customEnd={dEnd}
-          onChange={(key, s, e) => {
-            if (key === 'custom' && s && e) { setDStart(s); setDEnd(e); }
-          }}
-        />
-      </div>
-
-      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-        {/* KPIs */}
-        <div className="pnl-kpis" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <KPI label="Total Revenue"  value={peso(totalRevenue)}  color="var(--text-1)" note={`${filteredTx.length} POS txns`} />
-          <KPI label="Gross Profit"   value={peso(grossProfit)}   color={grossProfit >= 0 ? '#34d399' : '#f87171'} note={grossMargin ? `${grossMargin}% margin` : undefined} />
-          <KPI label="Total Expenses" value={peso(totalCogs + opexG.total + otherExpG.total)} color="#f87171" note={`${filteredLedger.filter(e=>e.type==='expense').length} entries`} />
-          <KPI label="Net Profit"     value={peso(netProfit)}     color={netProfit >= 0 ? '#34d399' : '#f87171'} note={netMargin ? `${netMargin}% net margin` : undefined} />
-        </div>
-
-        {/* Warnings */}
-        {(noPosData || noLedgerData) && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {noPosData && (
-              <div style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.2)', borderRadius: 'var(--radius)', padding: '10px 14px', fontSize: 12, color: '#fbbf24', display: 'flex', gap: 8 }}>
-                ⚠️ No POS sales data for this period. Upload a Utak CSV on the Sales page.
-              </div>
-            )}
-            {noLedgerData && (
-              <div style={{ background: 'rgba(96,165,250,0.07)', border: '1px solid rgba(96,165,250,0.15)', borderRadius: 'var(--radius)', padding: '10px 14px', fontSize: 12, color: '#60a5fa', display: 'flex', gap: 8 }}>
-                ℹ️ No manual ledger entries for this period. Add them in Accounting → Transactions.
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* P&L Statement */}
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-
-          <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)' }}>Income Statement</div>
-            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{format(parseISO(dStart), 'MMM d')} – {format(parseISO(dEnd), 'MMM d, yyyy')}</div>
-          </div>
-
-          {/* REVENUE */}
-          <SectionLabel label="Revenue" />
-          <Row label="POS Sales (Cash Register)" value={posNetSales} indent={1}
-            expandable expanded={posOpen} onToggle={() => setPosOpen(v=>!v)}
-            sub={`${filteredTx.length} txns, net of SC`}>
-            <Row label="Gross Sales"     value={posSales}        indent={2} valueColor="var(--text-2)" />
-            <Row label="Service Charge"  value={-posServiceChg}  indent={2} valueColor={posServiceChg ? '#f87171' : 'var(--text-3)'} />
-          </Row>
-          {sortCats(revenueG.byCat).map(([cat, amt]) => (
-            <Row key={cat} label={cat} value={amt} indent={1} valueColor="#34d399" />
-          ))}
-          <Row label="Total Revenue" value={totalRevenue} bold topBorder valueColor="var(--text-1)" />
-
-          {/* COGS */}
-          <SectionLabel label="Cost of Goods Sold" />
-          <Row label="Cost of Goods Sold" value={-totalCogs}
-            valueColor={totalCogs ? '#f87171' : 'var(--text-3)'}
-            expandable={cogsG.total > 0 || posCogs > 0} expanded={cogsOpen} onToggle={() => setCogsOpen(v=>!v)}>
-            {posCogs > 0 && <Row label="POS COGS (from CSV)" value={-posCogs} indent={2} valueColor="#f87171" />}
-            {sortCats(cogsG.byCat).map(([cat, amt]) => (
-              <Row key={cat} label={cat} value={-amt} indent={2} valueColor="#f87171" />
-            ))}
-          </Row>
-          <Row label="Gross Profit" value={grossProfit} bold topBorder
-            valueColor={grossProfit >= 0 ? '#34d399' : '#f87171'}
-            sub={grossMargin ? `${pctStr(grossProfit, totalRevenue)} of revenue` : ''} />
-
-          {/* OPERATING EXPENSES */}
-          <SectionLabel label="Operating Expenses" />
-          <Row label="Operating Expenses" value={-opexG.total}
-            valueColor={opexG.total ? '#f87171' : 'var(--text-3)'}
-            sub={`${Object.keys(opexG.byCat).length} categories`}
-            expandable={opexG.total > 0} expanded={opexOpen} onToggle={() => setOpexOpen(v=>!v)}>
-            {sortCats(opexG.byCat).map(([cat, amt]) => (
-              <Row key={cat} label={cat} value={-amt} indent={2} valueColor="#f87171" />
-            ))}
-          </Row>
-          <Row label="Operating Profit" value={operatingProfit} bold topBorder
-            valueColor={operatingProfit >= 0 ? '#34d399' : '#f87171'} />
-
-          {/* OTHER INCOME */}
-          {otherIncG.total > 0 && (
-            <>
-              <SectionLabel label="Other Income" />
-              <Row label="Other Income" value={otherIncG.total} valueColor="#34d399"
-                expandable expanded={otherIncOpen} onToggle={() => setOtherIncOpen(v=>!v)}>
-                {sortCats(otherIncG.byCat).map(([cat, amt]) => (
-                  <Row key={cat} label={cat} value={amt} indent={2} valueColor="#34d399" />
-                ))}
-              </Row>
-            </>
-          )}
-
-          {/* OTHER EXPENSE */}
-          {otherExpG.total > 0 && (
-            <>
-              <SectionLabel label="Other Expense" />
-              <Row label="Other Expense" value={-otherExpG.total} valueColor="#f87171"
-                expandable expanded={otherExpOpen} onToggle={() => setOtherExpOpen(v=>!v)}>
-                {sortCats(otherExpG.byCat).map(([cat, amt]) => (
-                  <Row key={cat} label={cat} value={-amt} indent={2} valueColor="#f87171" />
-                ))}
-              </Row>
-            </>
-          )}
-
-          {/* NET PROFIT */}
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            padding: '18px 24px', borderTop: '2px solid var(--border)',
-            background: netProfit >= 0 ? 'rgba(52,211,153,0.04)' : 'rgba(248,113,113,0.04)',
-          }}>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-1)' }}>Net Profit</div>
-              {netMargin && <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{netMargin}% net margin</div>}
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: netProfit >= 0 ? '#34d399' : '#f87171', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.5px' }}>
-              {netProfit >= 0 ? '+' : ''}{peso(netProfit)}
-            </div>
-          </div>
-        </div>
-
-        {/* Note */}
-        <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 16px', fontSize: 11, color: 'var(--text-3)', lineHeight: 1.8 }}>
-          Sections are grouped by <strong style={{ color: 'var(--text-2)' }}>account type from your Chart of Accounts</strong>.
-          {' '}POS sales come from Utak CSV; everything else comes from Transactions. Transfers are excluded.
-        </div>
-      </div>
-
-      <style>{`.pnl-hover:hover { background: var(--surface-2) !important; }`}</style>
+    <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {message && <div role="status" className="pnl-report-note">{message}</div>}
+      {!!(salesSetup.categories.length+salesSetup.archive.length+salesSetup.updates.length) && <div className="pnl-report-note">Group restaurant sales into Cash sales, RCBC sales, Grab sales and GCash sales. Cash sales collections will join Cash sales. Amounts and account balances stay the same. <button className="accounting-button" disabled={groupingSales} onClick={simplifySales}>{groupingSales?'Grouping sales…':'Group restaurant sales'}</button></div>}
+      {!(report.lines.length + report.nonPnl.length + report.review.length + report.invalid.length) && <div className="pnl-report-note">No accounting entries for this period. Add Money in or Money out to get started, or choose another date range.</div>}
+      {!!(report.review.length + report.invalid.length) && <div className="accounting-warning"><strong>Provisional report:</strong> {report.review.length + report.invalid.length} entries need review. Unclear payments appear under Uncategorized expenses; unclear receipts and invalid entries stay outside profit until corrected. <button className="pnl-link" onClick={() => setSelection({ title: 'Entries needing review', kind: 'review' })}>Review entries</button></div>}
+      <article className="pnl-statement" aria-label="Profit and loss statement">
+        <header className="pnl-statement-heading"><h1>D’Luca Bistro &amp; Cafe</h1><p>Profit and Loss</p><p>{dateLabel}</p></header>
+        <div className="pnl-tree-actions"><button className="pnl-link" onClick={() => setExpansion({ defaultCollapsed: false, exceptions: [] })}>Expand all</button><button className="pnl-link" onClick={() => setExpansion({ defaultCollapsed: true, exceptions: [] })}>Collapse all</button></div>
+        <table className="pnl-statement-table" aria-label="Profit and loss totals">
+          <colgroup><col /><col className="pnl-amount-column" /></colgroup>
+          <thead><tr><th scope="col"><span className="sr-only">Category</span></th><th scope="col">Total</th></tr></thead>
+          {report.groups.filter(group => group.categories.length || ['Revenue', 'Cost of Goods Sold', 'Operating Expense'].includes(group.type)).map(group => <tbody key={group.type}>
+            <tr className="pnl-statement-section"><th scope="row" colSpan={2}><button className="pnl-statement-toggle" aria-label={`${isCollapsed(group.type) ? 'Expand' : 'Collapse'} ${sectionLabel(group.type)}`} aria-expanded={!isCollapsed(group.type)} onClick={() => toggle(group.type)}><ChevronRight size={14} />{sectionLabel(group.type)}</button></th></tr>
+            {categoryRows(hierarchy.get(group.type), group.type, 0, !isCollapsed(group.type))}
+            {totalRow(`Total ${sectionLabel(group.type)}`, group.cents, [group.type])}
+            {group.type === 'Cost of Goods Sold' && totalRow('Gross Profit', report.grossProfit, ['Revenue', 'Cost of Goods Sold'], true, true)}
+          </tbody>)}
+          <tfoot>{totalRow('Net Income', report.profit, PNL_TYPES, true, true)}</tfoot>
+        </table>
+        <footer className="pnl-statement-footer">Cash basis · PHP · Click a category name to expand or collapse. Click an amount to view transactions.</footer>
+      </article>
+      <details className="pnl-method-note"><summary>About this report</summary><p>{report.lines.length} P&amp;L entries · {report.nonPnl.length} transfers and balance-sheet entries outside profit. Excluded entries have no effect. Sales are counted from accounting entries; UTAK sales are not added again. Ingredient costs use recorded purchases; inventory usage and depreciation require separate adjustments.</p><p>Sales use the full amount collected, including service charge. Recorded salary payments include employees’ service-charge shares and reduce profit once. Payroll calculations do not automatically create accounting payments. Separate service-charge payable entries remain outside profit; match them to the salary records before reclassifying.</p><button className="accounting-button" disabled={groupingSales} onClick={simplifySales}>Check sales grouping</button></details>
     </div>
-  );
+    {selection && <Detail key={JSON.stringify(selection)} selection={selection} lines={detailLines} start={start} end={end} onClose={() => setSelection(null)} onEdit={setEditing} />}
+    {editing && <AccountingEntryEditor key={editing.id || `new-${editing.type}`} entry={editing} accounts={chartOfAccounts} reconciliations={reconciliations} onSave={save} onClose={() => setEditing(null)} />}
+  </div>;
 }

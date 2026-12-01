@@ -1,12 +1,27 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useMemo, startTransition } from 'react';
-import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV, getEmployeeDisplayName, getEmployeeMatchKey, uid } from '../lib/utils';
-import { getFromFirestore, saveToFirestore, appendToFirestore, recoverOrphanedChunks, recoverFromAttendanceCopies, subscribeToChunkedMeta } from '../lib/firestoreService';
-import { subscribeCollection, putRecord, deleteRecord, putMany, deleteMany, commitOps, putById, ensureSeeded, keyToDocId, migrateArrayCollection, migrateMapCollection, migrateArrayKeys } from '../lib/recordStore';
+import { encodeSCMinutes, readSCMinutes, canonicalAttendanceNames } from '../lib/payrollRecords';
+import { createLatestRead } from '../lib/latestRead';
+import { routeDataScope, requiredRecordsReady } from '../lib/dataScope';
+import { reconcileImportedSales } from '../lib/salesImportRefresh';
+import { employeeRateHistory } from '../lib/employeeDefaults';
+import { useLocation } from 'react-router-dom';
+import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, startTransition } from 'react';
+import { getEmployeeDisplayName, getEmployeeMatchKey, uid } from '../lib/identityUtils';
+import { parseTransactionsCSV, parseStaffCSV, parseLegacyAttendanceCSV } from '../lib/csvParsers';
+import { getFromFirestore, saveToFirestore, importSalesAtomically, updateSharedData, subscribeToChunkedMeta, subscribeToDoc, subscribeVerifiedSales, readVerifiedSalesSnapshot } from '../lib/firestoreService';
+import { subscribeCollection, putRecord, deleteRecord, commitOps, putById, keyToDocId, patchRecord, changeStock, readRecord } from '../lib/recordStore';
 import { useAuth } from './AuthContext';
 import { useUserRole } from './UserRoleContext';
 import { logAction } from '../lib/auditService';
 import { DEFAULT_ACCOUNTS } from '../lib/accounts';
+import { validEntryDate, MONEY_ACCOUNTS, validateManualEntry } from '../lib/profitLoss';
+import { ledgerPatch, reconciliationInvalidations, ledgerFingerprint } from '../lib/accountingWrites';
+import { defaultAttendanceWindow, defaultPayrollWindow, defaultPnlWindow, defaultReconcileWindow, filterAttendanceWindow, filterTransactionsWindow, historyWindowKey, validHistoryDate } from '../lib/historyWindows';
 
+import { loadRestaurantSession, mergeChangedAttendance, acknowledgeVersions, mergeEmployees } from '../lib/sessionSafety';
+import { trackSave, beginSave, finishSave, acknowledgeSaveErrors, resetSaveStatus } from '../lib/saveStatus';
+import { setWriteSession, assertWritesReady } from '../lib/writeSafety';
+
+const RECORD_COLLECTIONS = ['expenses', 'incomeEntries', 'ledgerEntries', 'accountSettings', 'reconciliations', 'stockItems', 'stockLogs', 'pricelist', 'recipes', 'chartOfAccounts', 'holidays', 'otApprovals', 'lateForgivenKeys', 'scManualMinutes', 'publishedPayslips'];
 const AppContext = createContext(null);
 
 // ─── Module-level constants (created once, never re-instantiated) ─────────────
@@ -16,39 +31,60 @@ const defaultSchedule = {
   Fri: { isOff: true, in: '', out: '' }, Sat: { isOff: true, in: '', out: '' },
   Sun: { isOff: true, in: '', out: '' },
 };
-const makeRateHistory = (rate) => [{ rate, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
-const makeEmployee = (id, firstName, lastName, role, rate) =>
-  ({ id, firstName, lastName, role, rate, schedule: defaultSchedule, rateHistory: makeRateHistory(rate), email: '', scEnabled: true, scStartDate: '', holidayDays: {} });
-const DEFAULT_EMPLOYEES = [
-  makeEmployee('1', 'Yuri',    '', 'Barista',          53.12),
-  makeEmployee('2', 'Anthony', '', 'Barista',          50.00),
-  makeEmployee('3', 'Jorieza', '', 'Server',           53.00),
-  makeEmployee('4', 'Jiee',    '', 'Server',           50.00),
-  makeEmployee('5', 'Randy',   '', 'Kitchen Staff',    50.00),
-  makeEmployee('6', 'Donnel',  '', 'Kitchen Staff',    53.00),
-  makeEmployee('7', 'Lance',   '', 'Assistant Baker',  50.00),
-  makeEmployee('8', 'Paul',    '', 'Sanitation Staff', 50.00),
-  makeEmployee('9', 'Dons',    '', 'Kitchen Staff',    53.00),
-  makeEmployee('10', 'Khurt',  '', 'Server',           50.00),
-  makeEmployee('11', 'Yesha',  '', 'Server',           50.00),
-];
+// Normalise a stored employee: split legacy `name` into firstName/lastName and
+// fill required fields. Applied to every employees array read from Firestore.
+function migrateEmployee(emp) {
+  const updated = { ...emp };
+  if (!updated.firstName && updated.name) {
+    const parts = updated.name.trim().split(/\s+/);
+    updated.firstName = parts[0] || '';
+    updated.lastName  = parts.slice(1).join(' ') || '';
+  }
+  if (!updated.firstName) updated.firstName = updated.name || '';
+  if (!updated.lastName)  updated.lastName  = '';
+  updated.attendanceKey = emp.attendanceKey || emp.nickname || emp.firstName || emp.name || updated.firstName || '';
+  updated.email = updated.email || '';
+  updated.schedule = updated.schedule || defaultSchedule;
+  updated.rateHistory = employeeRateHistory(updated);
+  updated.scEnabled = updated.scEnabled !== undefined ? updated.scEnabled : true;
+  updated.scStartDate = updated.scStartDate || '';
+  updated.holidayDays = updated.holidayDays || {};
+  return updated;
+}
+
+// ─── Employees three-way merge ────────────────────────────────
+// The employees list is one shared document. Saving this client's whole array
+// used to let a stale device (a tab/phone left open for days) overwrite newer
+// edits from other devices — resurrecting archived staff and dropping new hires.
+// Instead we diff `local` against `base` (the last server state this client
+// saw) to find what THIS client changed, and apply only those changes onto the
+// latest `server` array. Everything this client didn't touch comes from server.
+const sameEmployees = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function AppProvider({ children }) {
-  const [transactions, setTransactions]         = useState([]);
-  const [lineItems, setLineItems]               = useState([]);
+  const [transactions, setTransactionsState]         = useState([]);
+  const [lineItems, setLineItemsState]               = useState([]);
   const [staffRecords, setStaffRecords]         = useState([]);
   const [expenses, setExpenses]                 = useState([]);
   const [incomeEntries, setIncomeEntries]       = useState([]);
   const [ledgerEntries, setLedgerEntries]       = useState([]);
+  const [accountingRead, setAccountingRead] = useState({ uid: '', scope: '', window: '', ready: [], error: '' });
+  const [attendanceRead, setAttendanceRead] = useState({ uid: '', window: '', ready: false });
+  const [salesRead, setSalesRead] = useState({ uid: '', ready: false });
+  const [payslipsRead, setPayslipsRead] = useState({ uid: '', ready: false });
   const [accountSettings, setAccountSettings]   = useState([]);
   const [reconciliations, setReconciliations]   = useState([]);
-  const [chartOfAccounts, setChartOfAccounts]   = useState(DEFAULT_ACCOUNTS);
+  const [chartOfAccounts, setChartOfAccounts]   = useState([]);
   const [otApprovals, setOtApprovals]           = useState({});
   const [lateForgivenKeys, setLateForgivenKeys] = useState([]);
   const [pricelist, setPricelist]               = useState([]);
   const [stockItems, setStockItems]             = useState([]);
   const [stockLogs, setStockLogs]               = useState([]);
   const [recipes, setRecipes]                   = useState([]);
+  const [dataLoadError, setDataLoadError] = useState('');
+  const [verifiedUid, setVerifiedUid] = useState('');
+  const [maintenance, setMaintenance] = useState(false);
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
   const [loading, setLoading]                   = useState(true);
   // Heavy POS data (transactions/lineItems) loads AFTER first paint, in the
   // background — it must not gate the shell. txLoading lets owner pages that
@@ -60,10 +96,14 @@ export function AppProvider({ children }) {
   const [sharedDateStart, setSharedDateStart]   = useState('');
   const [sharedDateEnd, setSharedDateEnd]       = useState('');
   const [scDistribution, setSCDistribution]     = useState(null);
+  const [scMinuteRows, setScMinuteRows] = useState([]);
+  const [publishedPayslips, setPublishedPayslips] = useState([]);
+  const [payslipLimit, setPayslipLimit] = useState(25);
+  const [payslipsHasMore, setPayslipsHasMore] = useState(false);
   const [holidays, setHolidays]                 = useState({});
 
 
-  const [employees, setEmployees] = useState(DEFAULT_EMPLOYEES);
+  const [employees, setEmployees] = useState([]);
 
   // Refs to always read latest state during async saves (avoids stale closures)
   const staffRecordsRef    = useRef(staffRecords);    staffRecordsRef.current = staffRecords;
@@ -83,18 +123,56 @@ export function AppProvider({ children }) {
   const holidaysRef        = useRef(holidays);        holidaysRef.current = holidays;
 
   const { user } = useAuth();
-  const { isStaff, isOwner, employeeId, roleLoading } = useUserRole();
+  const { isStaff, isOwner, role, employeeId, roleLoading } = useUserRole();
+  const { pathname, search: locationSearch } = useLocation();
+  const scope = useMemo(() => routeDataScope(role, pathname), [role, pathname]);
+  const attendanceWindow = useMemo(() => {
+    if (validHistoryDate(sharedDateStart) && validHistoryDate(sharedDateEnd) && sharedDateStart <= sharedDateEnd) return { start: sharedDateStart, end: sharedDateEnd };
+    return pathname === '/payroll' ? defaultPayrollWindow() : defaultAttendanceWindow();
+  }, [pathname, sharedDateStart, sharedDateEnd]);
+  const reconcileAccount = useMemo(() => {
+    const requested = new URLSearchParams(locationSearch).get('account');
+    return ['rcbc', 'cash', 'gcash'].includes(requested) ? requested : 'rcbc';
+  }, [locationSearch]);
+  const reconcileStart = accountSettings.find(row => row.account === reconcileAccount)?.startingBalanceDate || '';
+  const ledgerWindow = useMemo(() => {
+    if (scope.key === 'accounting-pnl') return defaultPnlWindow(locationSearch);
+    if (scope.key === 'accounting-reconcile') return defaultReconcileWindow(locationSearch,
+      reconcileStart ? [{ account: reconcileAccount, startingBalanceDate: reconcileStart }] : []);
+    return null;
+  }, [scope.key, locationSearch, reconcileAccount, reconcileStart]);
+  const attendanceWindowId = historyWindowKey(attendanceWindow);
+  const ledgerWindowId = historyWindowKey(ledgerWindow);
+  const scopeRef = useRef(scope);
+  const userRef = useRef(user);
+  // Async callbacks use only committed route/account authority. An abandoned
+  // concurrent render must not invalidate the still-visible area's work.
+  useLayoutEffect(() => { scopeRef.current = scope; userRef.current = user; }, [scope, user]);
+  const salesRevisionRef = useRef(0);
+  const importReadRef = useRef(null);
+  const markAccountingRead = useCallback((name, error = '') => setAccountingRead(previous => {
+    if (scopeRef.current.key !== scope.key || userRef.current?.uid !== user?.uid) return previous;
+    const current = previous.uid === user?.uid && previous.scope === scope.key && previous.window === ledgerWindowId
+      ? previous : { uid: user?.uid, scope: scope.key, window: ledgerWindowId, ready: [], error: '' };
+    return { ...current, ready: [...new Set([...current.ready, name])], error: error || current.error };
+  }), [user?.uid, scope.key, ledgerWindowId]);
   // Write effects read this in their GUARD without depending on it. If it were a
   // state value in the dependency arrays, the false→true flip after initial load
   // would re-run every write effect and save the just-loaded data straight back
   // to Firestore on every boot. Gating on a ref + data-only deps means saves fire
   // ONLY on genuine post-load data changes.
   const hasSyncedRef  = useRef(false);
-  const syncingRef    = useRef(false);
+  const sessionEpochRef = useRef(0);
   const loadingRef    = useRef(true); // blocks write effects during initial Firestore load
   const dataLoadOkRef = useRef(false); // true only when Firestore data was successfully loaded
-  const fetchPromiseRef = useRef(null); // in-flight initial fetch { uid, promise }, started in parallel with role resolution
   const lastEmployeeCountRef = useRef(0); // employee count after last successful Firestore load — guards against accidental bulk deletion
+  const empBaseRef = useRef(null); // last employees array confirmed on the server; null => never loaded, so never save
+
+  // The legacy import still asks to refresh these arrays. Its unpaired reads are
+  // not authoritative: a concurrent device may already have published a newer
+  // generation. The guarded wrapper below applies one verified pair instead.
+  const setTransactions = () => {};
+  const setLineItems = () => {};
 
   // ─── Serialized save queue (prevents concurrent writes from racing) ──
   // Each save waits for the previous to complete. Data is read from
@@ -112,7 +190,9 @@ export function AppProvider({ children }) {
   const dirtyStaffKeysRef      = useRef(new Set()); // record keys changed by this client
   const forceFullStaffWriteRef = useRef(false);     // true => Clear All Data wants a full overwrite
   const staffRecordKey = (r) => r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
-  const markStaffDirty = (key) => { if (key) dirtyStaffKeysRef.current.add(key); };
+  const dirtyStaffBaseRef = useRef(new Map());
+  const dirtyVersionsRef = useRef(new Map());
+  const markStaffDirty = (key) => { if (key) { if (!dirtyStaffBaseRef.current.has(key)) dirtyStaffBaseRef.current.set(key, staffRecordsRef.current.filter(row => staffRecordKey(row) === key)); dirtyStaffKeysRef.current.add(key); dirtyVersionsRef.current.set(key, (dirtyVersionsRef.current.get(key) || 0) + 1); } };
   // Group records by key WITHOUT deduping within a key — split shifts can
   // legitimately share staff+date, so every record for a key is kept together.
   const groupStaffByKey = (arr) => {
@@ -131,28 +211,37 @@ export function AppProvider({ children }) {
       saveQueuesRef.current[key] = { pending: false, queued: false };
     }
     const q = saveQueuesRef.current[key];
+    const epoch = sessionEpochRef.current;
 
     const doSave = async (attempt = 0) => {
+      if (epoch !== sessionEpochRef.current) return;
+      beginSave(`queue:${key}`);
       q.pending = true;
       q.queued = false;
       try {
-        if (key === 'staffRecords') {
+        assertWritesReady();
+        if (key === 'employees') {
+          await mergeAndSaveEmployees(latestRefsRef.current[key].current, epoch);
+        } else if (key === 'staffRecords') {
           // Merge this client's changes onto the latest server doc instead of
           // blindly overwriting — prevents concurrent managers from wiping
           // each other's edits.
-          await mergeAndSaveStaffRecords(latestRefsRef.current[key].current);
+          await mergeAndSaveStaffRecords(latestRefsRef.current[key].current, epoch);
         } else {
           await saveToFirestore(key, latestRefsRef.current[key].current);
         }
-        setSaveError(false); // a successful write clears any prior failure state
+        if (epoch !== sessionEpochRef.current) return;
+        finishSave(`queue:${key}`); // acknowledge only this operation
         q.pending = false;
         if (q.queued) doSave(); // another save was requested while this one ran
-      } catch (e) {
+      } catch {
+        if (epoch !== sessionEpochRef.current) return;
         if (attempt < 3) {
           // keep pending=true so concurrent edits just queue the latest value;
           // retry with backoff against the freshest data in latestRefsRef.
           setTimeout(() => doSave(attempt + 1), 1500 * (attempt + 1));
         } else {
+          finishSave(`queue:${key}`, new Error(`Could not save ${key}. Keep this page open and retry.`));
           setSaveError(true); // give up after retries — tell the user it didn't save
           q.pending = false;
           if (q.queued) doSave(); // a newer change may yet succeed
@@ -171,281 +260,105 @@ export function AppProvider({ children }) {
   // write. Records the other manager touched (and we didn't) are taken from the
   // server, so their edits survive. Only same-cell concurrent edits fall back to
   // last-write-wins.
-  async function mergeAndSaveStaffRecords(localRecords) {
-    // Full-overwrite path (Clear All Data) intentionally bypasses the merge.
-    if (forceFullStaffWriteRef.current) {
-      forceFullStaffWriteRef.current = false;
-      dirtyStaffKeysRef.current.clear();
-      await saveToFirestore('staffRecords', localRecords);
-      return;
+  async function mergeAndSaveStaffRecords(localRecords, epoch) {
+    const saved = new Map([...dirtyStaffKeysRef.current].map(key => [key, dirtyVersionsRef.current.get(key)]));
+    const full = forceFullStaffWriteRef.current;
+    await updateSharedData('staffRecords', server => full ? localRecords : mergeChangedAttendance(server, localRecords, saved.keys(), staffRecordKey, dirtyStaffBaseRef.current));
+    if (epoch !== sessionEpochRef.current) return;
+    if (full) forceFullStaffWriteRef.current = false;
+    acknowledgeVersions(saved, dirtyVersionsRef.current, dirtyStaffKeysRef.current);
+    for (const [key] of saved) {
+      if (dirtyStaffKeysRef.current.has(key)) dirtyStaffBaseRef.current.set(key, localRecords.filter(row => staffRecordKey(row) === key));
+      else dirtyStaffBaseRef.current.delete(key);
     }
-
-    // Snapshot the keys we're about to persist. Keys dirtied while this write is
-    // in flight stay marked so the queued follow-up save still includes them.
-    const savedKeys = new Set(dirtyStaffKeysRef.current);
-
-    let serverRecords = null;
-    try {
-      serverRecords = await getFromFirestore('staffRecords');
-    } catch {
-      serverRecords = null; // fall through to a plain write below
-    }
-
-    // No server doc yet (or read failed) — nothing to merge against.
-    if (!Array.isArray(serverRecords)) {
-      await saveToFirestore('staffRecords', localRecords);
-      clearDirtyAfterGrace(savedKeys);
-      return;
-    }
-
-    const serverByKey = groupStaffByKey(serverRecords);
-    const localByKey  = groupStaffByKey(localRecords);
-
-    const merged = [];
-    const allKeys = new Set([...serverByKey.keys(), ...localByKey.keys()]);
-    for (const k of allKeys) {
-      // For keys this client changed, our version wins; otherwise prefer the
-      // server's latest (picking up other clients' edits), falling back to local
-      // for records the server doesn't have yet.
-      const recs = savedKeys.has(k)
-        ? (localByKey.get(k) || serverByKey.get(k))
-        : (serverByKey.get(k) || localByKey.get(k));
-      if (recs) merged.push(...recs);
-    }
-
-    await saveToFirestore('staffRecords', merged);
-    clearDirtyAfterGrace(savedKeys);
   }
 
-  // The live-sync listener (below) can fire from THIS client's own write —
-  // Firestore's onSnapshot reports local writes optimistically, so the
-  // debounced refetch can land right around when a save finishes. If we
-  // cleared the dirty flag the instant the save resolved, that refetch could
-  // win the race and briefly stomp the very edit we just persisted (it reads
-  // fine, but a slow/contended connection can still lose the race). Keeping
-  // the key dirty for a short grace period after saving means the live-sync
-  // merge keeps preferring our local copy — which by then matches what we
-  // just wrote — instead of blindly adopting whatever the refetch returns.
-  function clearDirtyAfterGrace(keys) {
-    setTimeout(() => { keys.forEach(k => dirtyStaffKeysRef.current.delete(k)); }, 2000);
+  async function mergeAndSaveEmployees(local, epoch) {
+    const base = empBaseRef.current;
+    if (!base) throw new Error('The employee baseline has not loaded.');
+    const merged = await updateSharedData('employees', server => mergeEmployees(base, local, server.map(migrateEmployee)));
+    if (epoch !== sessionEpochRef.current) return;
+    empBaseRef.current = merged;
+    lastEmployeeCountRef.current = merged.length;
+    const now = employeesRef.current;
+    const next = now === local ? merged : mergeEmployees(local, now, merged);
+    if (!sameEmployees(next, now)) setEmployees(next);
   }
 
-  // ─── Load all data from Firestore on login ───────────────────
   useEffect(() => {
-    if (!user) {
-      hasSyncedRef.current = false;
-      setLoading(true);
-      setTxLoading(true);
-      loadingRef.current = true;
-      syncingRef.current = false;
-      dataLoadOkRef.current = false;
-      fetchPromiseRef.current = null; // drop any in-flight fetch so the next login refetches
-      // Reset all state on sign-out
-      setTransactions([]); setLineItems([]); setStaffRecords([]);
-      setEmployees(DEFAULT_EMPLOYEES); setExpenses([]); setIncomeEntries([]);
-      setOtApprovals({}); setLateForgivenKeys([]); setHolidays({});
-      setLedgerEntries([]); setChartOfAccounts(DEFAULT_ACCOUNTS);
-      return;
-    }
-    // Start the read-only Firestore fetch as soon as we have an authenticated
-    // user — in PARALLEL with role resolution. The reads don't depend on role
-    // (role-based filtering happens at render); only the seeding/apply step
-    // below needs isOwner, and that stays gated on roleLoading. Overlapping the
-    // two removes the role round-trip from the boot critical path. Tagged by
-    // uid so a different account never reuses a stale in-flight fetch.
-    if (fetchPromiseRef.current?.uid !== user.uid) {
-      setLoading(true);
-      loadingRef.current = true;
-      dataLoadOkRef.current = false;
-      fetchPromiseRef.current = {
-        uid: user.uid,
-        promise: Promise.allSettled([
-          getFromFirestore('employees'),
-          getFromFirestore('staffRecords'),
-          getFromFirestore('expenses'),
-          getFromFirestore('incomeEntries'),
-          getFromFirestore('otApprovals'),
-          getFromFirestore('lateForgivenKeys'),
-          getFromFirestore('pricelist'),
-          getFromFirestore('stockItems'),
-          getFromFirestore('stockLogs'),
-          getFromFirestore('recipes'),
-          getFromFirestore('holidays'),
-          getFromFirestore('ledgerEntries'),
-          getFromFirestore('chartOfAccounts'),
-        ]),
-      };
-    }
+    const changed = () => { const connected = navigator.onLine !== false; setOnline(connected); if (!connected) setDataLoadError('You are offline. Saving is blocked. Reconnect and reload to verify current records before making changes.'); };
+    window.addEventListener('online', changed);
+    window.addEventListener('offline', changed);
+    return () => { window.removeEventListener('online', changed); window.removeEventListener('offline', changed); };
+  }, []);
 
-    // Apply + seed only once the role is resolved — staff must never seed,
-    // and owner-only writes (employees/chartOfAccounts defaults) need isOwner.
-    if (roleLoading || syncingRef.current) return;
-    syncingRef.current = true;
-
-    async function applyData() {
-      // Owner-only: kick off the heavy POS reads (chunked transactions +
-      // lineItems) concurrently with the essential reads. They DON'T gate the
-      // shell — they're applied in the background below. Staff never touch this
-      // data (filteredTransactions is [] for staff), so we skip the reads
-      // entirely for them.
-      const heavyPromise = isStaff ? null : Promise.allSettled([
-        getFromFirestore('transactions'),
-        getFromFirestore('lineItems'),
-      ]);
-      if (isStaff) setTxLoading(false);
-
-      try {
-        const results = await fetchPromiseRef.current.promise;
-
-        const [empData, staffData, expData, incData, otData, lfData, plData, siData, slData, rcData, holData, ledgerData, coaData] =
-          results.map(r => r.status === 'fulfilled' ? r.value : null);
-
-        // Log any individual fetch failures
-        const keys = ['employees','staffRecords','expenses','incomeEntries','otApprovals','lateForgivenKeys','pricelist','stockItems','stockLogs','recipes','holidays','ledgerEntries','chartOfAccounts'];
-
-        if (empData === null) {
-          // Only seed defaults for TRULY new accounts (no other data exists).
-          // If staffRecords or other collections have data, this is a transient
-          // read failure — use defaults locally but do NOT overwrite Firestore.
-          const hasOtherData = (staffData?.length > 0) || (expData?.length > 0) || (incData?.length > 0);
-          if (isOwner) {
-            if (!hasOtherData) {
-              // Brand new account — seed defaults to Firestore
-              await saveToFirestore('employees', DEFAULT_EMPLOYEES);
-            } else {
-              // Existing account with transient read failure — use defaults locally
-            }
-            setEmployees(DEFAULT_EMPLOYEES);
-            lastEmployeeCountRef.current = DEFAULT_EMPLOYEES.length;
-            dataLoadOkRef.current = true;
-          } else {
-            console.error('[App] Employees document not found — staff user cannot seed data');
-          }
-        } else {
-          // Migrate: split legacy `name` into firstName/lastName, ensure required fields
-          const migratedEmp = empData.map(emp => {
-            const updated = { ...emp };
-            if (!updated.firstName && updated.name) {
-              const parts = updated.name.trim().split(/\s+/);
-              updated.firstName = parts[0] || '';
-              updated.lastName  = parts.slice(1).join(' ') || '';
-            }
-            if (!updated.firstName) updated.firstName = updated.name || '';
-            if (!updated.lastName)  updated.lastName  = '';
-            updated.email = updated.email || '';
-            updated.schedule = updated.schedule || defaultSchedule;
-            updated.rateHistory = updated.rateHistory || [{ rate: updated.rate || 0, effectiveDate: '2026-01-01', note: 'Starting rate', createdAt: new Date().toISOString() }];
-            updated.scEnabled = updated.scEnabled !== undefined ? updated.scEnabled : true;
-            updated.scStartDate = updated.scStartDate || '';
-            updated.holidayDays = updated.holidayDays || {};
-            return updated;
-          });
-          setEmployees(migratedEmp);
-          lastEmployeeCountRef.current = migratedEmp.length;
-
-          dataLoadOkRef.current = true;
-
-          // Show attendance records immediately so boot isn't blocked.
-          if (staffData?.length) setStaffRecords(staffData);
-
-          // ─── Multi-source recovery (BACKGROUND) ────────────────
-          // Orphaned-chunk + per-employee recovery are expensive extra Firestore
-          // reads that used to gate first paint. They're a data-integrity safety
-          // net, not boot-critical, so run them after the app is interactive and
-          // merge any extra records in once they arrive. In the normal case (no
-          // lost data) nothing is found and the UI never changes.
-          const baseStaff = staffData || [];
-          const empIdsForRecovery = migratedEmp.map(e => e.id);
-          (async () => {
-            // Compare by record key, but only ever APPEND genuinely-missing
-            // records — never re-dedupe the base (it may legitimately hold two
-            // records that share a staff+date key, e.g. a split shift). This
-            // keeps recovery idempotent: once the missing records are saved,
-            // the next boot finds nothing new and does not write.
-            const recordKey = (r) => r._schedKey || `${r.staff || ''}_${r.inDate || ''}`;
-            const seen = new Set(baseStaff.map(recordKey));
-            const recovered = [];
-            const collectNew = (items) => {
-              for (const r of items) {
-                const key = recordKey(r);
-                if (!seen.has(key)) { seen.add(key); recovered.push(r); }
-              }
-            };
-
-            try {
-              const orphaned = await recoverOrphanedChunks('staffRecords');
-              if (orphaned?.items?.length) collectNew(orphaned.items);
-            } catch {
-              // recovery failure is non-critical
-            }
-
-            try {
-              const copies = await recoverFromAttendanceCopies(empIdsForRecovery);
-              if (copies?.length) collectNew(copies);
-            } catch {
-              // recovery failure is non-critical
-            }
-
-            if (recovered.length > 0) {
-              // Merge onto the LATEST state, never the stale load-time snapshot.
-              // The recovery reads above are async and can take a few seconds; if
-              // the user edited an attendance record in that window, rebuilding
-              // from `baseStaff` would silently drop their edit (and then persist
-              // the stale array over it). Re-key against the CURRENT records via
-              // the functional updater and only append records still missing.
-              // Persistence is handled by the serialized staffRecords write
-              // effect, which fires on this state change and saves the LATEST
-              // ref through the save queue — no out-of-band write that could
-              // race a concurrent edit.
-              setStaffRecords(prev => {
-                const have = new Set(prev.map(recordKey));
-                const stillMissing = recovered.filter(r => !have.has(recordKey(r)));
-                if (stillMissing.length === 0) return prev;
-                // Mark recovered keys dirty so the (dirty-gated) write effect persists them.
-                stillMissing.forEach(r => markStaffDirty(recordKey(r)));
-                return [...prev, ...stillMissing];
-              });
-            }
-          })();
-          // expenses, incomeEntries, ledgerEntries, pricelist, recipes,
-          // chartOfAccounts, stockItems, stockLogs, holidays, otApprovals and
-          // lateForgivenKeys all now load via the per-record subscription
-          // effects below — not from the legacy arrays here.
-        }
-      } catch (err) {
-        console.error('[Firestore] Failed to load app data:', err);
-        dataLoadOkRef.current = false;
-      } finally {
+  // Login only reads current server data. Migrations, recovery and seeding must
+  // never run here: an unavailable server is not an empty restaurant.
+  useEffect(() => {
+    const epoch = ++sessionEpochRef.current;
+    let cancelled = false;
+    setWriteSession({ uid: '', ready: false }); resetSaveStatus();
+    hasSyncedRef.current = false;
+    loadingRef.current = true;
+    dataLoadOkRef.current = false;
+    empBaseRef.current = null;
+    saveQueuesRef.current = {};
+    dirtyStaffKeysRef.current.clear();
+    dirtyVersionsRef.current.clear(); dirtyStaffBaseRef.current.clear();
+    forceFullStaffWriteRef.current = false;
+    setVerifiedUid(''); setLoading(true); setTxLoading(true); setDataLoadError(''); setSaveError(false);
+    setAccountingRead({ uid: user?.uid || '', scope: '', window: '', ready: [], error: '' });
+    setAttendanceRead({ uid: '', window: '', ready: false }); setSalesRead({ uid: '', ready: false }); setPayslipsRead({ uid: '', ready: false });
+    setEmployees([]); setStaffRecords([]); setTransactionsState([]); setLineItemsState([]);
+    setExpenses([]); setIncomeEntries([]); setLedgerEntries([]); setAccountSettings([]); setReconciliations([]);
+    setChartOfAccounts([]); setStockItems([]); setStockLogs([]); setPricelist([]); setRecipes([]);
+    setScMinuteRows([]); setPublishedPayslips([]); setPayslipLimit(25); setPayslipsHasMore(false);
+    setHolidays({}); setOtApprovals({}); setLateForgivenKeys([]);
+    if (user && !roleLoading && role) {
+      const staffLoad = isStaff ? import('../lib/staffService').then(module => module.readMySession()) : null;
+      loadRestaurantSession({ role, employeeId, shellOnly: true }, async key => {
+        if (isStaff) { const data = await staffLoad; return key === 'employees' ? data.employees : data.staffRecords; }
+        return getFromFirestore(key);
+      }).then(data => {
+        if (cancelled || epoch !== sessionEpochRef.current) return;
+        const roster = data.employees.map(migrateEmployee);
+        empBaseRef.current = roster;
+        lastEmployeeCountRef.current = roster.length;
+        setEmployees(roster); setStaffRecords(data.staffRecords);
+        setTransactionsState(data.transactions); setLineItemsState(data.lineItems);
+        dataLoadOkRef.current = true;
         loadingRef.current = false;
-        setLoading(false);
-        // Small delay so the load-induced state commits (and their write
-        // effects, which see hasSyncedRef=false and no-op) settle BEFORE we
-        // arm saving. Arming via the ref does not re-run the write effects.
-        setTimeout(() => { hasSyncedRef.current = true; syncingRef.current = false; }, 100);
-      }
+        setLoading(false); setTxLoading(false);
+      }).catch(error => {
+        if (cancelled) return;
+        console.error('[App] Server load blocked:', error);
+        setDataLoadError('Your current records could not be verified online. Saving is blocked. Reconnect and reload; no old data or defaults have been restored.');
+      });
+    } else if (user && !roleLoading) { setLoading(false); setTxLoading(false); }
+    return () => { cancelled = true; ++sessionEpochRef.current; hasSyncedRef.current = false; setWriteSession({ uid: '', ready: false }); };
+  }, [user, roleLoading, role, employeeId]);
 
-      // ─── Background: heavy POS data (owner only) ───────────────
-      // transactions + lineItems are excluded from the write effects (they're
-      // written directly via importTransactions), so applying them here — even
-      // after saving is armed — never triggers a save-back.
-      if (heavyPromise) {
-        try {
-          const [txR, liR] = await heavyPromise;
-          const txData = txR.status === 'fulfilled' ? txR.value : null;
-          const liData = liR.status === 'fulfilled' ? liR.value : null;
-          startTransition(() => {
-            if (txData?.length) setTransactions(txData);
-            if (liData?.length) setLineItems(liData);
-          });
-        } catch {
-          // Heavy POS load failure is non-critical
-        } finally {
-          setTxLoading(false);
-        }
-      }
-    }
-    applyData();
-  }, [user, roleLoading]);
+  const recordsReady = !isOwner || requiredRecordsReady(accountingRead, user?.uid, scope, ledgerWindowId);
+  const attendanceReady = !isOwner || !scope.attendance || (attendanceRead.uid === user?.uid && attendanceRead.window === attendanceWindowId && attendanceRead.ready);
+  const salesReady = !isOwner || !scope.sales || (salesRead.uid === user?.uid && salesRead.ready);
+  const payslipsReady = !isStaff || !scope.payslips || (payslipsRead.uid === user?.uid && payslipsRead.ready);
+  const routeLoading = !recordsReady || !attendanceReady || !salesReady || !payslipsReady;
+  const sessionReady = !!user && !!role && !roleLoading && !loading && !routeLoading && !accountingRead.error && !dataLoadError && !maintenance && online;
+  useEffect(() => {
+    if (sessionReady) setVerifiedUid(user.uid);
+    hasSyncedRef.current = sessionReady;
+    setWriteSession({ uid: user?.uid || '', ready: sessionReady });
+    return () => setWriteSession({ uid: '', ready: false });
+  }, [user, sessionReady]);
+
+  useEffect(() => {
+    if (!user || !role || roleLoading) return;
+    const openedAt = Date.now();
+    return subscribeToDoc('maintenance', state => {
+      setMaintenance(!!state?.active);
+      if ((state?.status === 'complete' || state?.status?.startsWith('interrupted')) && Date.parse(state?.finishedAt) >= openedAt) setDataLoadError('A data operation finished. Reload the app to verify current records before editing.');
+    }, () => setDataLoadError('Data-operation status could not be verified. Reconnect and reload before saving.'));
+  }, [user, role, roleLoading]);
 
   // ─── Write to Firestore on state change (after initial load only) ──
   // Each save is serialized through a queue — only one in-flight write per key,
@@ -457,7 +370,9 @@ export function AppProvider({ children }) {
   // clients refetch → save → an endless echo loop across clients.
   useEffect(() => { if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current && (dirtyStaffKeysRef.current.size > 0 || forceFullStaffWriteRef.current)) enqueueSave('staffRecords', staffRecordsRef); }, [staffRecords, user]);
   useEffect(() => {
-    if (!hasSyncedRef.current || !user || loadingRef.current || !dataLoadOkRef.current) return;
+    if (!hasSyncedRef.current || !user || loadingRef.current || !dataLoadOkRef.current || !empBaseRef.current) return;
+    // Nothing changed vs the server (e.g. we just applied a live snapshot) — no write.
+    if (sameEmployees(employeesRef.current, empBaseRef.current)) return;
     // Safety: refuse to save if employee count drops by more than 3 from the last
     // known count. This prevents accidental bulk deletion from a transient read
     // failure, race condition, or bug overwriting Firestore with a short list.
@@ -477,104 +392,91 @@ export function AppProvider({ children }) {
   // stockItems, stockLogs all use the per-record store (subscribed + written
   // individually below) — no whole-array saves here.
 
-  // ─── Per-record store: money collections (owner only) ─────────
-  // expenses / incomeEntries / ledgerEntries now live as one-document-per-record
-  // collections. On first owner login we migrate the legacy array (idempotent,
-  // never deletes the legacy data), then subscribe live. Each mutation writes
-  // just its own document, so concurrent managers never overwrite each other.
-  const newestFirst = (a, b) => ((a.createdAt || '') < (b.createdAt || '') ? 1 : -1);
+  // Only the active area's collections stay subscribed. Readiness is tied to
+  // that exact area and account; an unloaded array can never arm write access.
   useEffect(() => {
-    if (!user || isStaff || roleLoading || !isOwner) return;
-    let unsubs = [];
+    if (!user || roleLoading || !isOwner) return;
     let cancelled = false;
-    (async () => {
-      try {
-        await Promise.all([
-          migrateArrayCollection('expenses'),
-          migrateArrayCollection('incomeEntries'),
-          migrateArrayCollection('ledgerEntries'),
-        ]);
-      } catch (e) {
-        console.error('[Migrate] money collections failed:', e);
-      }
-      if (cancelled) return;
-      unsubs.push(subscribeCollection('expenses',      setExpenses,      { sort: newestFirst }));
-      unsubs.push(subscribeCollection('incomeEntries', setIncomeEntries, { sort: newestFirst }));
-      unsubs.push(subscribeCollection('ledgerEntries', setLedgerEntries, { sort: newestFirst }));
-      unsubs.push(subscribeCollection('accountSettings', setAccountSettings));
-      unsubs.push(subscribeCollection('reconciliations', setReconciliations, { sort: newestFirst }));
-    })();
-    return () => { cancelled = true; unsubs.forEach(u => u && u()); };
-  }, [user, isStaff, isOwner, roleLoading]);
+    const key = scope.key;
+    const current = () => !cancelled && userRef.current?.uid === user.uid && scopeRef.current.key === key;
+    const setters = {
+      scManualMinutes: setScMinuteRows, publishedPayslips: setPublishedPayslips,
+      expenses: setExpenses, incomeEntries: setIncomeEntries, ledgerEntries: setLedgerEntries,
+      accountSettings: setAccountSettings, reconciliations: setReconciliations,
+      stockItems: rows => setStockItems(rows.map(row => ({ location: 'pantry', ...row }))),
+      stockLogs: setStockLogs, pricelist: setPricelist, recipes: setRecipes, chartOfAccounts: setChartOfAccounts,
+      holidays: rows => setHolidays(Object.fromEntries(rows.map(row => [row.date || row.id, row.type]))),
+      otApprovals: rows => setOtApprovals(Object.fromEntries(rows.map(row => [row.key, row.status]))),
+      lateForgivenKeys: rows => setLateForgivenKeys(rows.map(row => row.key)),
+    };
+    for (const name of RECORD_COLLECTIONS) if (!scope.records.includes(name)) setters[name]([]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset verification once at an external subscription-scope boundary before attaching listeners.
+    setAccountingRead({ uid: user.uid, scope: key, window: ledgerWindowId, ready: [], error: '' });
+    const unsubs = scope.records.map(name => subscribeCollection(name, rows => {
+      if (!current()) return;
+      setters[name](rows); markAccountingRead(name);
+    }, { window: name === 'ledgerEntries' ? ledgerWindow : null,
+      onError: () => { if (current()) markAccountingRead(name, 'Shared data could not be verified online. Saving is blocked. Reconnect and reload.'); } }));
+    return () => { cancelled = true; unsubs.forEach(unsub => unsub()); };
+  }, [user, isOwner, roleLoading, scope, ledgerWindow, ledgerWindowId, markAccountingRead]);
 
-  // ─── Per-record store: inventory (owner only) ─────────────────
-  // stockItems / stockLogs migrated to per-record docs. A stock log and the
-  // item count it changes are now written together in one atomic batch, so the
-  // on-hand count can never drift out of sync with the log history.
-  const oldestFirst = (a, b) => ((a.createdAt || '') > (b.createdAt || '') ? 1 : -1);
+  // No inactive POS cache: every entry to a sales-dependent area starts from a
+  // verified coherent pair. Metadata changes refresh the pair without remounting
+  // an editor, and duplicate notifications do not reread the histories.
   useEffect(() => {
-    if (!user || isStaff || roleLoading || !isOwner) return;
-    let unsubs = [];
+    if (!user || !isOwner || roleLoading || loading || !scope.sales) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Release inactive external history on subscription teardown; no derived render state is mirrored.
+      setTransactionsState([]); setLineItemsState([]);
+      setSalesRead({ uid: '', ready: false }); setTxLoading(false);
+      return;
+    }
     let cancelled = false;
-    (async () => {
-      try {
-        await Promise.all([
-          migrateArrayCollection('stockItems'),
-          migrateArrayCollection('stockLogs'),
-        ]);
-      } catch (e) {
-        console.error('[Migrate] inventory collections failed:', e);
-      }
-      if (cancelled) return;
-      // Preserve the legacy 'pantry' default for items saved without a location.
-      unsubs.push(subscribeCollection('stockItems',
-        (arr) => setStockItems(arr.map(s => ({ location: 'pantry', ...s }))),
-        { sort: oldestFirst }));
-      unsubs.push(subscribeCollection('stockLogs', setStockLogs, { sort: newestFirst }));
-    })();
-    return () => { cancelled = true; unsubs.forEach(u => u && u()); };
-  }, [user, isStaff, isOwner, roleLoading]);
-
-  // ─── Per-record store: catalog + approvals maps (owner only) ──
-  // pricelist / recipes / chartOfAccounts are plain CRUD collections.
-  // holidays / otApprovals / lateForgivenKeys were object/array "maps" — each
-  // entry is now its own document, and the subscription rebuilds the map/array
-  // shape the rest of the app expects.
-  useEffect(() => {
-    if (!user || isStaff || roleLoading || !isOwner) return;
-    let unsubs = [];
-    let cancelled = false;
-    (async () => {
-      try {
-        await Promise.all([
-          migrateArrayCollection('pricelist'),
-          migrateArrayCollection('recipes'),
-          migrateArrayCollection('chartOfAccounts'),
-          migrateMapCollection('holidays', (date, type) => ({ date, type })),
-          migrateMapCollection('otApprovals', (key, status) => ({ key, status })),
-          migrateArrayKeys('lateForgivenKeys'),
-        ]);
-        // Seed default accounts on a brand-new account (collection still empty).
-        await ensureSeeded('chartOfAccounts', DEFAULT_ACCOUNTS);
-      } catch (e) {
-        console.error('[Migrate] catalog/maps failed:', e);
-      }
-      if (cancelled) return;
-      unsubs.push(subscribeCollection('pricelist',       setPricelist,       { sort: oldestFirst }));
-      unsubs.push(subscribeCollection('recipes',         setRecipes,         { sort: oldestFirst }));
-      unsubs.push(subscribeCollection('chartOfAccounts', setChartOfAccounts, { sort: oldestFirst }));
-      unsubs.push(subscribeCollection('holidays',
-        (arr) => setHolidays(Object.fromEntries(arr.map(d => [d.date || d.id, d.type]))) ));
-      unsubs.push(subscribeCollection('otApprovals',
-        (arr) => setOtApprovals(Object.fromEntries(arr.map(d => [d.key, d.status]))) ));
-      unsubs.push(subscribeCollection('lateForgivenKeys',
-        (arr) => setLateForgivenKeys(arr.map(d => d.key)) ));
-    })();
-    return () => { cancelled = true; unsubs.forEach(u => u && u()); };
-  }, [user, isStaff, isOwner, roleLoading]);
+    const epoch = sessionEpochRef.current;
+    const current = () => !cancelled && epoch === sessionEpochRef.current && scopeRef.current.sales;
+    const invalidate = () => { salesRevisionRef.current++; };
+    setTxLoading(true);
+    const unsubscribe = subscribeVerifiedSales({
+      onLoading: () => { if (current()) { invalidate(); setTxLoading(true); } },
+      onData: snapshot => {
+        if (!current()) return;
+        invalidate();
+        const payrollOnly = scopeRef.current.key === 'payroll';
+        const currentTransactions = payrollOnly ? filterTransactionsWindow(snapshot.transactions, attendanceWindow) : snapshot.transactions;
+        setTransactionsState(previous => current() ? currentTransactions : previous);
+        // Payroll service-charge calculations use transaction headers only.
+        // Releasing line items removes the largest unused sales array there.
+        setLineItemsState(previous => current() ? (payrollOnly ? [] : snapshot.lineItems) : previous);
+        setSalesRead({ uid: user.uid, ready: true }); setTxLoading(false);
+      },
+      onError: () => { if (current()) setDataLoadError('Sales sync failed. Reconnect and reload before making changes.'); },
+    });
+    return () => { cancelled = true; invalidate(); unsubscribe(); };
+  }, [user, isOwner, roleLoading, loading, scope.sales, scope.key, attendanceWindow, attendanceWindowId]);
 
   // Wrap a per-record write so a failure surfaces as the saveError banner.
-  const persist = (p) => p.then(() => setSaveError(false)).catch(e => { console.error('[Persist] write failed:', e); setSaveError(true); });
+  const persist = (p) => trackSave(p).then(() => true).catch(e => { console.error('[Persist] write failed:', e); setSaveError(true); return false; });
+
+  // ─── Live employees sync ──────────────────────────────────────
+  // Other devices' roster changes (archive, new hire, rate…) arrive live, so a
+  // long-open tab never keeps working from a stale list. Unsaved local edits
+  // are kept on top of the incoming server list.
+  useEffect(() => {
+    if (!user || isStaff || loading || !empBaseRef.current) return;
+    let cancelled = false;
+    const unsubscribe = subscribeToDoc('employees', (items) => {
+      if (cancelled) return;
+      if (!Array.isArray(items)) return;
+      const server = items.map(migrateEmployee);
+      const prev = employeesRef.current;
+      let merged;
+      try { merged = mergeEmployees(empBaseRef.current, prev, server); }
+      catch { setSaveError(true); setDataLoadError('Employee edits conflict with another device. Your local draft is still shown. Review it before reloading.'); return; }
+      empBaseRef.current = server;
+      lastEmployeeCountRef.current = server.length;
+      if (!sameEmployees(merged, prev)) setEmployees(merged);
+    }, () => setDataLoadError('Employee sync failed. Reconnect and reload before making changes.'));
+    return () => { cancelled = true; unsubscribe(); };
+  }, [user, loading]);
 
   // ─── Live attendance sync (owner/manager only) ────────────────
   // Watch the staffRecords meta doc — it bumps on every write by any client.
@@ -583,16 +485,25 @@ export function AppProvider({ children }) {
   // own unsaved (dirty) records are preserved on top of the server snapshot.
   // Staff are excluded: Firestore rules forbid them reading staffRecords.
   useEffect(() => {
-    if (!user || isStaff || loading || !dataLoadOkRef.current) return;
+    if (!user || !isOwner || loading || !scope.attendance || !dataLoadOkRef.current) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Release owner attendance only when its external subscription becomes inactive.
+      if (isOwner) { setStaffRecords([]); setAttendanceRead({ uid: '', window: '', ready: false }); }
+      return;
+    }
+    setAttendanceRead({ uid: '', window: attendanceWindowId, ready: false });
     let debounce = null;
-    let cancelled = false;
+    const reads = createLatestRead();
     const unsub = subscribeToChunkedMeta('staffRecords', () => {
+      const isCurrent = reads.begin();
       clearTimeout(debounce);
       debounce = setTimeout(async () => {
         try {
-          const server = await getFromFirestore('staffRecords');
-          if (cancelled || !Array.isArray(server)) return;
+          const server = await getFromFirestore('staffRecords', { window: attendanceWindow });
+          if (!isCurrent() || !scopeRef.current.attendance) return;
+          if (!Array.isArray(server)) throw new Error('Attendance could not be verified.');
+          setAttendanceRead({ uid: user.uid, window: attendanceWindowId, ready: true });
           setStaffRecords(prev => {
+            if (!isCurrent() || !scopeRef.current.attendance) return prev;
             const dirty = dirtyStaffKeysRef.current;
             if (dirty.size === 0) return server; // no local pending — adopt server
             // Keep this client's unsaved records; take everything else from the
@@ -603,12 +514,16 @@ export function AppProvider({ children }) {
             return merged;
           });
         } catch {
-          // sync failure is non-critical
+          if (isCurrent()) setDataLoadError('Attendance sync failed. Reconnect and reload before making changes.');
         }
       }, 400);
-    }, () => {});
-    return () => { cancelled = true; clearTimeout(debounce); unsub(); };
-  }, [user, isStaff, loading]);
+    }, () => {
+      reads.begin();
+      clearTimeout(debounce);
+      setDataLoadError('Attendance sync failed. Reconnect and reload before making changes.');
+    });
+    return () => { reads.dispose(); clearTimeout(debounce); unsub(); };
+  }, [user, isOwner, loading, scope.attendance, attendanceWindow, attendanceWindowId]);
 
   // ─── Import Transactions CSV ──────────────────────────────────
   async function importTransactions(parsedRows) {
@@ -616,46 +531,19 @@ export function AppProvider({ children }) {
     if (!newTx.length) throw new Error('No valid transactions found in this CSV. Check the file format.');
     if (!user) throw new Error('You must be signed in to upload transactions.');
 
-    // Fast path: dedup against local state (already in memory from page load).
-    const existingTxIds = new Set(transactions.map(t => t.id));
-    let freshTx    = newTx.filter(t => !existingTxIds.has(t.id));
-    let freshItems = newItems.filter(i => !existingTxIds.has(i.txId));
-
-    if (!freshTx.length) return 0;
-
-    // Check for cross-device conflicts
-    const txMetaSnap = await getFromFirestore('transactions__meta');
-    if (txMetaSnap && txMetaSnap.total !== transactions.length) {
-      // Another device uploaded — re-read server to properly dedup
-      const [serverTx, serverItems] = await Promise.all([
-        getFromFirestore('transactions'),
-        getFromFirestore('lineItems'),
-      ]);
-      const serverTxIds = new Set((serverTx || []).map(t => t.id));
-      freshTx    = newTx.filter(t => !serverTxIds.has(t.id));
-      freshItems = newItems.filter(i => !serverTxIds.has(i.txId));
-      if (!freshTx.length) return 0;
-    }
-
-    // Append only new items — no full rewrite
-    await Promise.all([
-      appendToFirestore('transactions', 0, freshTx),
-      appendToFirestore('lineItems', 0, freshItems),
-    ]);
-
-    // Update local state
-    startTransition(() => {
-      setTransactions(prev => [...prev, ...freshTx]);
-      setLineItems(prev => [...prev, ...freshItems]);
-    });
-
-    logAction(user.uid, user.email, user.displayName, 'csv_upload_transactions', '', { count: freshTx.length });
-    return freshTx.length;
+    // The explicit data-loss fix supersedes the old import implementation:
+    // publish transactions and line items together and repair interrupted retries.
+    const result = await trackSave(importSalesAtomically(newTx, newItems));
+    const [serverTx, serverItems] = await Promise.all([getFromFirestore('transactions'), getFromFirestore('lineItems')]);
+    startTransition(() => { setTransactions(serverTx); setLineItems(serverItems); });
+    logAction(user.uid, user.email, user.displayName, 'csv_upload_transactions', '', { count: result.imported });
+    return result.imported;
   }
 
   // ─── Import Legacy Attendance CSV (old app format) ──────────
-  function importLegacyAttendance(parsedRows) {
-    const { staffRecords: records, scheduleEntries } = parseLegacyAttendanceCSV(parsedRows);
+  async function importLegacyAttendance(parsedRows) {
+    const { staffRecords: rawRecords, scheduleEntries } = parseLegacyAttendanceCSV(parsedRows);
+    const records = canonicalAttendanceNames(rawRecords, employees);
 
     // Build schedule entries keyed by empId + weekStart
     const schedEntries = [];
@@ -676,13 +564,13 @@ export function AppProvider({ children }) {
     }
 
     // Mark every imported attendance + schedule key as this client's change.
-    records.forEach(r => markStaffDirty(`${r.staff}_${r.inDate}`));
-    schedEntries.forEach(s => markStaffDirty(s._schedKey));
 
     // Single batched update — attendance records + schedule entries together
     let addedRecords = 0;
     let updatedRecords = 0;
-    setStaffRecords(prev => {
+    if (dirtyStaffKeysRef.current.size || forceFullStaffWriteRef.current) throw new Error('Finish saving attendance edits before importing another file.');
+    const saved = await trackSave(updateSharedData('staffRecords', prev => {
+      addedRecords = 0; updatedRecords = 0;
       const existingMap = new Map(prev.map(r => [r._schedKey || `${r.staff}_${r.inDate}`, r]));
       const merged = [];
       const freshRecords = [];
@@ -726,7 +614,10 @@ export function AppProvider({ children }) {
       addedRecords = freshRecords.length;
       const mergedMap = new Map(merged.map(m => [m.key, m.record]));
       return [...prev.map(p => mergedMap.get(`${p.staff}_${p.inDate}`) || p), ...freshRecords, ...freshScheds];
-    });
+    }));
+    // A later edit made while the import was running stays in the form.
+    const dirty = new Set(dirtyStaffKeysRef.current);
+    setStaffRecords(current => [...filterAttendanceWindow(saved, attendanceWindow).filter(row => !dirty.has(staffRecordKey(row))), ...current.filter(row => dirty.has(staffRecordKey(row)))]);
 
     if (user) logAction(user.uid, user.email, user.displayName, 'csv_upload_legacy', '', { addedRecords, updatedRecords, addedScheds: schedEntries.length });
     return {
@@ -746,13 +637,14 @@ export function AppProvider({ children }) {
   }
 
   // ─── Import Staff CSV ─────────────────────────────────────────
-  function importStaff(parsedRows) {
-    const records = parseStaffCSV(parsedRows);
+  async function importStaff(parsedRows) {
+    const records = canonicalAttendanceNames(parseStaffCSV(parsedRows), employees);
     // Every imported row is a change this client owns for merge purposes.
-    records.forEach(r => markStaffDirty(`${r.staff}_${r.inDate}`));
     let addedCount = 0;
     let updatedCount = 0;
-    setStaffRecords(prev => {
+    if (dirtyStaffKeysRef.current.size || forceFullStaffWriteRef.current) throw new Error('Finish saving attendance edits before importing another file.');
+    const saved = await trackSave(updateSharedData('staffRecords', prev => {
+      addedCount = 0; updatedCount = 0;
       const existingMap = new Map(prev.map(r => [`${r.staff}_${r.inDate}`, r]));
       const fresh = [];
       const merged = [];
@@ -809,7 +701,10 @@ export function AppProvider({ children }) {
       addedCount = fresh.length;
       const mergedMap = new Map(merged.map(m => [m.key, m.record]));
       return [...prev.map(p => mergedMap.get(`${p.staff}_${p.inDate}`) || p), ...fresh];
-    });
+    }));
+    // A later edit made while the import was running stays in the form.
+    const dirty = new Set(dirtyStaffKeysRef.current);
+    setStaffRecords(current => [...filterAttendanceWindow(saved, attendanceWindow).filter(row => !dirty.has(staffRecordKey(row))), ...current.filter(row => dirty.has(staffRecordKey(row)))]);
     if (user) logAction(user.uid, user.email, user.displayName, 'csv_upload_staff', '', { added: addedCount, updated: updatedCount });
     return { added: addedCount, updated: updatedCount };
   }
@@ -842,13 +737,24 @@ export function AppProvider({ children }) {
     }
   }
 
-  function upsertEmployee(emp) {
-    setEmployees(prev => {
-      const idx = prev.findIndex(e => e.id === emp.id);
-      if (idx >= 0) { const next = [...prev]; next[idx] = { ...prev[idx], ...emp }; return next; }
-      return [...prev, { ...emp, id: emp.id || uid() }];
-    });
-    if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', getEmployeeDisplayName(emp), { id: emp.id });
+  async function upsertEmployee(emp, original) {
+    const id = emp.id || uid();
+    const localBefore = employeesRef.current;
+    const unsavedBaseline = empBaseRef.current;
+    const baseline = original || localBefore.find(e => e.id === id);
+    const merged = await trackSave(updateSharedData('employees', server => {
+      const current = server.find(e => e.id === id);
+      if (baseline && !current) throw new Error('This employee was deleted. Reload before editing.');
+      if (!baseline && current) throw new Error('This employee already exists. Reload before retrying.');
+      const next = baseline ? mergeEmployees([baseline], [{ ...baseline, ...emp, attendanceKey: getEmployeeMatchKey(baseline), id }], [migrateEmployee(current)])[0] : { ...emp, attendanceKey: getEmployeeMatchKey(emp), id };
+      return current ? server.map(e => e.id === id ? next : e) : [...server, next];
+    }));
+    const savedEmployees = merged.map(migrateEmployee);
+    const nextLocal = mergeEmployees(unsavedBaseline || localBefore, employeesRef.current, savedEmployees);
+    empBaseRef.current = savedEmployees;
+    setEmployees(nextLocal);
+    if (user) logAction(user.uid, user.email, user.displayName, 'employee_edit', getEmployeeDisplayName(emp), { id });
+    return true;
   }
 
   function reorderEmployees(fromIndex, toIndex) {
@@ -888,6 +794,25 @@ export function AppProvider({ children }) {
     ));
   }
 
+  // Paid leave: changes = { 'yyyy-MM-dd': true|false }. Stored on the employee
+  // (employees doc) so it syncs like everything else on the roster.
+  function setEmployeeLeaveDays(empId, changes) {
+    const entries = Object.entries(changes || {});
+    if (!entries.length) return;
+    const target = employeesRef.current.find(e => e.id === empId);
+    const name = target ? getEmployeeDisplayName(target) : String(empId);
+    setEmployees(prev => prev.map(e => {
+      if (e.id !== empId) return e;
+      const ld = { ...(e.leaveDays || {}) };
+      for (const [ds, on] of entries) { if (on) ld[ds] = 'paid'; else delete ld[ds]; }
+      return { ...e, leaveDays: ld };
+    }));
+    if (user) logAction(user.uid, user.email, user.displayName, 'paid_leave', name, {
+      added: entries.filter(([, on]) => on).map(([ds]) => ds),
+      removed: entries.filter(([, on]) => !on).map(([ds]) => ds),
+    });
+  }
+
   function removeEmployeeHoliday(empId, dateStr) {
     setEmployees(prev => prev.map(e => {
       if (e.id !== empId) return e;
@@ -897,13 +822,14 @@ export function AppProvider({ children }) {
     }));
   }
 
-  function addHoliday(dateStr, type) {
-    persist(putById('holidays', keyToDocId(dateStr), { date: dateStr, type }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'holiday_add', `${dateStr} (${type})`, {});
+  async function addHoliday(dateStr, type) {
+    const saved = await persist(putById('holidays', keyToDocId(dateStr), { date: dateStr, type }));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'holiday_add', `${dateStr} (${type})`, {});
+    return saved;
   }
 
-  function removeHoliday(dateStr) {
-    persist(deleteRecord('holidays', keyToDocId(dateStr)));
+  async function removeHoliday(dateStr) {
+    if (!await persist(deleteRecord('holidays', keyToDocId(dateStr)))) return false;
     // Also clear legacy per-employee holidayDays (employees state, persisted via
     // its own save effect)
     setEmployees(prev => prev.map(e => {
@@ -913,6 +839,7 @@ export function AppProvider({ children }) {
       return { ...e, holidayDays: hd };
     }));
     if (user) logAction(user.uid, user.email, user.displayName, 'holiday_remove', dateStr, {});
+    return true;
   }
 
   function deleteEmployee(id) {
@@ -940,7 +867,7 @@ export function AppProvider({ children }) {
   function updateEmployeeRate(id, newRate, effectiveDate, note) {
     setEmployees(prev => prev.map(e => {
       if (e.id !== id) return e;
-      const entry = { rate: newRate, effectiveDate, note: note || '', createdAt: new Date().toISOString() };
+      const entry = { id: uid(), rate: newRate, effectiveDate, note: note || '', createdAt: new Date().toISOString() };
       const history = [...(e.rateHistory || []), entry]
         .sort((a, b) => new Date(b.effectiveDate) - new Date(a.effectiveDate));
       return { ...e, rate: newRate, rateHistory: history };
@@ -948,258 +875,284 @@ export function AppProvider({ children }) {
   }
 
   // ── Per-record writes (state is driven by the live subscription) ──
-  function addExpense(entry) {
+  async function addExpense(entry) {
     const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
-    persist(putRecord('expenses', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'expense_add', '', { category: entry.category, amount: entry.amount });
+    const saved = await persist(putRecord('expenses', item));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'expense_add', '', { category: entry.category, amount: entry.amount });
+    return saved;
   }
 
-  function deleteExpense(id) {
+  async function deleteExpense(id) {
     const exp = expensesRef.current.find(e => e.id === id);
-    persist(deleteRecord('expenses', id));
-    if (user && exp) logAction(user.uid, user.email, user.displayName, 'expense_delete', '', { category: exp.category, amount: exp.amount });
+    const saved = await persist(deleteRecord('expenses', id, exp));
+    if (saved && user && exp) logAction(user.uid, user.email, user.displayName, 'expense_delete', '', { category: exp.category, amount: exp.amount });
+    return saved;
   }
 
-  function addIncomeEntry(entry) {
+  async function addIncomeEntry(entry) {
     const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
-    persist(putRecord('incomeEntries', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
+    const saved = await persist(putRecord('incomeEntries', item));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'income_add', '', { amount: entry.amount });
+    return saved;
   }
 
+  // Reconciliation invalidations and small edits share an atomic batch. For
+  // larger imports/deletes invalidate first, so partial failure never leaves a
+  // stale reconciliation appearing current.
+  async function writeAccounting(ops, changes = []) {
+    const invalidations = reconciliationInvalidations(changes, reconciliationsRef.current, new Date().toISOString())
+      .map(record => ({ op: 'set', col: 'reconciliations', record }));
+    const sources = { ledgerEntries: ledgerEntriesRef.current, chartOfAccounts: chartOfAccountsRef.current,
+      reconciliations: reconciliationsRef.current, accountSettings: accountSettingsRef.current,
+      expenses: expensesRef.current, incomeEntries: incomeEntriesRef.current };
+    const prepared = [...invalidations, ...ops].map(op => ({ ...op,
+      expected: op.expected || sources[op.col]?.find(record => record.id === (op.id ?? op.record?.id)),
+    }));
+    try { await trackSave(commitOps(prepared)); return true; }
+    catch (error) { console.error('[Accounting] save failed:', error); setSaveError(true); throw error; }
+  }
+
+  async function saveLedgerRecord(item, original) {
+    if (!item.excluded) {
+      const error = validateManualEntry(item, chartOfAccountsRef.current);
+      if (error) throw new Error(error);
+    }
+    const saved = await writeAccounting([{ op: 'set', col: 'ledgerEntries', record: item }], [{ before: original, after: item }]);
+    if (saved && user) {
+      const fields = ['date', 'type', 'amount', 'account', 'toAccount', 'category', 'categoryId', 'payee', 'description', 'status', 'excluded'];
+      const snapshot = record => Object.fromEntries(fields.map(key => [key, record?.[key] ?? null]));
+      logAction(user.uid, user.email, user.displayName, original ? 'ledger_edit' : 'ledger_add', item.payee || '', {
+        id: item.id, before: original ? snapshot(original) : null, after: snapshot(item),
+      });
+    }
+    return saved;
+  }
   function addLedgerEntry(entry) {
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    const item = { ...entry, id: uid(), createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName };
-    persist(putRecord('ledgerEntries', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_add', entry.payee || '', { type: entry.type, amount: entry.amount, account: entry.account });
+    const item = ledgerPatch({ id: uid() }, entry, chartOfAccountsRef.current,
+      { createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName });
+    return saveLedgerRecord(item, null);
   }
   function updateLedgerEntry(id, updates) {
     const cur = ledgerEntriesRef.current.find(e => e.id === id);
-    if (!cur) return;
-    const now = new Date().toISOString();
-    const byName = user?.displayName || user?.email || 'Unknown';
-    persist(putRecord('ledgerEntries', { ...cur, ...updates, updatedAt: now, updatedBy: byName }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_edit', '', { id });
+    if (!cur) return false;
+    const item = ledgerPatch(cur, updates, chartOfAccountsRef.current,
+      { updatedAt: new Date().toISOString(), updatedBy: user?.displayName || user?.email || 'Unknown' });
+    return saveLedgerRecord(item, cur);
   }
-  function deleteLedgerEntry(id) {
-    const entry = ledgerEntriesRef.current.find(e => e.id === id);
-    persist(deleteRecord('ledgerEntries', id));
-    if (user && entry) logAction(user.uid, user.email, user.displayName, 'ledger_delete', entry.payee || '', { type: entry.type, amount: entry.amount });
+  function deleteLedgerEntry(id) { return deleteLedgerEntries([id]); }
+  async function deleteLedgerEntries(ids) {
+    const selected = new Set(ids);
+    const entries = ledgerEntriesRef.current.filter(e => selected.has(e.id));
+    const saved = await writeAccounting(entries.map(e => ({ op: 'delete', col: 'ledgerEntries', id: e.id })),
+      entries.map(before => ({ before, after: null })));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_delete', '', { count: entries.length });
+    return saved;
   }
-  function deleteLedgerEntries(ids) {
-    persist(deleteMany('ledgerEntries', ids));
-    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_delete', '', { count: ids.length });
-  }
-  // Wipe ALL accounting data (ledger + legacy expenses/income) to start fresh.
-  // Chart of Accounts is intentionally preserved.
   async function clearAccountingData() {
-    const ledgerIds = (ledgerEntriesRef.current || []).map(e => e.id);
-    const expenseIds = (expensesRef.current || []).map(e => e.id);
-    const incomeIds  = (incomeEntriesRef.current || []).map(e => e.id);
-    const ops = [];
-    if (ledgerIds.length) ops.push(deleteMany('ledgerEntries', ledgerIds));
-    if (expenseIds.length) ops.push(deleteMany('expenses', expenseIds));
-    if (incomeIds.length) ops.push(deleteMany('incomeEntries', incomeIds));
-    await Promise.all(ops);
-    // Local state is driven by the live subscription; also clear optimistically.
-    setLedgerEntries([]);
-    setExpenses([]);
-    setIncomeEntries([]);
-    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_clear_all', '', { ledger: ledgerIds.length, expenses: expenseIds.length, income: incomeIds.length });
-    return { ledger: ledgerIds.length, expenses: expenseIds.length, income: incomeIds.length };
+    const entries = ledgerEntriesRef.current;
+    const expenses = expensesRef.current;
+    const income = incomeEntriesRef.current;
+    const ops = [...entries.map(e => ({ op: 'delete', col: 'ledgerEntries', id: e.id })),
+      ...expenses.map(e => ({ op: 'delete', col: 'expenses', id: e.id })),
+      ...income.map(e => ({ op: 'delete', col: 'incomeEntries', id: e.id }))];
+    const saved = await writeAccounting(ops, entries.map(before => ({ before, after: null })));
+    if (!saved) throw new Error('Could not finish clearing accounting. Refresh to check which records remain before retrying.');
+    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_clear_all', '', { ledger: entries.length, expenses: expenses.length, income: income.length });
+    return { ledger: entries.length, expenses: expenses.length, income: income.length };
   }
-  function bulkUpdateLedgerEntries(ids, updates) {
+  async function bulkUpdateLedgerEntries(ids, updates) {
     const idSet = new Set(ids);
-    const now = new Date().toISOString();
-    const byName = user?.displayName || user?.email || 'Unknown';
-    const updated = ledgerEntriesRef.current.filter(e => idSet.has(e.id)).map(e => ({ ...e, ...updates, updatedAt: now, updatedBy: byName }));
-    persist(putMany('ledgerEntries', updated));
-    if (user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_edit', '', { count: ids.length, updates });
+    const stamp = { updatedAt: new Date().toISOString(), updatedBy: user?.displayName || user?.email || 'Unknown' };
+    const changes = ledgerEntriesRef.current.filter(e => idSet.has(e.id)).map(before => ({ before,
+      after: ledgerPatch(before, before.type === 'transfer' && updates.category !== undefined ? {} : updates, chartOfAccountsRef.current, stamp) }));
+    const saved = await writeAccounting(changes.map(c => ({ op: 'set', col: 'ledgerEntries', record: c.after })), changes);
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'ledger_bulk_edit', '', { count: changes.length, updates });
+    return saved;
   }
-  function importLedgerEntries(entries) {
+  async function importLedgerEntries(entries) {
     const now = new Date().toISOString();
     const byName = user?.displayName || user?.email || 'Unknown';
-    const stamped = entries.map((e) => ({
-      ...e,
-      id: uid('imp'),
-      createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName,
-    }));
-    persist(putMany('ledgerEntries', stamped));
+    const existing = new Set(ledgerEntriesRef.current.map(ledgerFingerprint));
+    if (entries.some(e => existing.has(ledgerFingerprint(e)))) {
+      throw new Error('This file contains transactions that already match your ledger. Review them before importing to avoid duplicates.');
+    }
+    const stamped = entries.map(e => ledgerPatch({ id: uid('imp') }, e, chartOfAccountsRef.current,
+      { createdAt: now, updatedAt: now, createdBy: byName, updatedBy: byName }));
+    const saved = await writeAccounting(stamped.map(record => ({ op: 'set', col: 'ledgerEntries', record })), stamped.map(after => ({ before: null, after })));
+    if (!saved) throw new Error('Import was not confirmed. Refresh the ledger before retrying; a large import may have saved some rows.');
     if (user) logAction(user.uid, user.email, user.displayName, 'ledger_import', '', { count: stamped.length });
     return stamped.length;
   }
 
+  async function importReviewedHistory(parsed, options) {
+    try {
+      const { importReviewedHistory: storeReviewedHistory } = await import('../lib/reviewedHistoryStore');
+      const result = await storeReviewedHistory(parsed, { ...options, byName: user?.displayName || user?.email || 'Owner' });
+      // Save errors remain visible until the failed operation is reviewed or retried.
+      if (user) logAction(user.uid, user.email, user.displayName, 'ledger_reviewed_history_import', parsed.sourceId, result);
+      return result;
+    } catch (error) { setSaveError(true); throw error; }
+  }
+
+  async function groupRestaurantSales() {
+    const { groupRestaurantSales: saveGrouping } = await import('../lib/salesCategoryStore');
+    const result = await saveGrouping(user?.displayName || user?.email || 'Owner');
+    if(user) logAction(user.uid,user.email,user.displayName,'restaurant_sales_grouped','',result);
+    return result;
+  }
+
   // ─── Account settings (starting balance) — per-record store ──
-  function saveAccountSettings(account, startingBalance, startingBalanceDate) {
+  async function saveAccountSettings(account, startingBalance, startingBalanceDate) {
+    const amount = Number(startingBalance);
+    if (!MONEY_ACCOUNTS.some(a => a.value === account) || String(startingBalance).trim() === '' || !Number.isFinite(amount)
+      || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) throw new Error('Enter a valid opening balance with up to two decimal places.');
+    if (!validEntryDate(startingBalanceDate)) throw new Error('Enter the opening balance date.');
+    const first = ledgerEntriesRef.current.filter(e => !e.excluded && (e.account === account || (e.type === 'transfer' && e.toAccount === account)))
+      .map(e => e.date).filter(validEntryDate).sort()[0];
+    if (first && startingBalanceDate >= first) throw new Error('The opening balance must be dated before the first recorded transaction (' + first + ').');
     const now = new Date().toISOString();
-    persist(putRecord('accountSettings', {
-      id: account,
-      account,
-      startingBalance: Number(startingBalance) || 0,
-      startingBalanceDate: startingBalanceDate || '',
-      updatedAt: now,
-    }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'account_settings', account, { startingBalance });
+    const ops = [{ op: 'set', col: 'accountSettings', record: { id: account, account, startingBalance: amount, startingBalanceDate, updatedAt: now } },
+      ...reconciliationsRef.current.filter(r => r.account === account).map(r => ({ op: 'set', col: 'reconciliations', record: { ...r, invalidatedAt: now } }))];
+    const saved = await writeAccounting(ops);
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'account_settings', account, { startingBalance: amount, startingBalanceDate });
+    return saved;
   }
 
-  // ─── Reconciliations — per-record store ─────────────────────
-  function addReconciliation({ account, asOfDate, actualBalance, computedBalance, note }) {
+  async function addReconciliation({ account, asOfDate, actualBalance, computedBalance, note }) {
+    if (!MONEY_ACCOUNTS.some(a => a.value === account) || !validEntryDate(asOfDate)
+      || String(actualBalance).trim() === '' || !Number.isFinite(Number(actualBalance)) || !Number.isFinite(Number(computedBalance))
+      || Math.abs(Number(actualBalance) * 100 - Math.round(Number(actualBalance) * 100)) > 0.000001) throw new Error('Enter a valid statement date and ending balance.');
     const now = new Date().toISOString();
-    const byName = user?.displayName || user?.email || 'Unknown';
-    const variance = Number(computedBalance || 0) - Number(actualBalance || 0);
-    persist(putRecord('reconciliations', {
-      id: uid('rec'),
-      account,
-      asOfDate,
-      actualBalance: Number(actualBalance) || 0,
-      computedBalance: Number(computedBalance) || 0,
-      variance,
-      note: note || '',
-      createdAt: now,
-      createdBy: byName,
-    }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'reconcile', account, { asOfDate, variance });
+    const variance = Math.round((Number(computedBalance) - Number(actualBalance)) * 100) / 100;
+    const saved = await writeAccounting([{ op: 'set', col: 'reconciliations', record: { id: uid('rec'), account, asOfDate,
+      actualBalance: Number(actualBalance), computedBalance: Number(computedBalance), variance, note: note || '',
+      createdAt: now, createdBy: user?.displayName || user?.email || 'Unknown' } }]);
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'reconcile', account, { asOfDate, variance });
+    return saved;
   }
 
-  // ─── Chart of Accounts (per-record store) ─────────────────
-  function addAccount(entry) {
-    const item = { ...entry, id: uid('acc') };
-    persist(putRecord('chartOfAccounts', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'account_add', entry.name || '', { type: entry.type });
+  function validateCategory(entry, id) {
+    if (!entry.name?.trim()) throw new Error('Enter a category name.');
+    if (chartOfAccountsRef.current.some(a => a.id !== id && a.name.trim().toLowerCase() === entry.name.trim().toLowerCase())) throw new Error('A category with this name already exists.');
   }
-  function updateAccount(id, updates) {
+  async function addAccount(entry) {
+    validateCategory(entry);
+    const saved = await writeAccounting([{ op: 'set', col: 'chartOfAccounts', record: { ...entry, name: entry.name.trim(), id: uid('acc') } }]);
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'account_add', entry.name, { type: entry.type });
+    return saved;
+  }
+  async function updateAccount(id, updates) {
     const cur = chartOfAccountsRef.current.find(a => a.id === id);
-    if (!cur) return;
-    persist(putRecord('chartOfAccounts', { ...cur, ...updates }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'account_edit', updates.name || '', { id });
+    if (!cur) return false;
+    const next = { ...cur, ...updates, id };
+    validateCategory(next, id);
+    const ops = [{ op: 'set', col: 'chartOfAccounts', record: next }];
+    // Anchor older name-only records before a rename, preserving report history.
+    if (cur.name !== next.name) for (const e of ledgerEntriesRef.current) {
+      if (e.categoryId === id || (!e.categoryId && e.category === cur.name)) ops.push({ op: 'set', col: 'ledgerEntries', record: { ...e, category: next.name, categoryId: id } });
+    }
+    const saved = await writeAccounting(ops);
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'account_edit', next.name, { id, before: cur, after: next });
+    return saved;
   }
-  function deleteAccount(id) {
+  async function deleteAccount(id) {
     const acc = chartOfAccountsRef.current.find(a => a.id === id);
-    persist(deleteRecord('chartOfAccounts', id));
-    if (user && acc) logAction(user.uid, user.email, user.displayName, 'account_delete', acc.name || '', { id, type: acc.type });
+    if (!acc) return false;
+    const used = ledgerEntriesRef.current.some(e => e.categoryId === id || (!e.categoryId && e.category === acc.name));
+    // Used categories are archived so no historical transaction is orphaned.
+    const saved = await writeAccounting([used ? { op: 'set', col: 'chartOfAccounts', record: { ...acc, archived: true } } : { op: 'delete', col: 'chartOfAccounts', id }]);
+    if (saved && user) logAction(user.uid, user.email, user.displayName, used ? 'account_archive' : 'account_delete', acc.name, { id });
+    return saved;
   }
-  function resetAccounts() {
-    // Replace current accounts with the defaults: delete any non-default
-    // accounts, then (over)write all defaults.
-    const defaultIds = new Set(DEFAULT_ACCOUNTS.map(a => a.id));
-    const toDelete = chartOfAccountsRef.current.filter(a => !defaultIds.has(a.id)).map(a => ({ op: 'delete', col: 'chartOfAccounts', id: a.id }));
-    const toSet = DEFAULT_ACCOUNTS.map(a => ({ op: 'set', col: 'chartOfAccounts', record: a }));
-    persist(commitOps([...toDelete, ...toSet]));
-    if (user) logAction(user.uid, user.email, user.displayName, 'account_reset', '', { count: DEFAULT_ACCOUNTS.length });
+  async function resetAccounts() {
+    // Add missing suggestions only. Replacing used definitions changes history.
+    const existing = chartOfAccountsRef.current;
+    const missing = DEFAULT_ACCOUNTS.filter(a => !existing.some(e => e.id === a.id || e.name.toLowerCase() === a.name.toLowerCase()));
+    return writeAccounting(missing.map(record => ({ op: 'set', col: 'chartOfAccounts', record })));
   }
 
-  function deleteIncomeEntry(id) {
+  async function deleteIncomeEntry(id) {
     const entry = incomeEntriesRef.current.find(e => e.id === id);
-    persist(deleteRecord('incomeEntries', id));
-    if (user && entry) logAction(user.uid, user.email, user.displayName, 'income_delete', '', { category: entry.category, amount: entry.amount });
+    const saved = await persist(deleteRecord('incomeEntries', id, entry));
+    if (saved && user && entry) logAction(user.uid, user.email, user.displayName, 'income_delete', '', { category: entry.category, amount: entry.amount });
+    return saved;
   }
 
   // ─── Pricelist (per-record store) ─────────────────────────
-  function addPricelistItem(entry) {
+  async function addPricelistItem(entry) {
     const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
-    persist(putRecord('pricelist', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_add', entry.name || '', { id: item.id });
+    const saved = await persist(putRecord('pricelist', item));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'pricelist_add', entry.name || '', { id: item.id });
+    return saved;
   }
 
-  function updatePricelistItem(id, updates) {
-    const cur = pricelistRef.current.find(p => p.id === id);
+  async function updatePricelistItem(id, updates, original) {
+    const cur = original || pricelistRef.current.find(p => p.id === id);
     if (!cur) return;
-    persist(putRecord('pricelist', { ...cur, ...updates }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'pricelist_edit', updates.name || '', { id });
+    const saved = await persist(patchRecord('pricelist', cur, updates));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'pricelist_edit', updates.name || '', { id });
+    return saved;
   }
 
-  function deletePricelistItem(id) {
+  async function deletePricelistItem(id) {
     const item = pricelistRef.current.find(p => p.id === id);
-    persist(deleteRecord('pricelist', id));
-    if (user && item) logAction(user.uid, user.email, user.displayName, 'pricelist_delete', item.name || '', { id });
+    const saved = await persist(deleteRecord('pricelist', id, item));
+    if (saved && user && item) logAction(user.uid, user.email, user.displayName, 'pricelist_delete', item.name || '', { id });
+    return saved;
   }
 
   // ─── Stock Items (per-record store) ───────────────────────
-  function addStockItem(entry) {
+  async function addStockItem(entry) {
     const item = { ...entry, id: uid(), currentStock: entry.currentStock || 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-    persist(putRecord('stockItems', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_add', entry.name || '', { id: item.id });
+    const saved = await persist(putRecord('stockItems', item));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'stock_item_add', entry.name || '', { id: item.id });
+    return saved;
   }
 
-  function updateStockItem(id, updates) {
-    const cur = stockItemsRef.current.find(s => s.id === id);
+  async function updateStockItem(id, updates, original) {
+    const cur = original || stockItemsRef.current.find(s => s.id === id);
     if (!cur) return;
-    persist(putRecord('stockItems', { ...cur, ...updates, updatedAt: new Date().toISOString() }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'stock_item_edit', updates.name || '', { id });
+    const saved = await persist(patchRecord('stockItems', cur, { ...updates, updatedAt: new Date().toISOString() }));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'stock_item_edit', updates.name || '', { id });
+    return saved;
   }
 
   function deleteStockItem(id) {
     const item = stockItemsRef.current.find(s => s.id === id);
-    // Delete the item AND all its logs together to avoid orphans.
-    const logOps = stockLogsRef.current
-      .filter(l => l.stockItemId === id)
-      .map(l => ({ op: 'delete', col: 'stockLogs', id: l.id }));
-    persist(commitOps([{ op: 'delete', col: 'stockItems', id }, ...logOps]));
-    if (user && item) logAction(user.uid, user.email, user.displayName, 'stock_item_delete', item.name || '', { id });
+    if (!item) return Promise.resolve(false);
+    return persist(patchRecord('stockItems', item, { archived: true, updatedAt: new Date().toISOString() }));
   }
 
-  // ─── Stock Logs (per-record; log + count change written atomically) ──
   function addStockLog(entry) {
     const log = { ...entry, id: uid(), createdBy: user?.displayName || user?.email || 'Unknown', createdAt: new Date().toISOString() };
-    const item = stockItemsRef.current.find(s => s.id === entry.stockItemId);
-    const ops = [{ op: 'set', col: 'stockLogs', record: log }];
-    if (item) {
-      const qty = entry.quantity || 0;
-      let newStock = item.currentStock || 0;
-      if (entry.type === 'in')          newStock = (item.currentStock || 0) + qty;
-      else if (entry.type === 'out')    newStock = Math.max(0, (item.currentStock || 0) - qty);
-      else if (entry.type === 'adjust') newStock = qty;
-      ops.push({ op: 'set', col: 'stockItems', record: { ...item, currentStock: newStock, updatedAt: new Date().toISOString() } });
-    }
-    persist(commitOps(ops));
-    if (user) logAction(user.uid, user.email, user.displayName, 'stock_log_add', `${entry.type} ${entry.quantity}`, { stockItemId: entry.stockItemId });
+    return persist(changeStock(log));
   }
-
   function deleteStockLog(id) {
-    const log = stockLogsRef.current.find(l => l.id === id);
-    const ops = [{ op: 'delete', col: 'stockLogs', id }];
-    if (log) {
-      const item = stockItemsRef.current.find(s => s.id === log.stockItemId);
-      if (item) {
-        const qty = log.quantity || 0;
-        let newStock = item.currentStock || 0;
-        if (log.type === 'in')       newStock = Math.max(0, (item.currentStock || 0) - qty);
-        else if (log.type === 'out') newStock = (item.currentStock || 0) + qty;
-        else if (log.type === 'adjust') {
-          // Recalculate stock from remaining logs (exclude the one being deleted)
-          const remaining = stockLogsRef.current.filter(l => l.stockItemId === log.stockItemId && l.id !== id);
-          let stock = 0;
-          for (const l of remaining) {
-            const q = l.quantity || 0;
-            if (l.type === 'in') stock += q;
-            else if (l.type === 'out') stock = Math.max(0, stock - q);
-            else if (l.type === 'adjust') stock = q;
-          }
-          newStock = Math.max(0, stock);
-        }
-        ops.push({ op: 'set', col: 'stockItems', record: { ...item, currentStock: newStock, updatedAt: new Date().toISOString() } });
-      }
-    }
-    persist(commitOps(ops));
-    if (user && log) logAction(user.uid, user.email, user.displayName, 'stock_log_delete', '', { id, stockItemId: log.stockItemId });
+    const log = stockLogsRef.current.find(row => row.id === id);
+    return log ? persist(changeStock(log, true)) : Promise.resolve(false);
   }
 
   // ─── Recipes / Costing (per-record store) ─────────────────
-  function addRecipe(entry) {
+  async function addRecipe(entry) {
     const item = { ...entry, id: uid(), createdAt: new Date().toISOString() };
-    persist(putRecord('recipes', item));
-    if (user) logAction(user.uid, user.email, user.displayName, 'recipe_add', entry.name || '', { id: item.id });
+    const saved = await persist(putRecord('recipes', item));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'recipe_add', entry.name || '', { id: item.id });
+    return saved;
   }
-  function updateRecipe(id, updates) {
-    const cur = recipesRef.current.find(r => r.id === id);
+  async function updateRecipe(id, updates, original) {
+    const cur = original || recipesRef.current.find(r => r.id === id);
     if (!cur) return;
-    persist(putRecord('recipes', { ...cur, ...updates }));
-    if (user) logAction(user.uid, user.email, user.displayName, 'recipe_edit', updates.name || '', { id });
+    const saved = await persist(patchRecord('recipes', cur, updates));
+    if (saved && user) logAction(user.uid, user.email, user.displayName, 'recipe_edit', updates.name || '', { id });
+    return saved;
   }
-  function deleteRecipe(id) {
+  async function deleteRecipe(id) {
     const item = recipesRef.current.find(r => r.id === id);
-    persist(deleteRecord('recipes', id));
-    if (user && item) logAction(user.uid, user.email, user.displayName, 'recipe_delete', item.name || '', { id });
+    const saved = await persist(deleteRecord('recipes', id, item));
+    if (saved && user && item) logAction(user.uid, user.email, user.displayName, 'recipe_delete', item.name || '', { id });
+    return saved;
   }
 
   function addAdjustment(empId, adjustment) {
@@ -1223,26 +1176,80 @@ export function AppProvider({ children }) {
   }
 
   // OT approvals & late-forgiveness are per-record (doc id = encoded key).
-  function approveOT(key)    {
-    persist(putById('otApprovals', keyToDocId(key), { key, status: 'approved' }));
-    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_approve', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+  async function approveOT(key)    {
+    const saved = await persist(putById('otApprovals', keyToDocId(key), { key, status: 'approved' }));
+    if (saved && user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_approve', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+    return saved;
   }
-  function rejectOT(key)     {
-    persist(putById('otApprovals', keyToDocId(key), { key, status: 'rejected' }));
-    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_reject', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+  async function rejectOT(key)     {
+    const saved = await persist(putById('otApprovals', keyToDocId(key), { key, status: 'rejected' }));
+    if (saved && user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_reject', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+    return saved;
   }
-  function unsetOT(key)      {
-    persist(deleteRecord('otApprovals', keyToDocId(key)));
-    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_unset', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+  async function unsetOT(key)      {
+    const saved = await persist(deleteRecord('otApprovals', keyToDocId(key)));
+    if (saved && user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'ot_unset', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+    return saved;
   }
-  function forgiveLate(key)  {
-    persist(putById('lateForgivenKeys', keyToDocId(key), { key }));
-    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_forgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+  async function forgiveLate(key)  {
+    const saved = await persist(putById('lateForgivenKeys', keyToDocId(key), { key }));
+    if (saved && user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_forgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+    return saved;
   }
-  function unforgiveLate(key){
-    persist(deleteRecord('lateForgivenKeys', keyToDocId(key)));
-    if (user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_unforgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+  async function unforgiveLate(key){
+    const saved = await persist(deleteRecord('lateForgivenKeys', keyToDocId(key)));
+    if (saved && user) { const nameKey = key.substring(0, key.lastIndexOf('_')); const emp = employeesRef.current.find(e => getEmployeeMatchKey(e) === nameKey); logAction(user.uid, user.email, user.displayName, 'late_unforgive', emp ? getEmployeeDisplayName(emp) : nameKey, { key }); }
+    return saved;
   }
+
+  const scManualMinutes = useMemo(() => readSCMinutes(scMinuteRows, employees), [scMinuteRows, employees]);
+  async function saveSCMinutes(minutes, clear = false, period) {
+    const existing = scMinuteRows;
+    const desired = clear ? [] : Object.entries(minutes).map(([date, values]) => ({ id: date, date, minutes: { ...(existing.find(row => row.id === date)?.minutes || {}), ...encodeSCMinutes(values, employeesRef.current) } }));
+    if (clear && (!validEntryDate(period?.start) || !validEntryDate(period?.end))) throw new Error('Select the period whose SC minutes you want to clear.');
+    if (!clear && desired.length === 0) throw new Error('No valid SC minutes were found. Current saved minutes were kept.');
+    for (const row of desired) {
+      if (!validEntryDate(row.date) || !row.minutes || Object.values(row.minutes).some(value => !Number.isFinite(value) || value < 0 || value > 1440)) throw new Error('Invalid service-charge minutes. Current records were kept.');
+    }
+    const ops = clear ? existing.filter(row => row.date >= period.start && row.date <= period.end).map(row => ({ op: 'delete', col: 'scManualMinutes', id: row.id, expected: row }))
+      : desired.map(record => ({ op: 'set', col: 'scManualMinutes', record, expected: existing.find(row => row.id === record.id) }));
+    await trackSave(commitOps(ops));
+    return true;
+  }
+  async function publishPayslips(rows, start, end, periodLabel) {
+    if (!validEntryDate(start) || !validEntryDate(end) || start > end) throw new Error('Select a valid payroll period.');
+    const records = rows.map(ep => {
+      if (!ep.emp?.id || !Number.isFinite(ep.netSalary)) throw new Error('Payroll is incomplete. Review it before publishing.');
+      const id = keyToDocId(`${ep.emp.id}_${start}_${end}`);
+      // Freeze the exact owner calculation shown in the payslip, including SC,
+      // approved OT and historical rates. No email or accounting payment is sent.
+      const record = JSON.parse(JSON.stringify({ id, employeeId: String(ep.emp.id), start, end, periodLabel, ep,
+        publishedAt: new Date().toISOString(), publishedBy: user.uid }));
+      return { op: 'set', col: 'publishedPayslips', record };
+    });
+    const existing = await Promise.all(records.map(item => readRecord('publishedPayslips', item.record.id)));
+    records.forEach((item, index) => { if (existing[index]) item.expected = existing[index]; });
+    await trackSave(commitOps(records));
+    if (user) logAction(user.uid, user.email, user.displayName, 'payslips_published', '', { start, end, count: records.length });
+    return true;
+  }
+  useEffect(() => {
+    if (!isStaff || !employeeId || !user || !scope.payslips) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Release private payslip snapshots when the staff page subscription is inactive.
+      if (isStaff) { setPublishedPayslips([]); setPayslipsHasMore(false); setPayslipsRead({ uid: '', ready: false }); }
+      return;
+    }
+    let cancelled = false;
+    import('../lib/staffService').then(({ subscribePayslips }) => {
+      if (cancelled) return;
+      cleanup = subscribePayslips(employeeId, (rows, pageInfo) => {
+        if (cancelled || userRef.current?.uid !== user.uid || !scopeRef.current.payslips) return;
+        setPublishedPayslips(rows); setPayslipsHasMore(!!pageInfo?.hasMore); setPayslipsRead({ uid: user.uid, ready: true });
+      }, () => { if (!cancelled && userRef.current?.uid === user.uid && scopeRef.current.payslips) setDataLoadError('Payslips could not be loaded. Reconnect and reload.'); }, { max: payslipLimit });
+    });
+    let cleanup;
+    return () => { cancelled = true; cleanup?.(); };
+  }, [isStaff, employeeId, user, scope.payslips, payslipLimit]);
 
   // ─── Staff employee resolution ─────────────────────────────────
   const staffEmployee = useMemo(
@@ -1250,7 +1257,6 @@ export function AppProvider({ children }) {
     [isStaff, employees, employeeId]
   );
   const staffName = getEmployeeMatchKey(staffEmployee);
-  const staffFullName = getEmployeeDisplayName(staffEmployee);
 
   // ─── Role-filtered state (staff sees only own data, owner sees all) ──
   // Memoized so these list scans don't re-run on every provider render — only
@@ -1286,33 +1292,50 @@ export function AppProvider({ children }) {
   const filteredExpenses      = useMemo(() => (isStaff ? [] : expenses),      [isStaff, expenses]);
   const filteredIncomeEntries = useMemo(() => (isStaff ? [] : incomeEntries), [isStaff, incomeEntries]);
 
-  // ─── Per-employee attendance sync (for Firestore rule enforcement) ──
-  const filteredStaffRef = useRef(filteredStaffRecords);
-  filteredStaffRef.current = filteredStaffRecords;
-  useEffect(() => {
-    if (hasSyncedRef.current && user && !loadingRef.current && dataLoadOkRef.current && staffName) {
-      enqueueSave(`attendance_${employeeId}`, filteredStaffRef);
-    }
-  }, [staffRecords, staffName, employeeId, user]);
-
   // ─── Write guards for staff ────────────────────────────────────
   function guard(fn) {
     return (...args) => {
-      if (isStaff) return;
+      if (!isOwner || roleLoading) throw new Error('Only an authorized owner can change shared records.');
+      assertWritesReady();
+      if (fn === publishPayslips && txLoading) throw new Error('Sales are refreshing. Wait for current service-charge totals before publishing payroll.');
       return fn(...args);
     };
   }
 
+  function guardedImportTransactions(...args) {
+    if (!isOwner || roleLoading) throw new Error('Only an authorized owner can change shared records.');
+    assertWritesReady();
+    if (importReadRef.current) throw new Error('A sales import is already running. Wait for it to finish.');
+    const epoch = sessionEpochRef.current;
+    const run = { epoch }; importReadRef.current = run; salesRevisionRef.current++;
+    return trackSave((async () => {
+      try {
+        const result = await importTransactions(...args);
+        const current = () => epoch === sessionEpochRef.current && scopeRef.current.sales && importReadRef.current === run;
+        if (!current()) return result;
+        await reconcileImportedSales({
+          read: readVerifiedSalesSnapshot,
+          isCurrent: () => epoch === sessionEpochRef.current && scopeRef.current.sales,
+          getRevision: () => salesRevisionRef.current,
+          publish: (snapshot, canApply) => {
+            setTransactionsState(previous => canApply() ? snapshot.transactions : previous);
+            setLineItemsState(previous => canApply() ? snapshot.lineItems : previous);
+            setSalesRead({ uid: user.uid, ready: true }); setTxLoading(false);
+          },
+        });
+        return result;
+      } finally { if (importReadRef.current === run) importReadRef.current = null; }
+    })());
+  }
+
   // Staff can only update their own record
   function guardedUpdateStaffRecord(staff, inDate, updates) {
-    if (isStaff && staff !== staffName) return;
-    updateStaffRecord(staff, inDate, updates);
+    return guard(updateStaffRecord)(staff, inDate, updates);
   }
 
   // Staff can only update their own employee profile
-  function guardedUpsertEmployee(emp) {
-    if (isStaff && emp.id !== employeeId) return;
-    upsertEmployee(emp);
+  function guardedUpsertEmployee(emp, original) {
+    return guard(upsertEmployee)(emp, original);
   }
 
   return (
@@ -1321,10 +1344,14 @@ export function AppProvider({ children }) {
       staffRecords: filteredStaffRecords, employees: filteredEmployees, activeEmployees,
       expenses: filteredExpenses, incomeEntries: filteredIncomeEntries,
       otApprovals: filteredOtApprovals, lateForgivenKeys: filteredLateForgivenKeys,
-      loading, txLoading, saveError, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
-      scDistribution, setSCDistribution,
+      sessionVerified: !!user && verifiedUid === user.uid,
+      loading: loading || (!!role && routeLoading), routeLoading, dataLoadError: dataLoadError || (maintenance ? 'A verified backup or restore is in progress. Saving is temporarily paused.' : '') || accountingRead.error || (!online ? 'You are offline. Saving is blocked to protect your current records. Reconnect and reload.' : ''), accountingLoading: loading || (scope.key.startsWith('accounting') && !recordsReady),
+      accountingError: accountingRead.uid === user?.uid ? accountingRead.error : '', txLoading, saveError, dismissSaveErrors: () => { acknowledgeSaveErrors(); setSaveError(false); }, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd,
+      scDistribution, setSCDistribution, scManualMinutes, saveSCMinutes: guard(saveSCMinutes),
+      publishedPayslips, payslipsHasMore,
+      loadMorePayslips: () => setPayslipLimit(value => value + 25), publishPayslips: guard(publishPayslips),
       clearStaffData: guard(clearStaffData),
-      importTransactions: guard(importTransactions),
+      importTransactions: guardedImportTransactions,
       importLegacyAttendance: guard(importLegacyAttendance),
       importStaff: guard(importStaff),
       updateStaffRecord: guardedUpdateStaffRecord,
@@ -1341,6 +1368,7 @@ export function AppProvider({ children }) {
       removeHoliday: guard(removeHoliday),
       setEmployeeHoliday: guard(setEmployeeHoliday),
       removeEmployeeHoliday: guard(removeEmployeeHoliday),
+      setEmployeeLeaveDays: guard(setEmployeeLeaveDays),
       pricelist,
       addPricelistItem: guard(addPricelistItem),
       updatePricelistItem: guard(updatePricelistItem),
@@ -1349,7 +1377,7 @@ export function AppProvider({ children }) {
       addStockItem: guard(addStockItem),
       updateStockItem: guard(updateStockItem),
       deleteStockItem: guard(deleteStockItem),
-      addStockLog, // staff can log stock changes
+      addStockLog: guard(addStockLog),
       deleteStockLog: guard(deleteStockLog),
       recipes,
       addRecipe: guard(addRecipe),
@@ -1360,6 +1388,8 @@ export function AppProvider({ children }) {
       updateLedgerEntry: guard(updateLedgerEntry),
       deleteLedgerEntry: guard(deleteLedgerEntry),
       importLedgerEntries: guard(importLedgerEntries),
+      importReviewedHistory: guard(importReviewedHistory),
+      groupRestaurantSales: guard(groupRestaurantSales),
       deleteLedgerEntries: guard(deleteLedgerEntries),
       bulkUpdateLedgerEntries: guard(bulkUpdateLedgerEntries),
       clearAccountingData: guard(clearAccountingData),

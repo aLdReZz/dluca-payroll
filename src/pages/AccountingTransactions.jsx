@@ -8,8 +8,14 @@ import { getDateRange } from '../lib/utils';
 import DateRangePicker, { MiniCalendar } from '../components/DateRangePicker';
 import { categoriesForTxType } from '../lib/accounts';
 import { parseBankCSV } from '../lib/bankImport';
-import { parseExcelWorkbook } from '../lib/excelImport';
-import { computeAccountBalance, latestReconcile, isReconciled } from '../lib/accounting';
+import { parseReviewedHistory } from '../lib/reviewedHistoryImport';
+import ReviewedHistoryPreview from '../components/ReviewedHistoryPreview';
+import HistoryImportInput from '../components/HistoryImportInput';
+import AccountingEntryEditor from '../components/AccountingEntryEditor';
+import { validateManualEntry } from '../lib/profitLoss';
+import { computeAccountBalance, latestReconcile, isReconciled, accountMovement } from '../lib/accounting';
+import './AccountingTransactions.css';
+import './MobileUsability.css';
 
 
 const ACCOUNTS = [
@@ -46,9 +52,9 @@ function getPageNumbers(current, total) {
 
 
 // ─── Custom checkbox ──────────────────────────────────────────────
-function Checkbox({ checked, indeterminate, onChange }) {
+function Checkbox({ checked, indeterminate, onChange, label = 'Select transactions' }) {
   return (
-    <button type="button" onClick={(e) => { e.stopPropagation(); onChange(); }} style={{
+    <button className="mobile-check-target" type="button" role="checkbox" aria-label={label} aria-checked={indeterminate ? 'mixed' : checked} onClick={(e) => { e.stopPropagation(); onChange(); }} style={{
       width: 16, height: 16, borderRadius: 5, flexShrink: 0, cursor: 'pointer', padding: 0,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       background: (checked || indeterminate) ? 'var(--accent)' : 'var(--surface-2)',
@@ -66,7 +72,7 @@ function TypeBadge({ type }) {
   const c = typeConfig(type);
   const Icon = c.icon;
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: c.bg, color: c.color, padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: c.bg, color: c.color, padding: '2px 6px', borderRadius: 5, fontSize: 10, fontWeight: 500, whiteSpace: 'nowrap' }}>
       <Icon size={10} /> {c.label}
     </span>
   );
@@ -75,7 +81,7 @@ function TypeBadge({ type }) {
 function AccountBadge({ account }) {
   const a = accountConfig(account);
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--surface-3)', color: a.color, padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--surface-3)', color: a.color, padding: '2px 6px', borderRadius: 5, fontSize: 10, fontWeight: 500, whiteSpace: 'nowrap' }}>
       <span style={{ width: 6, height: 6, borderRadius: '50%', background: a.color, display: 'inline-block' }} />
       {a.label}
     </span>
@@ -163,7 +169,7 @@ function ModalSelect({ value, onChange, options, placeholder, compact = false, t
               padding: '6px 10px', border: 'none', borderRadius: 6,
               background: i === hi ? 'rgba(232,124,58,0.15)' : (value === o.value ? 'rgba(255,255,255,0.08)' : 'transparent'),
               color: i === hi ? 'var(--accent)' : (value === o.value ? 'var(--text-1)' : 'var(--text-2)'),
-              fontSize: 12, fontWeight: value === o.value ? 600 : 400, cursor: 'pointer',
+              fontSize: 12, fontWeight: value === o.value ? 500 : 400, cursor: 'pointer',
             }}
             onMouseEnter={() => setHi(i)}
             >{o.label}</button>
@@ -171,173 +177,6 @@ function ModalSelect({ value, onChange, options, placeholder, compact = false, t
         </div>,
         document.body
       )}
-    </div>
-  );
-}
-
-// ─── Add / Edit Modal ─────────────────────────────────────────────
-function EntryModal({ entry, onClose, onSave, accounts }) {
-  const today = format(new Date(), 'yyyy-MM-dd');
-  const isEdit = !!entry?.id;
-
-  const [type,     setType]     = useState(entry?.type     || 'expense');
-  const [account,  setAccount]  = useState(entry?.account  || 'cash');
-  const [date,     setDate]     = useState(entry?.date     || today);
-  const [payee,    setPayee]    = useState(entry?.payee    || '');
-  const [category, setCat]      = useState(entry?.category || '');
-  const [desc,     setDesc]     = useState(entry?.description || '');
-  const [amount,   setAmount]   = useState(entry?.amount   ? String(entry.amount) : '');
-  const [status,   setStatus]   = useState(entry?.status   || 'uncleared');
-
-  const cats = categoriesForTxType(accounts, type);
-
-  function handleTypeChange(t) {
-    setType(t);
-    setCat('');
-  }
-
-  function handleSubmit(e) {
-    e.preventDefault();
-    if (!date || !category || !amount || isNaN(parseFloat(amount))) return;
-    onSave({
-      ...(entry || {}),
-      type, account, date,
-      payee: payee.trim(),
-      category,
-      description: desc.trim(),
-      amount: parseFloat(amount),
-      status,
-    });
-    onClose();
-  }
-
-  return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 300,
-      background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-    }} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div style={{
-        background: 'var(--surface)', border: '1px solid var(--border)',
-        borderRadius: 20, padding: '28px', width: '100%', maxWidth: 480,
-        boxShadow: '0 32px 80px rgba(0,0,0,0.8)',
-      }}>
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
-            {isEdit ? 'Edit Transaction' : 'New Transaction'}
-          </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: 4, display: 'flex' }}>
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Type tabs */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', background: 'var(--surface-2)', borderRadius: 10, padding: 3, marginBottom: 20, gap: 2 }}>
-          {TYPES.map(t => (
-            <button key={t.value} onClick={() => handleTypeChange(t.value)} style={{
-              padding: '8px 0', borderRadius: 8, border: 'none', cursor: 'pointer',
-              fontWeight: 600, fontSize: 12, transition: 'all 0.15s',
-              background: type === t.value ? t.bg : 'transparent',
-              color: type === t.value ? t.color : 'var(--text-3)',
-            }}>{t.label}</button>
-          ))}
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Row: Date + Account */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>Date</label>
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} required style={{
-                width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13,
-                outline: 'none', boxSizing: 'border-box',
-              }} />
-            </div>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>Account</label>
-              <ModalSelect
-                value={account}
-                onChange={setAccount}
-                options={ACCOUNTS.map(a => ({ value: a.value, label: a.label }))}
-              />
-            </div>
-          </div>
-
-          {/* Payee */}
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>Payee / From</label>
-            <input type="text" value={payee} onChange={e => setPayee(e.target.value)}
-              placeholder={type === 'income' ? 'e.g. GrabFood, GHL' : 'e.g. SM Trece, SnR'}
-              style={{
-                width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13,
-                outline: 'none', boxSizing: 'border-box',
-              }} />
-          </div>
-
-          {/* Category */}
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>Category</label>
-            <ModalSelect
-              value={category}
-              onChange={setCat}
-              placeholder="Select category"
-              options={cats.map(c => ({ value: c, label: c }))}
-            />
-          </div>
-
-          {/* Memo */}
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>
-              Memo <span style={{ color: 'var(--text-3)', fontWeight: 400, textTransform: 'none' }}>(optional)</span>
-            </label>
-            <input type="text" value={desc} onChange={e => setDesc(e.target.value)}
-              placeholder="Additional notes"
-              style={{
-                width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13,
-                outline: 'none', boxSizing: 'border-box',
-              }} />
-          </div>
-
-          {/* Row: Amount + Status */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>Amount (₱)</label>
-              <input type="number" value={amount} onChange={e => setAmount(e.target.value)}
-                placeholder="0.00" min="0.01" step="0.01" required
-                style={{
-                  width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                  borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13,
-                  outline: 'none', boxSizing: 'border-box',
-                }} />
-            </div>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 6 }}>Status</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                {['cleared', 'uncleared'].map(s => (
-                  <button key={s} type="button" onClick={() => setStatus(s)} style={{
-                    padding: '9px 0', borderRadius: 8, border: '1px solid',
-                    borderColor: status === s ? 'var(--accent)' : 'var(--border)',
-                    background: status === s ? 'rgba(232,124,58,0.12)' : 'transparent',
-                    color: status === s ? 'var(--accent)' : 'var(--text-3)',
-                    fontSize: 11, fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize',
-                  }}>{s}</button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <button type="submit" style={{
-            marginTop: 4, background: 'var(--accent)', color: '#fff', border: 'none',
-            borderRadius: 10, padding: '13px 0', fontSize: 14, fontWeight: 700, cursor: 'pointer',
-          }}>
-            {isEdit ? 'Save Changes' : 'Add Transaction'}
-          </button>
-        </form>
-      </div>
     </div>
   );
 }
@@ -383,7 +222,7 @@ function Dropdown({ value, onChange, options, placeholder }) {
               padding: '10px 12px', border: 'none', borderRadius: 10,
               background: value === o.v ? 'rgba(255,255,255,0.08)' : 'transparent',
               color: value === o.v ? 'var(--text-1)' : 'var(--text-2)',
-              fontSize: 12, fontWeight: value === o.v ? 600 : 400, cursor: 'pointer',
+              fontSize: 12, fontWeight: value === o.v ? 500 : 400, cursor: 'pointer',
             }}
             onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.07)'}
             onMouseLeave={e => e.currentTarget.style.background = value === o.v ? 'rgba(255,255,255,0.08)' : 'transparent'}
@@ -602,8 +441,8 @@ function KPI({ label, value, color, count }) {
       background: 'var(--surface)', border: '1px solid var(--border)',
       borderRadius: 'var(--radius-lg)', padding: '16px 20px', flex: 1, minWidth: 130,
     }}>
-      <div style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>{label}</div>
-      <div style={{ fontSize: 19, fontWeight: 800, color, letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>{label}</div>
+      <div style={{ fontSize: 19, fontWeight: 500, color, letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
       {count !== undefined && <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 3 }}>{count} transactions</div>}
     </div>
   );
@@ -612,10 +451,11 @@ function KPI({ label, value, color, count }) {
 // ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingTransactions() {
   const navigate = useNavigate();
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, importLedgerEntries, deleteLedgerEntries, bulkUpdateLedgerEntries, clearAccountingData, accountSettings, reconciliations, chartOfAccounts } = useApp();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, importLedgerEntries, deleteLedgerEntries, bulkUpdateLedgerEntries, clearAccountingData, importReviewedHistory, accountSettings, reconciliations, chartOfAccounts, accountingLoading, accountingError } = useApp();
   const fileInputRef = useRef(null);
   const excelInputRef = useRef(null);
   const [excelPreview, setExcelPreview] = useState(null); // { entries, stats } parsed, not yet imported
+  const [historyInputOpen, setHistoryInputOpen] = useState(false);
 
   function handleImportExcelFile(e) {
     const file = e.target.files?.[0];
@@ -624,9 +464,10 @@ export default function AccountingTransactions() {
     const reader = new FileReader();
     reader.onload = ev => {
       try {
-        const result = parseExcelWorkbook(ev.target.result);
+        const result = parseReviewedHistory(ev.target.result);
         if (!result.entries.length) { alert('No transactions found in this file.'); return; }
         setExcelPreview(result);
+        setHistoryInputOpen(false);
       } catch (err) {
         alert('Could not read this Excel file: ' + err.message);
       }
@@ -639,14 +480,16 @@ export default function AccountingTransactions() {
     e.target.value = ''; // allow re-importing same file
     if (!file) return;
     if (!fAcct) { alert('Select an account first (RCBC, Cash, or GCash), then import.'); return; }
+    const importAccount = fAcct;
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onerror = () => alert('Could not read this file. Please retry.');
+    reader.onload = async ev => {
       try {
         const entries = parseBankCSV(String(ev.target.result));
         if (!entries.length) { alert('No transactions found in this file.'); return; }
-        const accLabel = ACCOUNTS.find(a => a.value === fAcct)?.label || fAcct;
+        const accLabel = ACCOUNTS.find(a => a.value === importAccount)?.label || importAccount;
         if (!window.confirm(`Import ${entries.length} transactions into ${accLabel}? Categories will be left blank for you to fill in.`)) return;
-        const n = importLedgerEntries(entries.map(x => ({ ...x, account: fAcct })));
+        const n = await importLedgerEntries(entries.map(x => ({ ...x, account: importAccount })));
         alert(`Imported ${n} transactions into ${accLabel}.`);
       } catch (err) {
         alert('Could not read this CSV: ' + err.message);
@@ -675,33 +518,43 @@ export default function AccountingTransactions() {
   const [inCat,     setInCat]     = useState('');
   const [inDesc,    setInDesc]    = useState('');
   const [inAmount,  setInAmount]  = useState('');
-  const [inStatus,  setInStatus]  = useState('uncleared');
+  const [inlineBusy, setInlineBusy] = useState(false);
 
   function openInline() {
     setInType('expense'); setInAccount(fAcct || 'rcbc'); setInToAccount('');
     setInDate(today); setInPayee(''); setInCat('');
-    setInDesc(''); setInAmount(''); setInStatus('uncleared');
+    setInDesc(''); setInAmount('');
     setAddingInline(true);
   }
 
-  function saveInline() {
-    if (!inDate || !inAmount || isNaN(parseFloat(inAmount))) return;
-    if (inType === 'transfer' && !inToAccount) return; // require destination
-    addLedgerEntry({
+  async function saveInline() {
+    if (inlineBusy) return;
+    const entry = {
       type: inType, account: fAcct || inAccount, date: inDate,
       payee: inPayee.trim(),
       category: inType === 'transfer' ? 'Internal Transfer' : inCat,
-      description: inDesc.trim(), amount: parseFloat(inAmount), status: 'uncleared',
+      description: inDesc.trim(), amount: Number(inAmount), status: 'uncleared',
       ...(inType === 'transfer' ? { toAccount: inToAccount } : {}),
-    });
-    setAddingInline(false);
+    };
+    const problem = validateManualEntry(entry, chartOfAccounts);
+    if (problem) { alert(problem); return; }
+    // The full editor handles reconciliation acknowledgements.
+    if (reconciliations.some(r => r.asOfDate >= entry.date && [entry.account, entry.toAccount].includes(r.account))) {
+      setModal(entry); setAddingInline(false); return;
+    }
+    setInlineBusy(true);
+    try {
+      const result = await addLedgerEntry(entry);
+      if (result === false) throw new Error('Could not save. Your draft is still here; retry after checking the connection.');
+      setAddingInline(false); setViewTab(entry.category ? 'categorized' : 'uncategorized');
+    } catch (error) { alert(error.message); } finally { setInlineBusy(false); }
   }
   const [search,  setSearch]  = useState('');
   const [fType,   setFType]   = useState('');   // '' | 'income' | 'expense' | 'transfer'
   const [fAcct,   setFAcct]   = useState('');   // '' | 'cash' | 'rcbc'
   const [fCat,    setFCat]    = useState('');
   const [fStatus,   setFStatus]   = useState('');
-  const [viewTab,   setViewTab]   = useState('uncategorized'); // 'uncategorized' | 'categorized' | 'excluded'
+  const [viewTab,   setViewTab]   = useState('all'); // 'uncategorized' | 'categorized' | 'excluded'
   const [dRangeKey, setDRangeKey] = useState('');
   const [dStart,    setDStart]    = useState('');
   const [dEnd,      setDEnd]      = useState('');
@@ -712,33 +565,22 @@ export default function AccountingTransactions() {
   const [sortDir, setSortDir]   = useState('desc');
   const [page, setPage]         = useState(1);
   const [pageSize, setPageSize] = useState(30);
-  const [expandedId, setExpandedId] = useState(null);
-  const [collapsingId, setCollapsingId] = useState(null);
-
-  function toggleExpand(id) {
-    if (expandedId === id) {
-      setCollapsingId(id);
-      setExpandedId(null);
-      setTimeout(() => setCollapsingId(c => (c === id ? null : c)), 180);
-    } else {
-      setCollapsingId(null);
-      setExpandedId(id);
-    }
-  }
-
   const sorted = useMemo(() =>
-    [...(ledgerEntries || [])].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt?.localeCompare(a.createdAt || '') || 0),
+    [...(ledgerEntries || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.createdAt?.localeCompare(a.createdAt || '') || 0),
     [ledgerEntries]
   );
 
   const filtered = useMemo(() => sorted.filter(e => {
     // View tab
     if (viewTab === 'excluded')     { if (!e.excluded) return false; }
+    else if (viewTab === 'review') { if (e.excluded || !e.reviewRequired) return false; }
     else if (viewTab === 'categorized') { if (e.excluded || !e.category) return false; }
-    else /* uncategorized */        { if (e.excluded || e.category) return false; }
+    else if (viewTab === 'uncategorized') { if (e.excluded || e.category) return false; }
+    else if (e.excluded) return false;
     if (fType   && e.type    !== fType)    return false;
-    if (fAcct   && e.account !== fAcct)    return false;
+    if (fAcct && e.account !== fAcct && !(e.type === 'transfer' && e.toAccount === fAcct)) return false;
     if (fCat    && e.category !== fCat)    return false;
+    if (fStatus && e.status !== fStatus) return false;
     if (dStart  && e.date < dStart)        return false;
     if (dEnd    && e.date > dEnd)          return false;
     if (search) {
@@ -781,7 +623,7 @@ export default function AccountingTransactions() {
   );
 
   // Reset to page 1 when filters/sort/pageSize change
-  useEffect(() => { setPage(1); }, [fType, fAcct, fCat, fStatus, viewTab, dStart, dEnd, search, sortKey, sortDir, pageSize]);
+  useEffect(() => { setPage(1); setSelected(new Set()); }, [fType, fAcct, fCat, fStatus, viewTab, dStart, dEnd, search, sortKey, sortDir, pageSize]);
 
   function toggleSort(key) {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -789,16 +631,16 @@ export default function AccountingTransactions() {
   }
 
   const totals = useMemo(() => {
-    const income   = filtered.filter(e => e.type === 'income').reduce((s, e)  => s + e.amount, 0);
-    const expense  = filtered.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
+    const income = filtered.reduce((sum, e) => sum + (fAcct ? accountMovement(e, fAcct).moneyIn : e.type === 'income' ? Number(e.amount) : 0), 0);
+    const expense = filtered.reduce((sum, e) => sum + (fAcct ? accountMovement(e, fAcct).moneyOut : e.type === 'expense' ? Number(e.amount) : 0), 0);
     return { income, expense, net: income - expense };
-  }, [filtered]);
+  }, [filtered, fAcct]);
 
   const accountTotals = useMemo(() => {
     return ACCOUNTS.map(a => {
-      const entries = (ledgerEntries || []).filter(e => e.account === a.value && e.type !== 'transfer' && !e.excluded);
-      const inAmt  = entries.filter(e => e.type === 'income').reduce((s, e) => s + e.amount, 0);
-      const outAmt = entries.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
+      const entries = (ledgerEntries || []).filter(e => !e.excluded && (e.account === a.value || (e.type === 'transfer' && e.toAccount === a.value)));
+      const inAmt  = entries.reduce((s, e) => s + accountMovement(e, a.value).moneyIn, 0);
+      const outAmt = entries.reduce((s, e) => s + accountMovement(e, a.value).moneyOut, 0);
       // Most recently updated entry
       const lastEntry = [...entries].sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''))[0];
       const lastDate  = lastEntry?.date || null;
@@ -832,12 +674,18 @@ export default function AccountingTransactions() {
     }
   }
 
-  function handleSave(entry) {
-    if (entry.id) updateLedgerEntry(entry.id, entry);
-    else addLedgerEntry(entry);
+  async function handleSave(entry) {
+    if (entry.id) {
+      const current = ledgerEntries.find(e => e.id === entry.id);
+      if (!current) throw new Error('This entry was removed. Close the editor and refresh the list.');
+      if (current.updatedAt !== modal.updatedAt) throw new Error('This entry changed. Close and reopen it to use the latest version.');
+    }
+    const result = entry.id ? await updateLedgerEntry(entry.id, entry) : await addLedgerEntry(entry);
+    if (result !== false) { setViewTab(entry.excluded ? 'excluded' : 'all'); if (fAcct) setFAcct(entry.account); }
+    return result;
   }
 
-  function handleDelete(id) { deleteLedgerEntry(id); setDel(null); }
+  async function handleDelete(id) { if (await runWrite(() => deleteLedgerEntry(id))) setDel(null); }
 
   // ── Multi-select ──────────────────────────────────────────────
   function toggleRow(id) {
@@ -855,36 +703,43 @@ export default function AccountingTransactions() {
     });
   }
   function clearSelection() { setSelected(new Set()); setBulkCat(''); }
-  function bulkDelete() {
+  const [writeBusy, setWriteBusy] = useState(false);
+  async function runWrite(action) {
+    if (writeBusy) return false;
+    setWriteBusy(true);
+    try { if (await action() === false) throw new Error('Changes were not saved. Check your connection and retry.'); return true; }
+    catch (error) { alert(error.message); return false; }
+    finally { setWriteBusy(false); }
+  }
+  async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length) return;
     if (!window.confirm(`Delete ${ids.length} selected transaction${ids.length > 1 ? 's' : ''}? This cannot be undone.`)) return;
-    deleteLedgerEntries(ids);
-    clearSelection();
+    if (await runWrite(() => deleteLedgerEntries(ids))) clearSelection();
   }
-  function bulkSetCategory(cat) {
+  async function bulkSetCategory(cat) {
     const ids = [...selected];
     if (!ids.length || !cat) return;
-    bulkUpdateLedgerEntries(ids, { category: cat });
-    clearSelection();
+    if (await runWrite(() => bulkUpdateLedgerEntries(ids, { category: cat }))) clearSelection();
   }
-  function bulkSetStatus(status) {
+  async function bulkSetStatus(status) {
     const ids = [...selected];
     if (!ids.length) return;
-    bulkUpdateLedgerEntries(ids, { status });
-    clearSelection();
+    if (await runWrite(() => bulkUpdateLedgerEntries(ids, { status }))) clearSelection();
   }
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   async function handleClearAll() {
     if (!window.confirm('Clear ALL accounting transactions and expenses? This cannot be undone. Your categories (Chart of Accounts) and sales data will be kept.')) return;
-    await clearAccountingData();
+    if (!await runWrite(() => clearAccountingData())) return;
     setConfirmClearAll(false);
     setFAcct('');
     clearSelection();
   }
 
+  if (accountingError) return <div className="page-body" role="alert">{accountingError}</div>;
+  if (accountingLoading) return <div className="page-body">Loading accounting entries…</div>;
   return (
-    <div>
+    <div className="accounting-transactions" aria-busy={writeBusy}>
       {/* Page header */}
       <div className="page-header">
         <div>
@@ -892,74 +747,74 @@ export default function AccountingTransactions() {
           <div className="page-subtitle">All income, expenses, and transfers</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="hdr-action" title="Clear all accounting data" onClick={handleClearAll} style={{
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button className="hdr-action" aria-label="Clear all accounting data" title="Clear all accounting data" onClick={handleClearAll} style={{
               display: 'flex', alignItems: 'center', gap: 7,
               background: 'rgba(248,113,113,0.08)', color: 'var(--red)',
-              border: '1px solid rgba(248,113,113,0.25)', borderRadius: 10, padding: '10px 16px',
-              fontSize: 13, fontWeight: 600, cursor: 'pointer',
+              border: '1px solid rgba(248,113,113,0.25)', borderRadius: 7, padding: '7px 11px',
+              fontSize: 12, fontWeight: 500, cursor: 'pointer',
             }}>
               <Trash2 size={15} /> <span className="hdr-action-label">Clear All</span>
             </button>
             <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportFile} style={{ display: 'none' }} />
             <input ref={excelInputRef} type="file" accept=".xlsx,.xls" onChange={handleImportExcelFile} style={{ display: 'none' }} />
-            <button className="hdr-action" title="Import historical Excel" onClick={() => excelInputRef.current?.click()} style={{
+            <button className="hdr-action" aria-label="Import reviewed accounting workbook" title="Import reviewed accounting workbook" onClick={() => setHistoryInputOpen(true)} style={{
               display: 'flex', alignItems: 'center', gap: 7,
               background: 'var(--surface-2)', color: 'var(--text-1)',
-              border: '1px solid var(--border)', borderRadius: 10, padding: '10px 16px',
-              fontSize: 13, fontWeight: 600, cursor: 'pointer',
+              border: '1px solid var(--border)', borderRadius: 7, padding: '7px 11px',
+              fontSize: 12, fontWeight: 500, cursor: 'pointer',
             }}>
-              <FileSpreadsheet size={15} /> <span className="hdr-action-label">Import Excel</span>
+              <FileSpreadsheet size={15} /> <span className="hdr-action-label">Import history</span>
             </button>
-            <button className="hdr-action" title="Import CSV" onClick={() => (fAcct ? fileInputRef.current?.click() : null)} style={{
+            <button className="hdr-action" aria-label={fAcct ? 'Import CSV' : 'Choose an account before importing CSV'} title="Import CSV" onClick={() => (fAcct ? fileInputRef.current?.click() : null)} style={{
               display: 'flex', alignItems: 'center', gap: 7,
               background: 'var(--surface-2)', color: fAcct ? 'var(--text-1)' : 'var(--text-3)',
-              border: '1px solid var(--border)', borderRadius: 10, padding: '10px 16px',
-              fontSize: 13, fontWeight: 600,
+              border: '1px solid var(--border)', borderRadius: 7, padding: '7px 11px',
+              fontSize: 12, fontWeight: 500,
               cursor: fAcct ? 'pointer' : 'not-allowed', opacity: fAcct ? 1 : 0.6,
             }}>
               <Upload size={15} /> <span className="hdr-action-label">Import CSV</span>
             </button>
-            <button className="hdr-action" title="New Transaction" onClick={fAcct ? openInline : undefined} style={{
+            <button className="hdr-action" aria-label="New transaction" title="New Transaction" onClick={() => setModal({ type: 'expense', account: fAcct || 'cash' })} style={{
               display: 'flex', alignItems: 'center', gap: 8,
-              background: fAcct ? 'var(--accent)' : 'var(--surface-2)',
-              color: fAcct ? '#fff' : 'var(--text-3)',
-              border: 'none', borderRadius: 10, padding: '10px 18px',
-              fontSize: 13, fontWeight: 700,
-              cursor: fAcct ? 'pointer' : 'not-allowed',
-              opacity: fAcct ? 1 : 0.6,
+              background: 'var(--accent)',
+              color: '#fff',
+              border: 'none', borderRadius: 7, padding: '7px 12px',
+              fontSize: 12, fontWeight: 500,
+              cursor: 'pointer',
             }}>
               <Plus size={16} /> <span className="hdr-action-label">New Transaction</span>
             </button>
           </div>
-          {!fAcct && <div style={{ fontSize: 11, color: 'var(--text-3)' }}>Select an account first</div>}
+          {fAcct && <button className="accounting-button" onClick={openInline}>Quick entry row</button>}
         </div>
       </div>
 
-      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 
         {/* Account balance cards — click to filter */}
-        <div className="account-cards-row" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <div className="account-cards-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {accountTotals.map(a => {
             const isActive = fAcct === a.value;
             return (
-              <div key={a.value}
+              <div key={a.value} role="button" tabIndex={0} aria-label={a.label + ' account transactions'} aria-pressed={isActive}
+                onKeyDown={e => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); setFAcct(isActive ? '' : a.value); } }}
                 onClick={() => setFAcct(isActive ? '' : a.value)}
                 style={{
                   background: isActive ? 'var(--surface-2)' : 'var(--surface)',
                   border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-lg)', padding: '16px 20px',
+                  borderRadius: 12, padding: '10px 14px',
                   flex: 1, minWidth: 150, position: 'relative', overflow: 'visible',
                   cursor: 'pointer', transition: 'background 0.15s', outline: 'none',
                 }}
                 className="account-card"
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
                   <span style={{ width: 7, height: 7, borderRadius: '50%', background: isActive ? 'var(--text-1)' : 'var(--text-3)', display: 'inline-block', flexShrink: 0 }} />
-                  <span style={{ fontSize: 12, fontWeight: 700, color: isActive ? 'var(--text-1)' : 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{a.label}</span>
-                  {isActive && <span style={{ fontSize: 10, color: 'var(--text-2)', background: 'var(--surface-3)', padding: '1px 6px', borderRadius: 4, fontWeight: 600, marginLeft: 'auto' }}>Viewing</span>}
+                  <span style={{ fontSize: 11, fontWeight: 500, color: isActive ? 'var(--text-1)' : 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{a.label}</span>
+                  {isActive && <span style={{ fontSize: 10, color: 'var(--text-2)', background: 'var(--surface-3)', padding: '1px 6px', borderRadius: 4, fontWeight: 500, marginLeft: 'auto' }}>Viewing</span>}
                 </div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: a.net >= 0 ? 'var(--text-1)' : '#f87171', letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums', marginBottom: 10 }}>
+                <div style={{ fontSize: 18, fontWeight: 500, color: a.net >= 0 ? 'var(--text-1)' : '#f87171', letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums', marginBottom: 5 }}>
                   {peso(a.net)}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 11, flexWrap: 'wrap' }}>
@@ -971,7 +826,7 @@ export default function AccountingTransactions() {
                     {a.lastBy || '—'}
                   </span>
                 </div>
-                <button onClick={(e) => { e.stopPropagation(); navigate('/accounting/reconcile?account=' + a.value); }} style={{ marginTop: 8, fontSize: 10, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+                <button onClick={(e) => { e.stopPropagation(); navigate('/accounting/reconcile?account=' + a.value); }} style={{ marginTop: 8, fontSize: 10, fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
                   {a.rec ? (
                     <>
                       <span style={{
@@ -979,7 +834,7 @@ export default function AccountingTransactions() {
                         background: a.recOk ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)',
                         padding: '2px 8px', borderRadius: 99,
                       }}>
-                        {a.recOk ? '✓ Reconciled' : `△ Diff ${peso(a.rec.variance)}`}
+                        {a.rec.invalidatedAt ? 'Needs recheck' : a.recOk ? '✓ Reconciled' : `△ Diff ${peso(a.rec.variance)}`}
                       </span>
                       <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>{format(parseISO(a.rec.asOfDate), 'MMM d')}</span>
                     </>
@@ -995,7 +850,7 @@ export default function AccountingTransactions() {
         {/* Filter toolbar */}
         <div className="filter-bar" style={{
           background: 'var(--surface)', border: '1px solid var(--border)',
-          borderRadius: 'var(--radius-lg)', padding: '12px 16px',
+          borderRadius: 12, padding: '8px 12px',
           display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center',
         }}>
           {/* Search */}
@@ -1026,30 +881,34 @@ export default function AccountingTransactions() {
         </div>
 
         {/* View tabs */}
-        {fAcct && (
-        <div key={'tabs-' + fAcct} className="anim-fade" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)' }}>
+        {(
+        <div key={'tabs-' + fAcct} className="anim-fade tx-tabs" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)' }}>
           {[
+            { v: 'all', l: 'All entries' },
             { v: 'uncategorized', l: 'Uncategorized' },
+            { v: 'review', l: 'Needs review' },
             { v: 'categorized', l: 'Categorized' },
             { v: 'excluded', l: 'Excluded' },
           ].map(t => {
             const active = viewTab === t.v;
             const count = (ledgerEntries || []).filter(e => {
-              if (fAcct && e.account !== fAcct) return false;
+              if (fAcct && e.account !== fAcct && !(e.type === 'transfer' && e.toAccount === fAcct)) return false;
+              if (t.v === 'all') return !e.excluded;
               if (t.v === 'excluded') return e.excluded;
+              if (t.v === 'review') return !e.excluded && e.reviewRequired;
               if (t.v === 'categorized') return !e.excluded && e.category;
               return !e.excluded && !e.category;
             }).length;
             return (
               <button key={t.v} onClick={() => setViewTab(t.v)} style={{
                 background: 'none', border: 'none', cursor: 'pointer',
-                padding: '8px 14px', fontSize: 13, fontWeight: active ? 700 : 500,
+                padding: '6px 10px', fontSize: 12, fontWeight: active ? 500 : 400,
                 color: active ? 'var(--accent)' : 'var(--text-2)',
                 borderBottom: `2px solid ${active ? 'var(--accent)' : 'transparent'}`,
                 marginBottom: -1, display: 'flex', alignItems: 'center', gap: 6,
               }}>
                 {t.l}
-                <span style={{ fontSize: 11, fontWeight: 600, color: active ? 'var(--accent)' : 'var(--text-3)', background: active ? 'rgba(232,124,58,0.12)' : 'var(--surface-3)', borderRadius: 10, padding: '1px 7px' }}>{count}</span>
+                <span style={{ fontSize: 11, fontWeight: 500, color: active ? 'var(--accent)' : 'var(--text-3)', background: active ? 'rgba(232,124,58,0.12)' : 'var(--surface-3)', borderRadius: 10, padding: '1px 7px' }}>{count}</span>
               </button>
             );
           })}
@@ -1058,12 +917,12 @@ export default function AccountingTransactions() {
 
         {/* Bulk action bar */}
         {selected.size > 0 && (
-          <div className="anim-pop" style={{
+          <div className="anim-pop tx-bulk-actions" style={{
             display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
             background: 'var(--surface)', border: '1px solid var(--accent)',
-            borderRadius: 'var(--radius-lg)', padding: '10px 16px',
+            borderRadius: 'var(--radius-lg)', padding: '8px 12px',
           }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>
+            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--accent)' }}>
               {selected.size} selected
             </span>
             <div style={{ width: 1, height: 20, background: 'var(--border)' }} />
@@ -1071,26 +930,26 @@ export default function AccountingTransactions() {
             {/* Bulk set category */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Set category:</span>
-              <select value={bulkCat} onChange={e => { bulkSetCategory(e.target.value); }} style={{
+              <select disabled={writeBusy} aria-label="Bulk category" value={bulkCat} onChange={e => { bulkSetCategory(e.target.value); }} style={{
                 background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7,
                 padding: '6px 10px', color: 'var(--text-2)', fontSize: 12, outline: 'none', cursor: 'pointer', colorScheme: 'dark',
               }}>
                 <option value="">Choose…</option>
-                {[...chartOfAccounts].sort((a,b)=>a.name.localeCompare(b.name)).map(a => (
+                {chartOfAccounts.filter(a => !a.archived).sort((a,b)=>a.name.localeCompare(b.name)).map(a => (
                   <option key={a.id} value={a.name}>{a.name}</option>
                 ))}
               </select>
             </div>
 
             {/* Exclude / Include */}
-            <button onClick={() => { bulkUpdateLedgerEntries([...selected], { excluded: viewTab !== 'excluded' }); clearSelection(); }} style={{
+            <button disabled={writeBusy} onClick={async () => { if (await runWrite(() => bulkUpdateLedgerEntries([...selected], { excluded: viewTab !== 'excluded' }))) clearSelection(); }} style={{
               background: viewTab === 'excluded' ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)',
               border: `1px solid ${viewTab === 'excluded' ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
-              borderRadius: 7, padding: '6px 12px', color: viewTab === 'excluded' ? '#34d399' : '#f87171', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+              borderRadius: 7, padding: '6px 12px', color: viewTab === 'excluded' ? '#34d399' : '#f87171', fontSize: 12, fontWeight: 500, cursor: 'pointer',
             }}>{viewTab === 'excluded' ? 'Include' : 'Exclude'}</button>
 
             {/* Delete */}
-            <button onClick={bulkDelete} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 12px', color: 'var(--text-3)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+            <button disabled={writeBusy} onClick={bulkDelete} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 12px', color: 'var(--text-3)', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
               <Trash2 size={13} /> Delete
             </button>
 
@@ -1101,24 +960,14 @@ export default function AccountingTransactions() {
         )}
 
         {/* Transaction table */}
-        <div key={'tbl-' + (fAcct || 'none')} className="anim-fade" style={{
+        <div key={'tbl-' + (fAcct || 'none')} className="anim-fade tx-table" style={{
           background: 'var(--surface)', border: '1px solid var(--border)',
           borderRadius: 'var(--radius-lg)', overflow: 'visible',
         }}>
-          {!fAcct ? (
-            <div style={{ textAlign: 'center', padding: '72px 24px' }}>
-              <div style={{ fontSize: 40, marginBottom: 14 }}>🏦</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>
-                Select an account
-              </div>
-              <div style={{ fontSize: 13, color: 'var(--text-3)' }}>
-                Click a bank card above (RCBC, Cash, or GCash) to view its transactions.
-              </div>
-            </div>
-          ) : filtered.length === 0 && !addingInline ? (
+          {filtered.length === 0 && !addingInline ? (
             <div style={{ textAlign: 'center', padding: '72px 24px' }}>
               <div style={{ fontSize: 40, marginBottom: 14 }}>📒</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>
+              <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-1)', marginBottom: 6 }}>
                 {hasFilters ? 'No transactions match' : 'No transactions yet'}
               </div>
               <div style={{ fontSize: 13, color: 'var(--text-3)' }}>
@@ -1127,14 +976,14 @@ export default function AccountingTransactions() {
             </div>
           ) : filtered.length === 0 && addingInline ? (
             <>
-              <div className="tx-header" style={{ display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px', padding: '9px 16px', borderBottom: '1px solid var(--border)', gap: 8, alignItems: 'center' }}>
+              <div className="tx-header" style={{ display: 'grid', gridTemplateColumns: '24px 98px 78px minmax(140px, 1.5fr) minmax(130px, 1fr) 112px 32px', padding: '7px 12px', borderBottom: '1px solid var(--border)', gap: 8, alignItems: 'center' }}>
                 <div />
                 {['Date','Type','Payee / Memo','Category','Amount',''].map(h => (
-                  <div key={h} style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>
+                  <div key={h} style={{ fontSize: 10, fontWeight: 500, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>
                 ))}
               </div>
               {/* inline row rendered below in the else branch — re-render here */}
-              <div className="inline-row" style={{ display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px', padding: '8px 16px', gap: 8, alignItems: 'center', background: 'rgba(232,124,58,0.04)', borderLeft: '2px solid var(--accent)' }}>
+              <div className="inline-row" style={{ display: 'grid', gridTemplateColumns: '24px 98px 78px minmax(140px, 1.5fr) minmax(130px, 1fr) 112px 32px', padding: '8px 16px', gap: 8, alignItems: 'center', background: 'rgba(232,124,58,0.04)', borderLeft: '2px solid var(--accent)' }}>
                 <div />
                 <InlineDatePicker value={inDate} onChange={setInDate} />
                 <ModalSelect compact value={inType} onChange={v => { setInType(v); setInCat(''); }} options={[{ value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'transfer', label: 'Transfer' }]} />
@@ -1144,7 +993,7 @@ export default function AccountingTransactions() {
                   : <ModalSelect compact value={inCat} onChange={setInCat} placeholder="Category" options={categoriesForTxType(chartOfAccounts, inType).map(c => ({ value: c, label: c }))} />}
                 <AmountInput value={inAmount} onChange={setInAmount} onEnter={saveInline} />
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <button onClick={saveInline} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Save</button>
+                  <button onClick={saveInline} disabled={inlineBusy} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 500, cursor: 'pointer' }}>Save</button>
                   <button onClick={() => setAddingInline(false)} style={{ background: 'var(--surface-3)', border: 'none', borderRadius: 6, padding: '5px 6px', color: 'var(--text-2)', fontSize: 11, cursor: 'pointer' }}><X size={11} /></button>
                 </div>
               </div>
@@ -1153,10 +1002,10 @@ export default function AccountingTransactions() {
             <>
               {/* Table header */}
               <div className="tx-header" style={{
-                display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
-                padding: '9px 16px', borderBottom: '1px solid var(--border)', gap: 8, alignItems: 'center',
+                display: 'grid', gridTemplateColumns: '24px 98px 78px minmax(140px, 1.5fr) minmax(130px, 1fr) 112px 32px',
+                padding: '7px 12px', borderBottom: '1px solid var(--border)', gap: 8, alignItems: 'center',
               }}>
-                <Checkbox
+                <Checkbox label="Select all transactions on this page"
                   checked={paged.length > 0 && paged.every(r => selected.has(r.id))}
                   indeterminate={paged.some(r => selected.has(r.id)) && !paged.every(r => selected.has(r.id))}
                   onChange={() => toggleAll(paged)}
@@ -1170,7 +1019,7 @@ export default function AccountingTransactions() {
                 ].map(col => (
                   <button key={col.key} onClick={() => toggleSort(col.key)} style={{
                     display: 'flex', alignItems: 'center', gap: 3, background: 'none', border: 'none',
-                    cursor: 'pointer', padding: 0, fontSize: 10, fontWeight: 700,
+                    cursor: 'pointer', padding: 0, fontSize: 10, fontWeight: 500,
                     color: sortKey === col.key ? 'var(--accent)' : 'var(--text-3)',
                     textTransform: 'uppercase', letterSpacing: '0.06em',
                     justifyContent: col.align === 'right' ? 'flex-end' : 'flex-start',
@@ -1185,7 +1034,7 @@ export default function AccountingTransactions() {
               {/* Inline new row */}
               {addingInline && (
                 <div style={{
-                  display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
+                  display: 'grid', gridTemplateColumns: '24px 98px 78px minmax(140px, 1.5fr) minmax(130px, 1fr) 112px 32px',
                   padding: '8px 16px', borderBottom: '1px solid var(--border)',
                   gap: 8, alignItems: 'center',
                   background: 'rgba(232,124,58,0.04)', borderLeft: '2px solid var(--accent)',
@@ -1226,7 +1075,7 @@ export default function AccountingTransactions() {
                   />
                   {/* Save / Cancel */}
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button ref={saveRef} onClick={saveInline} onKeyDown={e => e.key === 'Enter' && saveInline()} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Save</button>
+                    <button ref={saveRef} onClick={saveInline} disabled={inlineBusy} style={{ background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '5px 8px', color: '#fff', fontSize: 11, fontWeight: 500, cursor: 'pointer' }}>Save</button>
                     <button onClick={() => setAddingInline(false)} style={{ background: 'var(--surface-3)', border: 'none', borderRadius: 6, padding: '5px 6px', color: 'var(--text-2)', fontSize: 11, cursor: 'pointer' }}><X size={11} /></button>
                   </div>
                 </div>
@@ -1234,123 +1083,55 @@ export default function AccountingTransactions() {
 
               {/* Rows */}
               {paged.map(entry => {
-                const tc = typeConfig(entry.type);
-                const isExpanded = expandedId === entry.id;
-                const isCollapsing = collapsingId === entry.id;
-                const showPanel = isExpanded || isCollapsing;
                 return (
                   <React.Fragment key={entry.id}>
-                  <div className="tx-row" onClick={() => toggleExpand(entry.id)} style={{
-                    display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
-                    padding: '7px 16px', borderBottom: showPanel ? 'none' : '1px solid var(--border)',
+                  <div className="tx-row" onClick={() => setModal(entry)} style={{
+                    display: 'grid', gridTemplateColumns: '24px 98px 78px minmax(140px, 1.5fr) minmax(130px, 1fr) 112px 32px',
+                    padding: '5px 12px', borderBottom: '1px solid var(--border)',
                     gap: 8, alignItems: 'center', transition: 'background 0.1s', cursor: 'pointer',
-                    background: selected.has(entry.id) ? 'rgba(232,124,58,0.07)' : (showPanel ? 'var(--surface-2)' : undefined),
+                    background: selected.has(entry.id) ? 'rgba(232,124,58,0.07)' : undefined,
                   }}>
-                    <Checkbox checked={selected.has(entry.id)} onChange={() => toggleRow(entry.id)} />
+                    <Checkbox label={`Select ${entry.payee || 'transaction'} on ${entry.date}`} checked={selected.has(entry.id)} onChange={() => toggleRow(entry.id)} />
                     <div style={{ fontSize: 12, color: 'var(--text-2)', fontVariantNumeric: 'tabular-nums' }}>
-                      {format(parseISO(entry.date), 'MMM d, yyyy')}
+                      {isValid(parseISO(entry.date || '')) ? format(parseISO(entry.date), 'MMM d, yyyy') : 'Invalid date'}
                     </div>
                     <div><TypeBadge type={entry.type} /></div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div className="tx-payee-cell" style={{ minWidth: 0 }}>
+                      <div className="tx-payee-heading"><div className="tx-payee-name" style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {entry.payee || <span style={{ color: 'var(--text-3)', fontStyle: 'italic' }}>No payee</span>}
                       </div>
-                      {entry.description && (
+                      {!fAcct && <AccountBadge account={entry.account} />}</div>
+                      {entry.description && entry.description !== entry.payee && (
                         <div style={{ fontSize: 11, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>
                           {entry.description}
                         </div>
                       )}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div title={entry.type === 'transfer' ? 'Transfer' : entry.category} style={{ fontSize: 11, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {entry.type === 'transfer' && entry.toAccount
                         ? `→ ${accountConfig(entry.toAccount).label}`
                         : entry.category}
                     </div>
                     <div style={{
-                      fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums',
+                      fontSize: 12, fontWeight: 400, fontVariantNumeric: 'tabular-nums',
                       color: entry.type === 'income' ? '#34d399' : entry.type === 'expense' ? '#f87171' : '#a78bfa',
                       textAlign: 'right',
                     }}>
                       {entry.type === 'income' ? '+' : entry.type === 'expense' ? '−' : ''}{peso(entry.amount)}
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', color: 'var(--text-3)' }}>
-                      <ChevronDown size={14} style={{ transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'none' }} />
+                      <button className="accounting-icon-button" aria-label={`Edit ${entry.payee || 'transaction'} on ${entry.date}`} onClick={event => { event.stopPropagation(); setModal(entry); }}><Pencil size={14} /></button>
                     </div>
                   </div>
 
-                  {/* Expanded detail panel (QBO-style) */}
-                  {showPanel && (
-                    <div className={isCollapsing ? 'anim-collapse' : 'anim-expand'} style={{
-                      borderBottom: '1px solid var(--border)', borderLeft: '2px solid var(--accent)',
-                      background: 'var(--surface-2)', padding: '14px 20px 16px 50px',
-                    }}>
-                      <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                        {/* Date */}
-                        <div style={{ width: 130 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Date</div>
-                          <InlineDatePicker value={entry.date} onChange={d => updateLedgerEntry(entry.id, { date: d })} />
-                        </div>
-                        {/* Type */}
-                        <div style={{ width: 110 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Type</div>
-                          <ModalSelect compact value={entry.type}
-                            onChange={v => updateLedgerEntry(entry.id, { type: v, category: '' })}
-                            options={[{ value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'transfer', label: 'Transfer' }]} />
-                        </div>
-                        {/* Category or Transfer-To */}
-                        <div style={{ width: 200 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
-                            {entry.type === 'transfer' ? 'Transfer To' : 'Category'}
-                          </div>
-                          {entry.type === 'transfer'
-                            ? <ModalSelect compact value={entry.toAccount} onChange={v => updateLedgerEntry(entry.id, { toAccount: v })} placeholder="Transfer to…" options={ACCOUNTS.filter(a => a.value !== entry.account).map(a => ({ value: a.value, label: `→ ${a.label}` }))} />
-                            : <TypeaheadCategory value={entry.category} onChange={v => updateLedgerEntry(entry.id, { category: v })} options={categoriesForTxType(chartOfAccounts, entry.type)} />}
-                        </div>
-                        {/* Amount */}
-                        <div style={{ width: 120 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Amount</div>
-                          <AmountInput value={String(entry.amount)} onChange={v => updateLedgerEntry(entry.id, { amount: parseFloat(v) || 0 })} />
-                        </div>
-                        {/* Payee */}
-                        <div style={{ width: 170 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Payee</div>
-                          <input defaultValue={entry.payee || ''} onBlur={e => { if (e.target.value !== (entry.payee || '')) updateLedgerEntry(entry.id, { payee: e.target.value }); }}
-                            placeholder="Payee" style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', boxSizing: 'border-box' }} />
-                        </div>
-                        {/* Memo */}
-                        <div style={{ flex: '1 1 170px', minWidth: 150 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Memo</div>
-                          <input defaultValue={entry.description || ''} onBlur={e => { if (e.target.value !== (entry.description || '')) updateLedgerEntry(entry.id, { description: e.target.value }); }}
-                            placeholder="Memo" style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-1)', fontSize: 12, outline: 'none', boxSizing: 'border-box' }} />
-                        </div>
-                      </div>
-                      <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <button onClick={() => updateLedgerEntry(entry.id, { excluded: !entry.excluded })} style={{
-                          display: 'flex', alignItems: 'center', gap: 6,
-                          background: entry.excluded ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)',
-                          color: entry.excluded ? '#34d399' : '#f87171',
-                          border: `1px solid ${entry.excluded ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
-                          borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                        }}>
-                          {entry.excluded ? 'Include' : 'Exclude'}
-                        </button>
-                        <span style={{ fontSize: 11, color: 'var(--text-3)' }}>Changes save automatically</span>
-                        {(entry.updatedBy || entry.createdBy) && (
-                          <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-3)' }}>
-                            Last updated by {entry.updatedBy || entry.createdBy}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
                   </React.Fragment>
                 );
               })}
 
               {/* Footer totals */}
-              <div style={{
-                display: 'grid', gridTemplateColumns: '34px 110px 88px 1fr 150px 110px 60px',
-                padding: '10px 16px', gap: 8, alignItems: 'center',
+              <div className="tx-footer" style={{
+                display: 'grid', gridTemplateColumns: '24px 98px 78px minmax(140px, 1.5fr) minmax(130px, 1fr) 112px 32px',
+                padding: '8px 12px', gap: 8, alignItems: 'center',
                 background: 'var(--surface-2)', borderTop: '1px solid var(--border)',
               }}>
                 <div style={{ gridColumn: '1 / 6', fontSize: 11, color: 'var(--text-3)', fontWeight: 500 }}>
@@ -1358,7 +1139,7 @@ export default function AccountingTransactions() {
                   {hasFilters && ` (filtered from ${sorted.length})`}
                 </div>
                 <div style={{
-                  fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right',
+                  fontSize: 12, fontWeight: 500, fontVariantNumeric: 'tabular-nums', textAlign: 'right',
                   color: totals.net >= 0 ? '#34d399' : '#f87171',
                 }}>
                   {totals.net >= 0 ? '+' : ''}{peso(totals.net)}
@@ -1367,9 +1148,9 @@ export default function AccountingTransactions() {
               </div>
 
               {/* Pagination bar */}
-              <div style={{
+              <div className="tx-pagination" style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
-                padding: '12px 16px', borderTop: '1px solid var(--border)',
+                padding: '8px 12px', borderTop: '1px solid var(--border)',
               }}>
                 {/* Page size */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-3)' }}>
@@ -1380,7 +1161,7 @@ export default function AccountingTransactions() {
                       borderColor: pageSize === n ? 'var(--accent)' : 'var(--border)',
                       background: pageSize === n ? 'rgba(232,124,58,0.12)' : 'transparent',
                       color: pageSize === n ? 'var(--accent)' : 'var(--text-2)',
-                      fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      fontSize: 12, fontWeight: 500, cursor: 'pointer',
                     }}>{n}</button>
                   ))}
                   <span>per page</span>
@@ -1403,7 +1184,7 @@ export default function AccountingTransactions() {
                             borderColor: safePage === p ? 'var(--accent)' : 'var(--border)',
                             background: safePage === p ? 'rgba(232,124,58,0.12)' : 'transparent',
                             color: safePage === p ? 'var(--accent)' : 'var(--text-2)',
-                            fontSize: 12, fontWeight: safePage === p ? 700 : 500, cursor: 'pointer',
+                            fontSize: 12, fontWeight: safePage === p ? 500 : 400, cursor: 'pointer',
                           }}>{p}</button>
                     ))}
 
@@ -1496,61 +1277,20 @@ export default function AccountingTransactions() {
       `}</style>
 
       {modal && (
-        <EntryModal
-          entry={modal === 'new' ? null : modal}
+        <AccountingEntryEditor
+          entry={modal}
           onClose={() => setModal(null)}
           onSave={handleSave}
           accounts={chartOfAccounts}
+          reconciliations={reconciliations}
         />
       )}
 
-      {/* Excel import preview */}
-      {excelPreview && (
-        <div className="modal-overlay" onClick={() => setExcelPreview(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>Import Historical Excel</div>
-              <button className="btn-icon" onClick={() => setExcelPreview(null)}><X size={18} /></button>
-            </div>
+      {historyInputOpen && <HistoryImportInput onChooseFile={() => excelInputRef.current?.click()} onPreview={parsed => { setExcelPreview(parsed); setHistoryInputOpen(false); }} onClose={() => setHistoryInputOpen(false)} />}
+      {excelPreview && <ReviewedHistoryPreview parsed={excelPreview} entries={ledgerEntries} accounts={chartOfAccounts}
+        onImport={importReviewedHistory} onClose={() => { setExcelPreview(null); clearFilters(); setViewTab('all'); }}
+        onViewReport={() => { const {start,end} = excelPreview.stats; setExcelPreview(null); navigate(`/accounting/pnl?start=${start}&end=${end}`); }} />}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
-              {[
-                { label: 'Expenses', val: excelPreview.stats.expense, c: '#f87171' },
-                { label: 'Income', val: excelPreview.stats.income, c: '#34d399' },
-                { label: 'Transfers', val: excelPreview.stats.transfer, c: '#a78bfa' },
-              ].map(s => (
-                <div key={s.label} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px', textAlign: 'center' }}>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: s.c }}>{s.val}</div>
-                  <div style={{ fontSize: 10, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: 2 }}>{s.label}</div>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px', marginBottom: 16, fontSize: 12, color: 'var(--text-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div>Total rows: <strong style={{ color: 'var(--text-1)' }}>{excelPreview.stats.total}</strong></div>
-              <div>Excluded (Sales from Excel + Owner's Pay): <strong style={{ color: 'var(--text-1)' }}>{excelPreview.stats.excluded}</strong> — skipped so Utak sales don't double-count</div>
-              <div>Uncategorized: <strong style={{ color: excelPreview.stats.uncategorized ? 'var(--red)' : 'var(--text-1)' }}>{excelPreview.stats.uncategorized}</strong> — you'll categorize these in the app</div>
-            </div>
-
-            <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 16, lineHeight: 1.6 }}>
-              Rows with a description were auto-categorized. Transfers (Cash-in, own-account moves) are imported as transfers. This can be re-run safely — duplicate rows are prevented on import.
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button className="btn btn-ghost" onClick={() => setExcelPreview(null)}>Cancel</button>
-              <button className="btn btn-primary" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }} onClick={() => {
-                // Dedup against existing entries (date + payee + amount + account)
-                const existing = new Set((ledgerEntries || []).map(e => `${e.date}|${e.payee}|${e.amount}|${e.account}`));
-                const fresh = excelPreview.entries.filter(e => !existing.has(`${e.date}|${e.payee}|${e.amount}|${e.account}`));
-                const n = importLedgerEntries(fresh);
-                setExcelPreview(null);
-                const dupes = excelPreview.entries.length - fresh.length;
-                alert(`Imported ${n} historical transactions${dupes ? ` (${dupes} already existed, skipped)` : ''}.`);
-              }}>Import {excelPreview.stats.total} Transactions</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,20 +1,27 @@
-import React, { useMemo, useState } from 'react';
-import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine
-} from 'recharts';
+import React, { Suspense, useMemo, useState } from 'react';
 import {
   TrendingUp, TrendingDown, ShoppingBag, Utensils,
-  Percent, BarChart2, Clock, CalendarDays,
-  CreditCard, ArrowUpRight
+  Percent, BarChart2
 } from 'lucide-react';
-import { parse, format, getHours, getDay, differenceInDays, differenceInMonths } from 'date-fns';
+import { format, getDay, differenceInDays } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
+import { CountUp, Stagger, Rise, CircleReveal, GlassHero, Ambient } from '../components/DashMotion';
+import '../styles/glassV2.css';
+
+// The dashboard summary can paint without waiting for the 110 kB gzipped chart
+// runtime. Charts download in a nested Suspense boundary after that first paint.
+const DashboardCharts = React.lazy(() => import('../components/DashboardCharts'));
+
+function DashboardChartsSkeleton() {
+  return <div className="chart-card full" aria-label="Loading dashboard charts" style={{ minHeight: 260, display: 'grid', placeItems: 'center' }}>
+    <div className="page-subtitle">Loading charts…</div>
+  </div>;
+}
 
 import {
   peso, computeMetrics, getDateRange, parseUTakDate,
-  filterTransactionsByDate, filterLineItemsByDate
+  filterTransactionsByDate, filterLineItemsByDate, DATE_RANGES
 } from '../lib/utils';
 
 // ─── Chart colours (soft powder palette) ──────────────────────
@@ -30,59 +37,21 @@ const C = {
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-// ─── Animated sliding cursor for bar charts ───────────────────
-function SlidingCursor({ x, y, width, height }) {
-  if (x == null || y == null) return null;
-  return (
-    <rect
-      x={x} y={y} width={width} height={height}
-      rx={4} ry={4}
-      fill="rgba(255,255,255,0.05)"
-      style={{ transition: 'x 0.15s ease, y 0.15s ease, width 0.15s ease, height 0.15s ease' }}
-    />
-  );
-}
-
-// ─── Recharts custom tooltip ──────────────────────────────────
-function CustomTooltip({ active, payload, label, prefix = '' }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div style={{
-      background: '#1a1a24', border: '1px solid rgba(255,255,255,0.12)',
-      borderRadius: 10, padding: '10px 14px', fontSize: 13,
-      boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
-    }}>
-      <p style={{ color: 'rgba(255,255,255,0.6)', marginBottom: 6, fontSize: 11 }}>{label}</p>
-      {payload.map((p, i) => (
-        <p key={i} style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>
-          {p.name}: {prefix}{typeof p.value === 'number' ? p.value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p.value}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-function PesoTooltip(props) { return <CustomTooltip {...props} prefix="₱" />; }
-
 function PesoSign({ size = 16 }) {
-  return (
-    <span style={{ fontSize: size, fontWeight: 400, lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-      ₱
-    </span>
-  );
+  return <span style={{ fontSize: size, fontWeight: 400, lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>₱</span>;
 }
 
 // ─── Metric card ──────────────────────────────────────────────
-function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir, formula }) {
+function MetricCard({ label, amount, format = peso, icon: Icon, color, colorLight, sub, subDir, formula }) {
   return (
-    <div className="metric-card fade-in">
+    <Rise className="metric-card">
       <div className="metric-header">
         <span className="metric-label">{label}</span>
         <div className="metric-icon" style={{ background: colorLight, color }}>
           <Icon size={16} />
         </div>
       </div>
-      <div className="metric-value">{value}</div>
+      <div className="metric-value"><CountUp value={amount} format={format} /></div>
       {sub && (
         <div className={`metric-sub ${subDir}`}>
           {subDir === 'up' ? <TrendingUp size={12}/> : subDir === 'down' ? <TrendingDown size={12}/> : null}
@@ -103,9 +72,31 @@ function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir, 
           {formula}
         </div>
       )}
-    </div>
+    </Rise>
   );
 }
+
+const intFmt = (n) => Math.round(n).toLocaleString();
+const pesoWhole = (n) => '₱' + Math.round(n).toLocaleString('en-PH');
+
+// ─── Hero card ────────────────────────────────────────────────
+function HeroCard({ metrics, totalTx, avgTx, rangeLabel }) {
+  const margin = metrics.netSales > 0 ? metrics.grossProfit / metrics.netSales : 0;
+  return (
+    <GlassHero
+      chip={rangeLabel} label="Net sales" value={metrics.netSales} format={pesoWhole}
+      stats={[
+        { label: 'Transactions', value: totalTx, format: intFmt },
+        { label: 'Avg / order', value: avgTx, format: pesoWhole },
+        { label: 'Gross profit', value: metrics.grossProfit, format: pesoWhole },
+      ]}
+      bar={margin}
+      ring={{ pct: margin, label: 'Margin' }}
+    />
+  );
+}
+
+const rangeLabel = (key) => DATE_RANGES.find(r => r.key === key)?.label || 'Selected range';
 
 // ─── Chart granularity ────────────────────────────────────────
 function getGranularity(start, end) {
@@ -337,7 +328,6 @@ export default function Dashboard() {
       .map(([name, value]) => ({ name, value }));
   }, [filteredTx]);
 
-  const PIE_COLORS = [C.accent, C.blue, C.green, C.purple, C.yellow];
 
   const totalTx = filteredTx.length;
   const avgTx = totalTx ? metrics.grossSales / totalTx : 0;
@@ -348,7 +338,9 @@ export default function Dashboard() {
   const isLoadingTx = txLoading && transactions.length === 0;
 
   return (
-    <div>
+    <div className="glass-v2">
+      <Ambient />
+      <CircleReveal>
       {/* Page header */}
       <div className="page-header">
         <div>
@@ -364,321 +356,66 @@ export default function Dashboard() {
         />
       </div>
 
-      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <Stagger className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+        <HeroCard metrics={metrics} totalTx={totalTx} avgTx={avgTx} rangeLabel={rangeLabel(rangeKey)} />
 
         {/* Metric Cards */}
-        <div className="metric-grid">
-          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}      icon={TrendingUp}   color={C.blue}   colorLight="rgba(125,180,255,0.10)"
-            formula="Gross Sales − Service Charge" />
-          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}    icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"
+        <Stagger className="metric-grid">
+          <MetricCard label="Gross Sales"    amount={metrics.grossSales}    icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"
             formula="Net Sales + Service Charge" />
-          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)}   icon={PesoSign}     color={C.accent} colorLight="rgba(91,156,255,0.10)"
+          <MetricCard label="Gross Profit"   amount={metrics.grossProfit}   icon={PesoSign}     color={C.accent} colorLight="rgba(91,156,255,0.10)"
             formula="Net Sales − Cost of Goods" />
-          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}          icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"
+          <MetricCard label="Cost of Goods"  amount={metrics.cogs}          icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"
             formula="└ subtracted from Net Sales" />
-          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}      color={C.yellow} colorLight="rgba(255,217,122,0.10)"
+          <MetricCard label="Service Charge" amount={metrics.serviceCharge} icon={Percent}      color={C.yellow} colorLight="rgba(255,217,122,0.10)"
             formula="└ subtracted from Gross Sales" />
-          <MetricCard label="Transactions"   value={totalTx.toLocaleString()}    icon={BarChart2}    color={C.blue}   colorLight="rgba(125,180,255,0.10)"
+          <MetricCard label="Transactions"   amount={totalTx} format={intFmt}    icon={BarChart2}    color={C.blue}   colorLight="rgba(125,180,255,0.10)"
             sub={`Avg ${peso(avgTx)} / order`} />
-        </div>
+        </Stagger>
 
         {isEmpty && isLoadingTx && (
-          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+          <Rise className="card" style={{ textAlign: 'center', padding: 48 }}>
             <div style={{ fontSize: 40, marginBottom: 12 }}>⏳</div>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>Loading sales data…</div>
             <div style={{ color: 'var(--text-2)', fontSize: 13 }}>
               Crunching your transactions — this only takes a moment.
             </div>
-          </div>
+          </Rise>
         )}
 
         {isEmpty && !isLoadingTx && (
-          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+          <Rise className="card" style={{ textAlign: 'center', padding: 48 }}>
             <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No sales data yet</div>
             <div style={{ color: 'var(--text-2)', fontSize: 13 }}>
               Upload a Utak transactions CSV from the Sales Tracking page to see your dashboard.
             </div>
-          </div>
+          </Rise>
         )}
 
         {!isEmpty && (
-          <>
-            {/* Sales Trend */}
-            <div className="chart-card full fade-in">
-              <div className="chart-header">
-                <div>
-                  <div className="chart-title">Sales Trend</div>
-                  <div className="chart-subtitle">Net Sales over time</div>
-                </div>
-                <div className="chart-granularity">
-                  {[{ key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }, { key: 'monthly', label: 'Monthly' }].map(opt => (
-                    <button key={opt.label}
-                      onClick={() => setGranOverride(opt.key)}
-                      className={`granularity-btn ${activeGran === opt.key ? 'active' : ''}`}
-                    >{opt.label}</button>
-                  ))}
-                </div>
-              </div>
-              <ResponsiveContainer width="100%" height={260}>
-                <LineChart data={trendData} margin={{ top: 4, right: 16, bottom: 40, left: 0 }}
-                  animationDuration={1000} animationEasing="ease-in-out">
-                  <defs>
-                    <linearGradient id="salesLine" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor={C.accent} />
-                      <stop offset="100%" stopColor={C.purple} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    interval={0}
-                    angle={-35}
-                    textAnchor="end"
-                    tick={{ fill: 'var(--text-3)', fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    height={50}
-                  />
-                  <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false}
-                    tickFormatter={v => '₱' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)} />
-                  <Tooltip content={<PesoTooltip />} animationDuration={0} />
-                  <Line type="monotone" dataKey="net"    name="Net Sales"   stroke="url(#salesLine)" strokeWidth={2.5}
-                    dot={{ r: 3, fill: C.accent, stroke: '#0d0d14', strokeWidth: 1.5 }}
-                    activeDot={{ r: 5, fill: C.accent, stroke: '#fff', strokeWidth: 1.5 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-
-            {/* 2-col charts grid */}
-            <div className="charts-grid">
-
-              {/* Busiest Hours */}
-              <div className="chart-card fade-in">
-                <div className="chart-header">
-                  <div>
-                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Clock size={14} color="var(--accent)" /> Busiest Hours
-                    </div>
-                    <div className="chart-subtitle">
-                      Transaction volume by hour
-                      {hourlyData.length > 0 && (() => {
-                        const avg = hourlyData.reduce((s, d) => s + d.count, 0) / hourlyData.length;
-                        const peak = hourlyData.reduce((a, b) => b.count > a.count ? b : a, hourlyData[0]);
-                        const slow = hourlyData.reduce((a, b) => b.count < a.count ? b : a, hourlyData[0]);
-                        return <> · Peak <span style={{ color: '#5ee0c0', fontWeight: 600 }}>{peak.hour}</span> · Slow <span style={{ color: 'var(--red)', fontWeight: 600 }}>{slow.hour}</span></>;
-                      })()}
-                    </div>
-                  </div>
-                </div>
-                <ResponsiveContainer width="100%" height={190}>
-                  <BarChart data={hourlyData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                    <defs>
-                      <linearGradient id="gradHours" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#5ee0c0" />
-                        <stop offset="100%" stopColor="#3a9a8a" />
-                      </linearGradient>
-                      <linearGradient id="gradHoursDim" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#3a7a6e" stopOpacity={0.5} />
-                        <stop offset="100%" stopColor="#2a5a50" stopOpacity={0.4} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="hour" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <YAxis hide />
-                    <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <ReferenceLine y={hourlyAvg} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
-                    <Bar dataKey="count" name="Orders" radius={[4,4,0,0]} activeBar={{ fill: '#7df0d5', fillOpacity: 1 }}>
-                      {hourlyData.map((entry, i) => (
-                        <Cell key={i} fill={entry.count >= hourlyAvg ? 'url(#gradHours)' : 'url(#gradHoursDim)'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* Busiest Days */}
-              <div className="chart-card fade-in">
-                <div className="chart-header">
-                  <div>
-                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <CalendarDays size={14} color="var(--blue)" /> Busiest Days
-                    </div>
-                    <div className="chart-subtitle">
-                      Sales by day of the week
-                      {dayData.length > 0 && (() => {
-                        const avg = dayData.reduce((s, d) => s + d.sales, 0) / dayData.length;
-                        const peak = dayData.reduce((a, b) => b.sales > a.sales ? b : a, dayData[0]);
-                        const slow = dayData.filter(d => d.sales > 0).reduce((a, b) => b.sales < a.sales ? b : a, dayData[0]);
-                        return <> · Peak <span style={{ color: '#bfa3ff', fontWeight: 600 }}>{peak.day}</span> · Slow <span style={{ color: 'var(--red)', fontWeight: 600 }}>{slow.day}</span></>;
-                      })()}
-                    </div>
-                  </div>
-                </div>
-                <ResponsiveContainer width="100%" height={190}>
-                  <BarChart data={dayData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                    <defs>
-                      <linearGradient id="gradDays" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#bfa3ff" />
-                        <stop offset="100%" stopColor="#7a5fcf" />
-                      </linearGradient>
-                      <linearGradient id="gradDaysDim" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#6a5a8a" stopOpacity={0.5} />
-                        <stop offset="100%" stopColor="#4a3a6a" stopOpacity={0.4} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <YAxis hide />
-                    <Tooltip content={<PesoTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <ReferenceLine y={dayAvg} stroke="rgba(255,255,255,0.15)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--text-3)', fontSize: 9, position: 'right' }} />
-                    <Bar dataKey="sales" name="Sales" radius={[4,4,0,0]} activeBar={{ fill: '#d4c0ff', fillOpacity: 1 }}>
-                      {dayData.map((entry, i) => (
-                        <Cell key={i} fill={entry.sales >= dayAvg ? 'url(#gradDays)' : 'url(#gradDaysDim)'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* Dine-in vs Takeout */}
-              <div className="chart-card fade-in">
-                <div className="chart-header">
-                  <div>
-                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Utensils size={14} color="var(--purple)" /> Order Type
-                    </div>
-                    <div className="chart-subtitle">Dine-in vs Takeout split</div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
-                  <ResponsiveContainer width="60%" height={180}>
-                    <PieChart>
-                      <Pie data={orderTypeData} dataKey="value" cx="50%" cy="50%"
-                        innerRadius={50} outerRadius={75} paddingAngle={3}>
-                        {orderTypeData.map((_, i) => (
-                          <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(v) => peso(v)} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {orderTypeData.map((d, i) => (
-                      <div key={d.name}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                          <div style={{ width: 10, height: 10, borderRadius: '50%', background: PIE_COLORS[i] }} />
-                          <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{d.name}</span>
-                        </div>
-                        <div style={{ fontSize: 14, fontWeight: 600 }}>{peso(d.value)}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                          {metrics.grossSales ? ((d.value / metrics.grossSales) * 100).toFixed(1) : 0}%
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Payment Method */}
-              <div className="chart-card fade-in">
-                <div className="chart-header">
-                  <div>
-                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <CreditCard size={14} color="var(--green)" /> Payment Method
-                    </div>
-                    <div className="chart-subtitle">Cash vs GCash split</div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center' }}>
-                  <ResponsiveContainer width="60%" height={180}>
-                    <PieChart>
-                      <Pie data={paymentData} dataKey="value" cx="50%" cy="50%"
-                        innerRadius={50} outerRadius={75} paddingAngle={3}>
-                        {paymentData.map((_, i) => (
-                          <Cell key={i} fill={[C.green, C.blue, C.purple][i % 3]} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(v) => peso(v)} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {paymentData.map((d, i) => (
-                      <div key={d.name}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                          <div style={{ width: 10, height: 10, borderRadius: '50%', background: [C.green, C.blue, C.purple][i % 3] }} />
-                          <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{d.name}</span>
-                        </div>
-                        <div style={{ fontSize: 14, fontWeight: 600 }}>{peso(d.value)}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                          {metrics.grossSales ? ((d.value / metrics.grossSales) * 100).toFixed(1) : 0}%
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Avg Transaction Value */}
-              <div className="chart-card fade-in">
-                <div className="chart-header">
-                  <div>
-                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <ArrowUpRight size={14} color="var(--yellow)" /> Avg. Transaction Value
-                    </div>
-                    <div className="chart-subtitle">How much each customer spends on average</div>
-                  </div>
-                </div>
-                <ResponsiveContainer width="100%" height={190}>
-                  <LineChart data={avgTxData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                    <defs>
-                      <linearGradient id="avgLine" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#ffd97a" />
-                        <stop offset="100%" stopColor="#f0a060" />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false}
-                      tickFormatter={v => '₱' + v.toFixed(0)} />
-                    <Tooltip content={<PesoTooltip />} animationDuration={0} />
-                    <Line type="monotone" dataKey="avg" name="Avg Value" stroke="url(#avgLine)" strokeWidth={2.5} dot={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* Top Items */}
-              <div className="chart-card fade-in">
-                <div className="chart-header">
-                  <div>
-                    <div className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      🏆 Top Selling Items
-                    </div>
-                    <div className="chart-subtitle">By quantity sold</div>
-                  </div>
-                </div>
-                <ResponsiveContainer width="100%" height={190}>
-                  <BarChart data={topItems} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }}>
-                    <defs>
-                      <linearGradient id="gradItems" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#f08080" />
-                        <stop offset="100%" stopColor="#f0a0c0" />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
-                    <XAxis type="number" tick={{ fill: 'var(--text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <YAxis type="category" dataKey="name" width={100}
-                      tick={{ fill: 'var(--text-2)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip content={<CustomTooltip />} cursor={<SlidingCursor />} animationDuration={0} />
-                    <Bar dataKey="qty" name="Qty Sold" fill="url(#gradItems)" radius={[0,4,4,0]} activeBar={{ fill: '#ffc0c0', fillOpacity: 1 }} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-            </div>
-          </>
+          <Rise style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Suspense fallback={<DashboardChartsSkeleton />}>
+            <DashboardCharts
+              trendData={trendData}
+              activeGran={activeGran}
+              onGranularityChange={setGranOverride}
+              hourlyData={hourlyData}
+              hourlyAvg={hourlyAvg}
+              dayData={dayData}
+              dayAvg={dayAvg}
+              orderTypeData={orderTypeData}
+              paymentData={paymentData}
+              metrics={metrics}
+              avgTxData={avgTxData}
+              topItems={topItems}
+            />
+          </Suspense>
+          </Rise>
         )}
-      </div>
+      </Stagger>
+      </CircleReveal>
     </div>
   );
 }

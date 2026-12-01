@@ -2,7 +2,6 @@ import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { getFunctions } from 'firebase/functions';
-import { getMessaging } from 'firebase/messaging';
 
 const firebaseConfig = {
   apiKey: "AIzaSyAQDJXD3ilxvk3yPyQMa22nEw5tWhTinnI",
@@ -14,8 +13,7 @@ const firebaseConfig = {
   measurementId: "G-ECT43YVHFE",
 };
 
-const app = initializeApp(firebaseConfig);
-export const firestoreDb = getFirestore(app);
-export const auth = getAuth(app);
-export const functions = getFunctions(app);
-export const messaging = getMessaging(app);
+export const firebaseApp = initializeApp(firebaseConfig);
+export const firestoreDb = getFirestore(firebaseApp);
+export const auth = getAuth(firebaseApp);
+export const functions = getFunctions(firebaseApp);

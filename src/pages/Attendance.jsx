@@ -1,7 +1,7 @@
+import { useFormDraft } from '../lib/useFormDraft';
 import React, { useState, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import Papa from 'papaparse';
-import html2canvas from 'html2canvas';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, parse, differenceInMinutes, addDays } from 'date-fns';
 import { FileSpreadsheet, Trash2, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, ChevronDown, Clock, Download, UserPlus, GripVertical, Calendar, MoreVertical, Archive, ArchiveRestore } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
@@ -11,8 +11,13 @@ import { useAuth } from '../context/AuthContext';
 import EmployeeProfileModal from '../components/EmployeeProfileModal';
 import DateRangePicker, { MiniCalendar } from '../components/DateRangePicker';
 import ActivityLogPanel from '../components/ActivityLogPanel';
-import { LATE_THRESHOLD_MINUTES, getTodayPH, getHolidayMultiplier, getDayTypeLabel } from '../lib/attendanceUtils';
+import { LATE_THRESHOLD_MINUTES, getTodayPH, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
 import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
+import { useAttendanceDesktop } from '../lib/useAttendanceDesktop';
+import { buildScheduleExport, captureSchedulePng } from '../lib/scheduleExport';
+import './MobileUsability.css';
+import { Stagger, Rise, GlassHero, Ambient } from '../components/DashMotion';
+import '../styles/glassV2.css';
 
 // ─── Upload status toast ──────────────────────────────────────
 function Toast({ message, type }) {
@@ -167,8 +172,9 @@ const TIME_SLOTS = (() => {
 })();
 
 export default function Attendance() {
-  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, updateEmployeeSchedule, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeActive, setEmployeeHoliday, removeEmployeeHoliday, holidays, addHoliday, removeHoliday } = useApp();
+  const { staffRecords, importStaff, importLegacyAttendance, clearStaffData, employees, activeEmployees, updateStaffRecord, saveWeekSchedule, getWeekSchedule, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, upsertEmployee, reorderEmployees, setEmployeeActive, setEmployeeLeaveDays, holidays, addHoliday, removeHoliday } = useApp();
   const { user } = useAuth();
+  const isDesktop = useAttendanceDesktop();
   const userEmail = user?.email || '';
 
   // O(1) lookup: "name_yyyy-MM-dd" → record
@@ -191,7 +197,6 @@ export default function Attendance() {
   };
   
   const [toast, setToast] = useState(null);
-  const [isDragging, setIsDragging] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [showHolidayPanel, setShowHolidayPanel] = useState(false);
   const [holidayDate, setHolidayDate] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -199,11 +204,10 @@ export default function Attendance() {
   const [holidayTypeOpen, setHolidayTypeOpen] = useState(false);
   const [holidayCalOpen, setHolidayCalOpen] = useState(false);
   const [holidayCalPos, setHolidayCalPos] = useState({ top: 0, left: 0 });
-  const [holidayCalKey, setHolidayCalKey] = useState(0);
+  const holidayCalKey = 0;
   const holidayTypeRef = useRef(null);
   const holidayCalRef = useRef(null);
   const holidayPortalRef = useRef(null);
-  const holidayDateRef = useRef(null);
   const [showArchivedModal, setShowArchivedModal] = useState(false);
   // Archived staff are kept out of the on-screen roster; viewed via the 3-dots menu popup.
   const archivedEmployees = employees.filter(e => e.active === false);
@@ -213,6 +217,18 @@ export default function Attendance() {
   const fileInputRef = useRef(null);
   const legacyFileRef = useRef(null);
   const exportRef = useRef(null);
+  const [exportSnapshot, setExportSnapshot] = useState(null);
+  const exportBusy = useRef(false);
+  const mounted = useRef(false);
+  const toastTimer = useRef(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; clearTimeout(toastTimer.current); };
+  }, []);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const editSaveLock = useRef(false);
+  const scheduleSaveLock = useRef(false);
 
   // Date range selection
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -228,10 +244,26 @@ export default function Attendance() {
 
   // Modal state
   const [editingCell, setEditingCell] = useState(null);
+  const [editTimes, setEditTimes] = useState({ inTime: '', outTime: '' });
+  const canDiscardAttendance = useFormDraft(editTimes, !!editingCell, `attendance-draft:${editingCell?.employee.id}:${editingCell?.date}`);
   const [profileEmp, setProfileEmp] = useState(null);
   const [editingScheduleEmp, setEditingScheduleEmp] = useState(null);
   const [editingScheduleWeek, setEditingScheduleWeek] = useState(''); // weekStart string for week-specific save
   const [scheduleRows, setScheduleRows] = useState({});
+  const [scheduleLeave, setScheduleLeave] = useState({}); // { Mon: true } = paid leave that day
+  const canDiscardSchedule = useFormDraft(scheduleRows, !!editingScheduleEmp, `schedule-draft:${editingScheduleEmp?.id}:${editingScheduleWeek}`);
+  function changeEditTime(field, event) {
+    const value = event.target.value;
+    setEditTimes(previous => ({ ...previous, [field]: value }));
+  }
+  async function closeAttendanceEdit() {
+    if (editSaveLock.current || !await canDiscardAttendance()) return;
+    setEditingCell(null);
+  }
+  async function closeScheduleEdit() {
+    if (scheduleSaveLock.current || !await canDiscardSchedule()) return;
+    setEditingScheduleEmp(null);
+  }
 
   // Mobile view: 'week' grid (default) | 'day' all-staff timeline.
   // Tapping an employee name opens the full EmployeeProfileModal (Activity Log).
@@ -242,7 +274,8 @@ export default function Attendance() {
   const [dragOverIndex, setDragOverIndex] = useState(null);
   const showToast = (msg, type) => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => { if (mounted.current) setToast(null); }, 3000);
   };
 
   const handleFileUpload = (file) => {
@@ -250,11 +283,13 @@ export default function Attendance() {
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
-      complete: (results) => {
-        const { added, updated } = importStaff(results.data);
+      complete: async (results) => {
+        try {
+        const { added, updated } = await importStaff(results.data);
         let msg = `Imported ${added} new staff records`;
         if (updated > 0) msg += `, updated ${updated} existing`;
         showToast(msg + ' successfully!', 'success');
+        } catch (error) { showToast(error.message || 'Attendance was not saved. Current records were kept.', 'error'); }
       },
       error: (error) => {
         showToast(`Error parsing CSV: ${error.message}`, 'error');
@@ -267,14 +302,16 @@ export default function Attendance() {
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
-      complete: (results) => {
-        const r = importLegacyAttendance(results.data);
+      complete: async (results) => {
+        try {
+        const r = await importLegacyAttendance(results.data);
         let msg = `Imported ${r.addedRecords} attendance records`;
         if (r.updatedRecords > 0) msg += `, updated ${r.updatedRecords} existing`;
         msg += `, ${r.addedScheds} schedule weeks`;
         if (r.matchedNames.length) msg += ` (${r.matchedNames.join(', ')})`;
         if (r.unmatchedNames.length) msg += `. Skipped unknown: ${r.unmatchedNames.join(', ')}`;
         showToast(msg, 'success');
+        } catch (error) { showToast(error.message || 'Attendance was not saved. Current records were kept.', 'error'); }
       },
       error: (error) => {
         showToast(`Error parsing CSV: ${error.message}`, 'error');
@@ -283,33 +320,25 @@ export default function Attendance() {
   };
 
   const doExportSchedule = async () => {
-    if (!exportRef.current) return;
-    // Force re-render with selected employees before capture
-    await new Promise(r => setTimeout(r, 50));
-    const canvas = await html2canvas(exportRef.current, {
-      backgroundColor: '#ffffff',
-      scale: 2,
-    });
-    const link = document.createElement('a');
-    const startStr = format(weekStart, 'MMM-d');
-    const endStr = format(weekEnd, 'MMM-d-yyyy');
-    const filterSuffix = exportSelectedIds && exportSelectedIds.length === 1
-      ? employees.find(e => e.id === exportSelectedIds[0])?.firstName || ''
-      : '';
-    link.download = filterSuffix
-      ? `Schedule-${filterSuffix}-${startStr}-${endStr}.png`
-      : `Schedule-${startStr}-${endStr}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-    setExportFilterOpen(false);
-    setExportSelectedIds(null);
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileUpload(e.dataTransfer.files[0]);
+    if (exportBusy.current) return;
+    const snapshot = buildScheduleExport(activeEmployees, exportSelectedIds, weekStart, weekEnd, getWeekSchedule);
+    if (!snapshot.rows.length) return;
+    exportBusy.current = true;
+    // Commit the small export snapshot before html2canvas reads the DOM.
+    flushSync(() => { setExportFilterOpen(false); setExportSnapshot(snapshot); });
+    try {
+      const { default: html2canvas } = await import('html2canvas');
+      if (!mounted.current) return;
+      await captureSchedulePng(exportRef.current, snapshot.filename, html2canvas, () => mounted.current);
+      if (mounted.current) setExportSelectedIds(null);
+    } catch (error) {
+      if (mounted.current) {
+        showToast(error.message || 'Schedule export failed. Please try again.', 'error');
+        setExportFilterOpen(true);
+      }
+    } finally {
+      exportBusy.current = false;
+      if (mounted.current) setExportSnapshot(null);
     }
   };
 
@@ -338,8 +367,9 @@ export default function Attendance() {
     } catch { return ''; }
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
+    if (editSaveLock.current) return;
     const formData = new FormData(e.target);
     const inTime24 = formData.get('inTime') || '';
     const outTime24 = formData.get('outTime') || '';
@@ -367,8 +397,17 @@ export default function Attendance() {
     };
 
     const dateStr = format(editingCell.date, 'yyyy-MM-dd');
-    updateStaffRecord(getEmployeeMatchKey(editingCell.employee), dateStr, updates);
-    setEditingCell(null);
+    editSaveLock.current = true;
+    setSavingEdit(true);
+    try {
+      await updateStaffRecord(getEmployeeMatchKey(editingCell.employee), dateStr, updates);
+      if (mounted.current) setEditingCell(null);
+    } catch (error) {
+      if (mounted.current) showToast(error.message || 'Attendance was not saved. Please retry.', 'error');
+    } finally {
+      editSaveLock.current = false;
+      if (mounted.current) setSavingEdit(false);
+    }
   };
 
   const openScheduleModal = (emp, forDay) => {
@@ -383,6 +422,9 @@ export default function Attendance() {
       initial[day] = { in: s?.in || '', out: s?.out || '' };
     });
     setScheduleRows(initial);
+    const leave = {};
+    DAYS.forEach((day, i) => { leave[day] = isPaidLeaveDay(emp, format(addDays(weekStartDate, i), 'yyyy-MM-dd')); });
+    setScheduleLeave(leave);
     setEditingScheduleEmp(emp);
     setEditingScheduleWeek(weekStartStr);
   };
@@ -396,8 +438,9 @@ export default function Attendance() {
     setScheduleRows(prev => ({ ...prev, [day]: { ...prev[day], out: val } }));
   };
 
-  const handleSaveSchedule = (e) => {
+  const handleSaveSchedule = async (e) => {
     e.preventDefault();
+    if (scheduleSaveLock.current) return;
     const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const newSchedule = {};
     DAYS.forEach(day => {
@@ -408,7 +451,28 @@ export default function Attendance() {
       };
     });
     // Save as week-specific — does NOT affect other weeks
-    saveWeekSchedule(editingScheduleEmp.id, editingScheduleWeek, newSchedule);
+    scheduleSaveLock.current = true;
+    setSavingSchedule(true);
+    try {
+      await saveWeekSchedule(editingScheduleEmp.id, editingScheduleWeek, newSchedule);
+    } catch (error) {
+      if (mounted.current) showToast(error.message || 'Schedule was not saved. Please retry.', 'error');
+      return;
+    } finally {
+      scheduleSaveLock.current = false;
+      if (mounted.current) setSavingSchedule(false);
+    }
+    if (!mounted.current) return;
+
+    // Paid leave changes for this week (only days that actually changed)
+    const leaveChanges = {};
+    const wsDate = new Date(editingScheduleWeek + 'T00:00:00');
+    DAYS.forEach((day, i) => {
+      const ds = format(addDays(wsDate, i), 'yyyy-MM-dd');
+      const want = !!scheduleLeave[day];
+      if (want !== isPaidLeaveDay(editingScheduleEmp, ds)) leaveChanges[ds] = want;
+    });
+    if (Object.keys(leaveChanges).length) setEmployeeLeaveDays(editingScheduleEmp.id, leaveChanges);
 
     // Push notification to the employee
     if (editingScheduleEmp.email) {
@@ -427,10 +491,9 @@ export default function Attendance() {
     setEditingScheduleEmp(null);
   };
 
-  const moreItems = [
-    { label: 'Upload CSV', icon: <FileSpreadsheet size={14} />, onClick: () => fileInputRef.current?.click() },
-    { label: 'Import Legacy', icon: <FileSpreadsheet size={14} />, onClick: () => legacyFileRef.current?.click() },
-    { label: 'Add Employee', icon: <UserPlus size={14} />, onClick: () => {
+  function handleAddEmployee() {
+      // This handler runs only on the Add Employee menu click.
+      // eslint-disable-next-line react-hooks/purity
       const newId = Date.now().toString();
       const schedule = { Mon:{isOff:true,in:'',out:''}, Tue:{isOff:true,in:'',out:''}, Wed:{isOff:true,in:'',out:''}, Thu:{isOff:true,in:'',out:''}, Fri:{isOff:true,in:'',out:''}, Sat:{isOff:true,in:'',out:''}, Sun:{isOff:true,in:'',out:''} };
       const stub = {
@@ -440,8 +503,13 @@ export default function Attendance() {
       };
       upsertEmployee(stub);
       setProfileEmp(stub);
-    }},
-    { label: 'Export Schedule', icon: <Download size={14} />, onClick: () => { setExportSelectedIds(null); setExportFilterOpen(true); } },
+  }
+
+  const moreItems = [
+    { label: 'Upload CSV', icon: <FileSpreadsheet size={14} />, onClick: () => fileInputRef.current?.click() },
+    { label: 'Import Legacy', icon: <FileSpreadsheet size={14} />, onClick: () => legacyFileRef.current?.click() },
+    { label: 'Add Employee', icon: <UserPlus size={14} />, onClick: handleAddEmployee },
+    { label: 'Export Schedule', icon: <Download size={14} />, onClick: () => { if (exportBusy.current) return; setExportSelectedIds(null); setExportFilterOpen(true); } },
     { label: 'Holidays', icon: <Calendar size={14} />, onClick: () => setShowHolidayPanel(p => !p) },
     ...(archivedCount > 0 ? [{ label: 'Archived Employees', icon: <Archive size={14} />, onClick: () => setShowArchivedModal(true) }] : []),
     { label: 'Activity Log', icon: <Clock size={14} />, onClick: () => setActivityOpen(true) },
@@ -467,7 +535,7 @@ export default function Attendance() {
   // ESC closes the schedule modal
   useEffect(() => {
     if (!editingScheduleEmp) return;
-    const handler = (e) => { if (e.key === 'Escape') setEditingScheduleEmp(null); };
+    const handler = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closeScheduleEdit(); };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
   }, [editingScheduleEmp]);
@@ -475,7 +543,7 @@ export default function Attendance() {
   // ESC closes the attendance edit modal
   useEffect(() => {
     if (!editingCell) return;
-    const handler = (e) => { if (e.key === 'Escape') setEditingCell(null); };
+    const handler = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closeAttendanceEdit(); };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
   }, [editingCell]);
@@ -513,14 +581,15 @@ export default function Attendance() {
   const barFill = (status) => ({
     on: 'rgba(110,231,168,0.8)', late: 'rgba(255,217,122,0.85)',
     scheduled: 'rgba(91,156,255,0.55)', missing: 'rgba(240,128,128,0.8)',
+    leave: 'rgba(91,156,255,0.85)',
   }[status] || 'rgba(255,255,255,0.2)');
   const cellTint = (status) => ({
     on: 'rgba(110,231,168,0.16)', late: 'rgba(255,217,122,0.16)',
     absent: 'rgba(240,128,128,0.16)', missing: 'rgba(240,128,128,0.16)',
-    scheduled: 'rgba(91,156,255,0.10)',
+    scheduled: 'rgba(91,156,255,0.10)', leave: 'rgba(91,156,255,0.22)',
   }[status] || 'rgba(255,255,255,0.035)');
   const statusColor = (status) => ({
-    on: '#6ee7a8', late: '#ffd97a', absent: '#f08080', missing: '#f08080', scheduled: '#5b9cff',
+    on: '#6ee7a8', late: '#ffd97a', absent: '#f08080', missing: '#f08080', scheduled: '#5b9cff', leave: '#5b9cff',
   }[status] || 'transparent');
   // Status + timeline geometry for one employee on one day.
   const getDayInfo = (emp, day) => {
@@ -532,7 +601,8 @@ export default function Attendance() {
     const isOff = daySched?.isOff || !daySched?.in;
     const isFuture = dateStr > todayPHStr;
     let status, label, lateMins = 0;
-    if (isOff) { status = 'off'; label = 'Off'; }
+    if (isPaidLeaveDay(emp, dateStr)) { status = 'leave'; label = 'Paid leave · 8h'; }
+    else if (isOff) { status = 'off'; label = 'Off'; }
     else if (record?.missingClockOut) { status = 'missing'; label = `${record.inTime} – ???`; }
     else if (record?.inTime) {
       const ai = parseTime(record.inTime), si = parseTime(daySched.in);
@@ -553,8 +623,24 @@ export default function Attendance() {
     return { dateStr, dayName, daySched, record, isOff, isFuture, status, label, lateMins, left, width };
   };
 
+  // Week-at-a-glance numbers for the hero card.
+  const weekStats = { on: 0, late: 0, missing: 0, absent: 0, upcoming: 0 };
+  for (const emp of activeEmployees) {
+    for (const day of daysInWeek) {
+      const { status } = getDayInfo(emp, day);
+      if (status === 'on') weekStats.on++;
+      else if (status === 'late') weekStats.late++;
+      else if (status === 'missing') weekStats.missing++;
+      else if (status === 'absent') weekStats.absent++;
+      else if (status === 'scheduled') weekStats.upcoming++;
+    }
+  }
+  const worked = weekStats.on + weekStats.late + weekStats.missing;
+  const plannedShifts = worked + weekStats.absent + weekStats.upcoming;
+
   return (
-    <div className="fade-in attendance-page">
+    <div className="glass-v2 attendance-page">
+      <Ambient />
       {toast && <Toast message={toast.msg} type={toast.type} />}
 
       {/* ── Page Header ── */}
@@ -617,7 +703,7 @@ export default function Attendance() {
                   <button
                     type="button"
                     className="date-range-btn"
-                    onClick={(e) => {
+                    onClick={() => {
                       if (!holidayCalOpen && holidayCalRef.current) {
                         const r = holidayCalRef.current.getBoundingClientRect();
                         setHolidayCalPos({ top: r.bottom + 6, left: Math.max(8, r.left) });
@@ -736,6 +822,23 @@ export default function Attendance() {
       )}
 
       <div className="page-body">
+        <Stagger style={{ marginBottom: 16 }}>
+          <GlassHero
+            chip={`${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`}
+            label="Shifts worked this week" value={worked}
+            stats={[
+              { label: 'On time', value: weekStats.on, color: 'var(--green)' },
+              { label: 'Late', value: weekStats.late, color: 'var(--yellow)' },
+              { label: 'Absent', value: weekStats.absent + weekStats.missing, color: 'var(--red)' },
+              { label: 'Upcoming', value: weekStats.upcoming },
+            ]}
+            bar={plannedShifts ? worked / plannedShifts : 0}
+            ring={{ pct: worked ? weekStats.on / worked : 0, label: 'On time' }}
+          />
+        </Stagger>
+        {/* Rise sits outside the keyed slide wrapper so week-to-week navigation
+            keeps its own slide animation instead of replaying the entrance. */}
+        <Rise initial="hidden" animate="show">
         <div
           key={slideKey}
           className={slideDir === 'right' ? 'attend-slide-right' : slideDir === 'left' ? 'attend-slide-left' : ''}
@@ -743,12 +846,12 @@ export default function Attendance() {
         >
 
         {/* ═══════════ MOBILE ONLY SECTION ═══════════ */}
-        <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'clip' }}>
+        {!isDesktop && <div className="attendance-mobile" style={{ width: '100%', boxSizing: 'border-box', overflowX: 'clip' }}>
 
           {/* Week / Day toggle */}
           <div style={{ display: 'flex', width: '100%', background: 'var(--surface)', borderRadius: 10, padding: 3, marginBottom: 12, boxSizing: 'border-box' }}>
             {[['week', 'Week'], ['day', 'Day']].map(([mode, label]) => (
-              <button key={mode} onClick={() => {
+              <button key={mode} className="mobile-tap-target" aria-pressed={mobileView === mode} onClick={() => {
                 setMobileView(mode);
                 if (mode === 'day' && (selectedDay < weekStart || selectedDay > weekEnd)) setSelectedDay(weekStart);
               }} style={{
@@ -763,13 +866,16 @@ export default function Attendance() {
           {/* ── WEEK GRID (default) ── */}
           {mobileView === 'week' && (
             <>
+              <div className="mobile-scroll-hint">Swipe to review every day</div>
+              <div className="attendance-week-scroll" role="region" aria-label="Weekly attendance grid. Swipe horizontally for every day." tabIndex={0}>
+                <div className="attendance-week-grid">
               {/* Day header — tap a day to open everyone for that day */}
-              <div style={{ display: 'grid', gridTemplateColumns: '76px repeat(7, 1fr)', gap: 4, alignItems: 'center', marginBottom: 6 }}>
+              <div className="attendance-week-header" style={{ display: 'grid', gridTemplateColumns: '76px repeat(7, 1fr)', gap: 4, alignItems: 'center', marginBottom: 6 }}>
                 <span />
                 {daysInWeek.map(day => {
                   const isToday = format(day, 'yyyy-MM-dd') === todayPHStr;
                   return (
-                    <button key={day.toString()} onClick={() => { setSelectedDay(day); setMobileView('day'); }} style={{
+                    <button key={day.toString()} className="mobile-tap-target" aria-label={`Show all staff for ${format(day, 'EEEE, MMMM d')}`} onClick={() => { setSelectedDay(day); setMobileView('day'); }} style={{
                       border: 'none', background: isToday ? 'rgba(91,156,255,0.14)' : 'transparent',
                       borderRadius: 6, padding: '3px 0', cursor: 'pointer',
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1,
@@ -784,8 +890,8 @@ export default function Attendance() {
               {/* Employee rows — tap a name for their week, tap a cell to edit */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {activeEmployees.map(emp => (
-                  <div key={emp.id} style={{ display: 'grid', gridTemplateColumns: '76px repeat(7, 1fr)', gap: 4, alignItems: 'center' }}>
-                    <button onClick={() => setProfileEmp(emp)} style={{
+                  <div key={emp.id} className="attendance-week-row" style={{ display: 'grid', gridTemplateColumns: '76px repeat(7, 1fr)', gap: 4, alignItems: 'center' }}>
+                    <button className="mobile-tap-target" aria-label={`Open ${getEmployeeDisplayName(emp)} weekly attendance`} onClick={() => setProfileEmp(emp)} style={{
                       display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, border: 'none',
                       background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left',
                     }}>
@@ -795,12 +901,14 @@ export default function Attendance() {
                     {daysInWeek.map(day => {
                       const info = getDayInfo(emp, day);
                       return (
-                        <button key={day.toString()} onClick={() => openScheduleModal(emp, day)} style={{
+                        <button key={day.toString()} className="mobile-tap-target" aria-label={`Edit ${getEmployeeDisplayName(emp)} on ${format(day, 'EEEE, MMMM d')}: ${info.isOff ? 'off' : info.label || info.status}`} onClick={() => openScheduleModal(emp, day)} style={{
                           height: 26, borderRadius: 7, border: 'none', cursor: 'pointer', padding: 0,
                           background: cellTint(info.status),
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                         }}>
-                          {!info.isOff && (info.status === 'scheduled'
+                          {info.status === 'leave'
+                            ? <span style={{ fontSize: 9, fontWeight: 800, color: '#5b9cff' }}>PL</span>
+                            : !info.isOff && (info.status === 'scheduled'
                             ? <span style={{ width: 8, height: 8, borderRadius: 3, border: '1.5px solid var(--accent)', boxSizing: 'border-box' }} />
                             : <span style={{ width: 9, height: 9, borderRadius: 3, background: statusColor(info.status) }} />)}
                         </button>
@@ -809,10 +917,12 @@ export default function Attendance() {
                   </div>
                 ))}
               </div>
+                </div>
+              </div>
 
               {/* Legend + hint */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-                {[['On time', '#6ee7a8'], ['Late', '#ffd97a'], ['Absent', '#f08080']].map(([l, c]) => (
+                {[['On time', '#6ee7a8'], ['Late', '#ffd97a'], ['Absent', '#f08080'], ['Paid leave', '#5b9cff']].map(([l, c]) => (
                   <span key={l} style={{ fontSize: 11, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 5 }}>
                     <span style={{ width: 9, height: 9, borderRadius: 3, background: c }} />{l}
                   </span>
@@ -835,7 +945,7 @@ export default function Attendance() {
                 {daysInWeek.map(day => {
                   const isActive = format(day, 'yyyy-MM-dd') === format(selectedDay, 'yyyy-MM-dd');
                   return (
-                    <button key={day.toString()} onClick={() => setSelectedDay(day)} style={{
+                    <button key={day.toString()} className="mobile-tap-target" aria-label={`Show ${format(day, 'EEEE, MMMM d')}`} aria-pressed={isActive} onClick={() => setSelectedDay(day)} style={{
                       flexShrink: 0, width: 40, padding: '4px 0', borderRadius: 8,
                       border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
                       background: isActive ? 'var(--accent)' : 'var(--surface)',
@@ -854,15 +964,15 @@ export default function Attendance() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {activeEmployees.map(emp => {
                   const info = getDayInfo(emp, selectedDay);
-                  const labelColor = info.status === 'on' ? 'var(--green)' : info.status === 'late' ? 'var(--yellow)' : (info.status === 'absent' || info.status === 'missing') ? 'var(--red)' : 'var(--text-3)';
+                  const labelColor = info.status === 'leave' ? 'var(--accent)' : info.status === 'on' ? 'var(--green)' : info.status === 'late' ? 'var(--yellow)' : (info.status === 'absent' || info.status === 'missing') ? 'var(--red)' : 'var(--text-3)';
                   return (
-                    <button key={emp.id} onClick={() => openScheduleModal(emp, selectedDay)} style={{
+                    <button key={emp.id} className="mobile-tap-target" aria-label={`Edit ${getEmployeeDisplayName(emp)} on ${format(selectedDay, 'EEEE, MMMM d')}: ${info.isOff ? 'off' : info.label || info.status}`} onClick={() => openScheduleModal(emp, selectedDay)} style={{
                       border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%',
-                      opacity: info.isOff ? 0.5 : 1,
+                      opacity: info.isOff && info.status !== 'leave' ? 0.5 : 1,
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
                         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}>{getEmployeeMatchKey(emp)} <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>· {emp.role}</span></span>
-                        <span style={{ fontSize: 11, color: labelColor }}>{info.isOff ? 'Off' : info.label}</span>
+                        <span style={{ fontSize: 11, color: labelColor }}>{info.status === 'leave' ? info.label : info.isOff ? 'Off' : info.label}</span>
                       </div>
                       <div style={{ position: 'relative', height: 9, background: 'rgba(255,255,255,0.06)', borderRadius: 999 }}>
                         {!info.isOff && info.width > 0 && (
@@ -882,10 +992,10 @@ export default function Attendance() {
             </>
           )}
         </div>
-        {/* end attendance-mobile */}
+        } {/* end attendance-mobile */}
 
         {/* ─────────────── DESKTOP TABLE ─────────────── */}
-        <div className="card full attendance-desktop" style={{ padding: 0, overflow: 'hidden' }}>
+        {isDesktop && <div className="card full attendance-desktop" style={{ padding: 0, overflow: 'hidden' }}>
           <div className="table-wrapper">
             <table>
               <thead>
@@ -1013,7 +1123,8 @@ export default function Attendance() {
                           const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
                           return now >= si;
                         })();
-                        const isAbsent = !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in) && shiftStarted;
+                        const onLeave = isPaidLeaveDay(emp, dateStr);
+                        const isAbsent = !onLeave && !isFuture && (!record || !record.inTime) && !isOff && !!(daySched?.in) && shiftStarted;
                         let lateMins = 0;
                         const isLate = !!record && !record.missingClockOut && !isOff && (() => {
                           const ai = parseTime(record.inTime);
@@ -1028,7 +1139,9 @@ export default function Attendance() {
                         // Paid hours — computed dynamically from actual in/out
                         // If employee stayed the full shift: paid = schedule − late minutes
                         // Otherwise: paid = actual time worked
-                        if (record && !record.missingClockOut) {
+                        if (onLeave) {
+                          weeklyPaidMins += PAID_LEAVE_MINUTES;
+                        } else if (record && !record.missingClockOut) {
                           const ai = parseTime(record.inTime);
                           const ao = parseTime(record.outTime);
                           if (ai && ao) {
@@ -1068,27 +1181,31 @@ export default function Attendance() {
                                 transition: 'all 0.15s',
                                 borderRadius: 'var(--radius-sm)',
                                 overflow: 'hidden',
-                                background: isAbsent
+                                background: onLeave
+                                  ? 'rgba(91,156,255,0.08)'
+                                  : isAbsent
                                   ? 'rgba(248,113,113,0.07)'
                                   : isLate
                                   ? 'rgba(251,191,36,0.06)'
                                   : isOff
                                   ? 'rgba(255,255,255,0.02)'
                                   : 'transparent',
-                                border: isAbsent
+                                border: onLeave
+                                  ? '1px solid rgba(91,156,255,0.25)'
+                                  : isAbsent
                                   ? '1px solid rgba(248,113,113,0.18)'
                                   : isLate
                                   ? '1px solid rgba(251,191,36,0.18)'
                                   : isOff
                                   ? '1px solid rgba(255,255,255,0.04)'
                                   : '1px solid transparent',
-                                opacity: isOff ? 0.55 : 1,
+                                opacity: isOff && !onLeave ? 0.55 : 1,
                               }}
                               className="attendance-cell"
                             >
                               {/* ── Top row: Actual Attendance ── */}
                               <div 
-                                onClick={() => setEditingCell({ employee: emp, date: day, record })}
+                                onClick={() => { setEditTimes({ inTime: to24Hour(record?.inTime), outTime: to24Hour(record?.outTime) }); setEditingCell({ employee: emp, date: day, record }); }}
                                 onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
                                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                                 style={{
@@ -1103,7 +1220,11 @@ export default function Attendance() {
                                   transition: 'background 0.15s',
                                 }}
                               >
-                                {(!record || !record.inTime) ? (
+                                {onLeave ? (
+                                  <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--accent)',
+                                    background: 'rgba(91,156,255,0.15)', padding: '2px 8px',
+                                    borderRadius: 10, letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>PAID LEAVE</span>
+                                ) : (!record || !record.inTime) ? (
                                   daySched && daySched.isOff ? (
                                     <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.04em' }}>—</span>
                                   ) : isFuture ? (
@@ -1201,18 +1322,20 @@ export default function Attendance() {
             </table>
           </div>
         </div>
+        }
         </div> {/* end slide animation wrapper */}
+        </Rise>
       </div>
 
       {/* Edit Modal */}
       {editingCell && (
-        <div className="modal-overlay" onClick={() => setEditingCell(null)}>
+        <div className="modal-overlay" onClick={closeAttendanceEdit}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 400 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)' }}>
                 Edit Attendance
               </div>
-              <button className="btn-icon" onClick={() => setEditingCell(null)}><XCircle size={20} /></button>
+              <button className="btn-icon" onClick={closeAttendanceEdit}><XCircle size={20} /></button>
             </div>
 
             <div style={{ marginBottom: 20 }}>
@@ -1221,14 +1344,15 @@ export default function Attendance() {
               </div>
             </div>
 
-            <form onSubmit={handleSaveEdit}>
+            <form onSubmit={handleSaveEdit}><fieldset disabled={savingEdit} style={{ border: 0, padding: 0, margin: 0 }}>
               <div className="input-group" style={{ marginBottom: 16 }}>
                 <label className="input-label">Clock In Time</label>
                 <input
                   type="time"
                   name="inTime"
                   className="input"
-                  defaultValue={editingCell.record?.inTime ? to24Hour(editingCell.record.inTime) : ''}
+                  value={editTimes.inTime}
+                  onChange={e => changeEditTime('inTime', e)}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSaveEdit({ preventDefault: () => {}, target: e.target.form }); } }}
                 />
               </div>
@@ -1239,23 +1363,24 @@ export default function Attendance() {
                   type="time"
                   name="outTime"
                   className="input"
-                  defaultValue={editingCell.record?.outTime ? to24Hour(editingCell.record.outTime) : ''}
+                  value={editTimes.outTime}
+                  onChange={e => changeEditTime('outTime', e)}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSaveEdit({ preventDefault: () => {}, target: e.target.form }); } }}
                 />
               </div>
 
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setEditingCell(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Save Changes</button>
+                <button type="button" className="btn btn-ghost" onClick={closeAttendanceEdit}>Cancel</button>
+                <button type="submit" className="btn btn-primary">{savingEdit ? 'Saving…' : 'Save Changes'}</button>
               </div>
-            </form>
+            </fieldset></form>
           </div>
         </div>
       )}
 
       {/* Edit Schedule Modal */}
       {editingScheduleEmp && createPortal((
-        <div className="modal-overlay" onClick={() => setEditingScheduleEmp(null)} style={{ alignItems: 'center' }}>
+        <div className="modal-overlay" onClick={closeScheduleEdit} style={{ alignItems: 'center' }}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, width: '100%', padding: 16, borderRadius: 'var(--radius-lg)' }}>
 
             {/* Header */}
@@ -1268,18 +1393,18 @@ export default function Attendance() {
                   {getEmployeeDisplayName(editingScheduleEmp)} · {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}
                 </div>
               </div>
-              <button className="btn-icon" onClick={() => setEditingScheduleEmp(null)} style={{ marginLeft: 8, flexShrink: 0 }}>
+              <button className="btn-icon" onClick={closeScheduleEdit} style={{ marginLeft: 8, flexShrink: 0 }}>
                 <XCircle size={18} />
               </button>
             </div>
             <p style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 10, marginTop: 4 }}>
-              Leave In Time blank to mark that day as day off.
+              Leave In Time blank to mark that day as day off. Tick <b style={{ color: 'var(--accent)' }}>PL</b> for paid leave (paid 8 hours).
             </p>
 
-            <form onSubmit={handleSaveSchedule}>
+            <form onSubmit={handleSaveSchedule}><fieldset disabled={savingSchedule} style={{ border: 0, padding: 0, margin: 0 }}>
               {/* Column headers */}
               <div style={{
-                display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px 30px',
                 gap: '0 5px', fontSize: 9, fontWeight: 700,
                 color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.06em',
                 paddingBottom: 6, borderBottom: '1px solid var(--border)', marginBottom: 6,
@@ -1290,6 +1415,7 @@ export default function Attendance() {
                 <div>In</div>
                 <div>Out</div>
                 <div>Hrs</div>
+                <div title="Paid leave (8 hours)">PL</div>
               </div>
 
               {/* Day rows */}
@@ -1299,6 +1425,7 @@ export default function Attendance() {
                   const dayEls = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => {
                     const row = scheduleRows[day] || { in: '', out: '' };
                     const hasIn = !!row.in;
+                    const isLeave = !!scheduleLeave[day];
                     const dayDate = addDays(weekStart, i);
                     let dayMins = 0;
                     if (row.in && row.out) {
@@ -1313,11 +1440,11 @@ export default function Attendance() {
                     const durText = dayMins > 0 ? (dayMins / 60).toFixed(1) + 'h' : '';
                     return (
                       <div key={day} style={{
-                        display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                        display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px 30px',
                         gap: '0 5px', alignItems: 'center',
                         padding: '4px 7px', borderRadius: 'var(--radius-sm)',
-                        background: hasIn ? 'var(--accent-glow)' : 'var(--surface)',
-                        border: `1px solid ${hasIn ? 'var(--accent)' : 'var(--border)'}`,
+                        background: isLeave ? 'rgba(91,156,255,0.16)' : hasIn ? 'var(--accent-glow)' : 'var(--surface)',
+                        border: `1px solid ${isLeave || hasIn ? 'var(--accent)' : 'var(--border)'}`,
                         transition: 'all 0.2s',
                       }}>
                         <div style={{
@@ -1350,14 +1477,27 @@ export default function Attendance() {
                           fontSize: 10, fontWeight: 600,
                           color: 'var(--text-3)',
                           textAlign: 'center',
-                        }}>{durText}</div>
+                        }}>{isLeave ? '8h' : durText}</div>
+
+                        <button type="button"
+                          aria-pressed={isLeave}
+                          aria-label={`Paid leave on ${day}`}
+                          title={isLeave ? 'Paid leave — click to remove' : 'Mark as paid leave (8 hours)'}
+                          onClick={() => setScheduleLeave(prev => ({ ...prev, [day]: !prev[day] }))}
+                          style={{
+                            height: 24, borderRadius: 6, cursor: 'pointer', padding: 0,
+                            fontSize: 9, fontWeight: 800, letterSpacing: '0.04em',
+                            border: `1px solid ${isLeave ? 'var(--accent)' : 'var(--border)'}`,
+                            background: isLeave ? 'var(--accent)' : 'transparent',
+                            color: isLeave ? '#fff' : 'var(--text-3)',
+                          }}>PL</button>
                       </div>
                     );
                   });
                   const totalText = weeklyTotal > 0 ? (weeklyTotal / 60).toFixed(1) + 'h' : '';
                   const totalEl = (
                     <div key="total" style={{
-                      display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px',
+                      display: 'grid', gridTemplateColumns: '44px 28px 1fr 1fr 26px 30px',
                       gap: '0 5px', alignItems: 'center',
                       padding: '4px 7px', borderRadius: 'var(--radius-sm)',
                       borderTop: '1px solid var(--border)',
@@ -1367,6 +1507,7 @@ export default function Attendance() {
                       <div />
                       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-3)', textAlign: 'right', paddingRight: 8 }}>Week</div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', textAlign: 'center' }}>{totalText}</div>
+                      <div />
                     </div>
                   );
                   return [...dayEls, totalEl];
@@ -1374,16 +1515,16 @@ export default function Attendance() {
               </div>
 
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setEditingScheduleEmp(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Save Schedule</button>
+                <button type="button" className="btn btn-ghost" onClick={closeScheduleEdit}>Cancel</button>
+                <button type="submit" className="btn btn-primary">{savingSchedule ? 'Saving…' : 'Save Schedule'}</button>
               </div>
-            </form>
+            </fieldset></form>
           </div>
         </div>
       ), document.body)}
 
-      {/* Hidden export table for PNG capture — Excel-style */}
-      <div ref={exportRef} style={{
+      {/* Only mounted while a schedule PNG is being captured. */}
+      {exportSnapshot && <div ref={exportRef} data-testid="schedule-export" style={{
         position: 'absolute',
         left: '-9999px',
         top: 0,
@@ -1394,7 +1535,7 @@ export default function Attendance() {
         minWidth: 720,
       }}>
         <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 20, color: '#1a1a2e', fontFamily: 'Montserrat, Arial, sans-serif' }}>
-          Schedule &mdash; {format(weekStart, 'MMM d')} &ndash; {format(weekEnd, 'MMM d, yyyy')}
+          Schedule &mdash; {exportSnapshot.title}
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
@@ -1406,7 +1547,7 @@ export default function Attendance() {
                 fontSize: 13, fontWeight: 700,
                 fontFamily: 'Montserrat, Arial, sans-serif',
               }}>Employee</th>
-              {daysInWeek.map(day => (
+              {exportSnapshot.days.map(day => (
                 <th key={day.toString()} style={{
                   textAlign: 'center', padding: '10px 14px',
                   border: '1px solid #b0b0b0',
@@ -1420,20 +1561,17 @@ export default function Attendance() {
             </tr>
           </thead>
           <tbody>
-            {(exportSelectedIds ? activeEmployees.filter(e => exportSelectedIds.includes(e.id)) : activeEmployees).map(emp => {
-              const weekStartStr = format(weekStart, 'yyyy-MM-dd');
-              const weekSched = getWeekSchedule(emp, weekStartStr);
+            {exportSnapshot.rows.map(emp => {
               return (
                 <tr key={emp.id}>
                   <td style={{
                     padding: '9px 14px', border: '1px solid #d0d0d0',
                     fontSize: 13, fontWeight: 700, color: '#1a1a2e',
                     fontFamily: 'Montserrat, Arial, sans-serif',
-                  }}>{getEmployeeDisplayName(emp)}</td>
-                  {daysInWeek.map(day => {
-                    const dayName = format(day, 'EEE');
-                    const daySched = weekSched?.[dayName];
-                    const isOff = !daySched || daySched.isOff || !daySched.in;
+                  }}>{emp.name}</td>
+                  {exportSnapshot.days.map(day => {
+                    const cell = emp.cells[format(day, 'yyyy-MM-dd')];
+                    const isOff = cell === 'OFF';
                     return (
                       <td key={day.toString()} style={{
                         padding: '9px 14px', border: '1px solid #d0d0d0',
@@ -1442,7 +1580,7 @@ export default function Attendance() {
                         fontWeight: 400,
                         fontFamily: 'Montserrat, Arial, sans-serif',
                       }}>
-                        {isOff ? 'OFF' : `${daySched.in} – ${daySched.out}`}
+                        {cell}
                       </td>
                     );
                   })}
@@ -1451,7 +1589,7 @@ export default function Attendance() {
             })}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       {/* Employee Profile Modal */}
       {profileEmp && (
@@ -1602,10 +1740,7 @@ export default function Attendance() {
                 background: 'transparent', color: 'var(--text-2)', cursor: 'pointer',
                 fontSize: 12, fontWeight: 600,
               }}>Cancel</button>
-              <button onClick={() => {
-                setExportFilterOpen(false);
-                setTimeout(() => doExportSchedule(), 100);
-              }} style={{
+              <button disabled={exportSelectedIds?.length === 0 || activeEmployees.length === 0} onClick={doExportSchedule} style={{
                 padding: '7px 16px', borderRadius: 8, border: 'none',
                 background: 'var(--accent)', color: '#fff', cursor: 'pointer',
                 fontSize: 12, fontWeight: 700,

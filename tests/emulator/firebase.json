@@ -1,0 +1,1 @@
+{"firestore": {"rules": "/Users/carlsanchez/Projects/D'Luca/dluca-payroll/firestore.rules"}, "emulators": {"firestore": {"port": 8189}, "ui": {"enabled": false}, "singleProjectMode": true}}

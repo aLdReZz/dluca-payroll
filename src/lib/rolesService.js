@@ -1,16 +1,11 @@
 import { firestoreDb } from './firebase';
-import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
+import { doc, getDocFromServer, setDoc, deleteDoc, collection, getDocsFromServer, serverTimestamp } from 'firebase/firestore';
 
 const COLLECTION = 'user_roles';
 
 export async function getUserRole(uid) {
-  try {
-    const snap = await getDoc(doc(firestoreDb, COLLECTION, uid));
-    if (!snap.exists()) return null;
-    return snap.data();
-  } catch {
-    return null;
-  }
+  const snap = await getDocFromServer(doc(firestoreDb, COLLECTION, uid));
+  return snap.exists() ? snap.data() : null;
 }
 
 export async function setUserRole(uid, { email, role, employeeId }) {
@@ -25,7 +20,7 @@ export async function setUserRole(uid, { email, role, employeeId }) {
 
 export async function getAllUserRoles() {
   try {
-    const snap = await getDocs(collection(firestoreDb, COLLECTION));
+    const snap = await getDocsFromServer(collection(firestoreDb, COLLECTION));
     const users = [];
     snap.forEach(doc => users.push({ uid: doc.id, ...doc.data() }));
     return users;
@@ -39,15 +34,11 @@ export async function deleteUserRole(uid) {
 }
 
 export async function hasAnyUsers() {
-  try {
-    const [rolesSnap, invitesSnap] = await Promise.all([
-      getDocs(collection(firestoreDb, COLLECTION)),
-      getDocs(collection(firestoreDb, 'user_invites')),
-    ]);
-    return !rolesSnap.empty || !invitesSnap.empty;
-  } catch {
-    return false;
-  }
+  const [rolesSnap, invitesSnap] = await Promise.all([
+    getDocsFromServer(collection(firestoreDb, COLLECTION)),
+    getDocsFromServer(collection(firestoreDb, 'user_invites')),
+  ]);
+  return !rolesSnap.empty || !invitesSnap.empty;
 }
 
 // ─── Invites (for pre-registering staff before they log in) ────
@@ -62,13 +53,8 @@ export async function createInvite(email, employeeId) {
 }
 
 export async function getInvite(email) {
-  try {
-    const snap = await getDoc(doc(firestoreDb, INVITES, email.toLowerCase().trim()));
-    if (!snap.exists()) return null;
-    return snap.data();
-  } catch {
-    return null;
-  }
+  const snap = await getDocFromServer(doc(firestoreDb, INVITES, email.toLowerCase().trim()));
+  return snap.exists() ? snap.data() : null;
 }
 
 export async function deleteInvite(email) {
@@ -77,7 +63,7 @@ export async function deleteInvite(email) {
 
 export async function getAllInvites() {
   try {
-    const snap = await getDocs(collection(firestoreDb, INVITES));
+    const snap = await getDocsFromServer(collection(firestoreDb, INVITES));
     const invites = [];
     snap.forEach(doc => invites.push({ id: doc.id, ...doc.data() }));
     return invites;
@@ -90,6 +76,6 @@ export async function claimInvite(uid, email) {
   const invite = await getInvite(email);
   if (!invite) return false;
   await setUserRole(uid, { email, role: 'staff', employeeId: invite.employeeId });
-  await deleteInvite(email);
+  try { await deleteInvite(email); } catch (error) { console.warn('Invite claimed; owner can remove the pending invite.', error.code); }
   return true;
 }

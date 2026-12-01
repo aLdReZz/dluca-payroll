@@ -1,92 +1,55 @@
 import Papa from 'papaparse';
+import { validEntryDate } from './profitLoss.js';
 
-// Month name → 0-based index
-const MONTHS = {
-  jan: 0, feb: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5,
-  jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8,
-  oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
-};
-
-// Parse a bank date → yyyy-MM-dd. Handles two formats:
-//  1. Numeric  "M/D/YYYY" or "MM/DD/YY"  (e.g. 12/4/2025, 1/2/2026)
-//  2. Month-name "Dec 04", "Dec9", "March 02", "April 1"
-//     (year inferred: Nov/Dec = 2025, else 2026)
-function parseBankDate(raw) {
-  if (!raw) return null;
-  const s = String(raw).trim();
-
-  // Format 1 — numeric M/D/Y
-  const num = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-  if (num) {
-    let [, mm, dd] = num;
-    let month = parseInt(mm, 10), day = parseInt(dd, 10);
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    // This statement spans Nov 2025 – May 2026. Infer the year from the month
-    // (the source file has typos like 12/29/2026 that should be 2025).
-    const year = month >= 11 ? 2025 : 2026;
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  }
-
-  // Format 2 — month name + day
-  const m = s.match(/([A-Za-z]+)\.?\s*0*(\d{1,2})/);
-  if (!m) return null;
-  const key = m[1].toLowerCase();
-  const mon = MONTHS[key] ?? MONTHS[key.slice(0, 3)];
-  if (mon === undefined) return null;
-  const day = parseInt(m[2], 10);
-  if (!day || day > 31) return null;
-  const year = mon >= 10 ? 2025 : 2026; // Nov(10), Dec(11) → 2025
-  return `${year}-${String(mon + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+export function parseBankDate(raw) {
+  const text = String(raw || '').trim();
+  if (validEntryDate(text)) return text;
+  let year, month, day;
+  const numeric = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/);
+  const named = text.match(/^([a-z]+)\.?\s*(\d{1,2})(?:,?\s+)(\d{4})$/i);
+  if (numeric) [, month, day, year] = numeric;
+  else if (named) {
+    month = MONTHS.indexOf(named[1].slice(0, 3).toLowerCase()) + 1;
+    day = named[2]; year = named[3];
+  } else return null;
+  if (String(year).length === 2) year = 2000 + Number(year);
+  const result = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return validEntryDate(result) ? result : null;
 }
 
-function num(raw) {
-  if (raw == null) return 0;
-  const n = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
-  return isNaN(n) ? 0 : n;
+function amount(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text || text === '-') return 0;
+  const clean = text.replace(/^[₱$]\s*/, '').replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) throw new Error('amounts must be positive numbers with up to two decimal places');
+  const value = Number(clean);
+  if (!Number.isSafeInteger(Math.round(value * 100))) throw new Error('amount is too large');
+  return value;
 }
 
-// Parse an RCBC-style bank statement CSV.
-// Columns: DATE, TRANSACTION, DEBIT, CREDIT, BALANCE, REMARKS, NOTE
-// Returns ledger entries WITHOUT category (left blank) and WITHOUT account
-// (the caller assigns the active account).
+// No implicit year corrections or guessed revenue categories. A malformed money
+// row rejects the file rather than silently dropping part of the statement.
 export function parseBankCSV(text) {
-  const { data } = Papa.parse(text, { header: true, skipEmptyLines: true });
-  const out = [];
-
-  for (const row of data) {
-    // Header keys may have trailing spaces ("DEBIT ")
-    const getField = (name) => {
-      const key = Object.keys(row).find(k => k.trim().toUpperCase() === name);
-      return key ? row[key] : '';
-    };
-
-    const date   = parseBankDate(getField('DATE'));
-    const debit  = num(getField('DEBIT'));
-    const credit = num(getField('CREDIT'));
-    if (!date) continue;                 // skip header/blank/balance-only rows
-    if (debit === 0 && credit === 0) continue;
-
-    const txn     = String(getField('TRANSACTION') || '').trim();
-    const remarks = String(getField('REMARKS') || '').trim();
-
-    const combined = (txn + ' ' + remarks).toUpperCase();
-    // Grab/GHL payouts — money in but NET of fees. Flag so the UI can suggest
-    // logging the fee, and pre-categorize by platform.
-    const isGrab = combined.includes('GRAB') || (combined.includes('PESONET'));
-    const isGHL  = combined.includes('GHL');
-    const platformPayout = (isGrab || isGHL) && credit > 0;
-
-    out.push({
-      date,
-      type: credit > 0 ? 'income' : 'expense',
-      payee: txn,
-      description: remarks && remarks.toLowerCase() !== 'checked' ? remarks : '',
-      category: platformPayout ? (isGHL ? 'Sales - GHL' : 'Sales - GrabFood') : '',
-      amount: credit > 0 ? credit : debit,
-      status: 'cleared',                 // bank export is already reconciled
-      ...(platformPayout ? { platformPayout: true } : {}),
-    });
+  const { data, errors, meta } = Papa.parse(text, { header: true, skipEmptyLines: 'greedy', transformHeader: h => h.trim().toUpperCase() });
+  if (errors.length) throw new Error(`CSV format error: ${errors[0].message}`);
+  if (!['DATE', 'DEBIT', 'CREDIT'].every(field => meta.fields?.includes(field))) {
+    throw new Error('Required columns: DATE, DEBIT, CREDIT. Dates need an explicit year.');
   }
-
+  const out = [];
+  for (const [index, row] of data.entries()) {
+    try {
+      const debit = amount(row.DEBIT), credit = amount(row.CREDIT);
+      if (!debit && !credit) continue;
+      if (debit && credit) throw new Error('both debit and credit contain amounts');
+      const date = parseBankDate(row.DATE);
+      if (!date) throw new Error('enter a valid date including the year (YYYY-MM-DD or M/D/YYYY)');
+      const remarks = String(row.REMARKS || '').trim();
+      out.push({ date, type: credit ? 'income' : 'expense',
+        payee: String(row.TRANSACTION || '').trim(),
+        description: remarks.toLowerCase() === 'checked' ? '' : remarks,
+        category: '', amount: credit || debit, status: 'cleared' });
+    } catch (error) { throw new Error(`Row ${index + 2}: ${error.message}`, { cause: error }); }
+  }
   return out;
 }

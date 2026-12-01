@@ -1,0 +1,78 @@
+{
+  "projectId": "demo-dluca-all-fixes",
+  "productionWrites": 0,
+  "checks": [
+    {
+      "name": "anonymous and new-email sessions cannot read or replace restaurant data",
+      "passed": true
+    },
+    {
+      "name": "old-client full overwrites and legacy POS manifests are rejected",
+      "passed": true
+    },
+    {
+      "name": "concurrent imports preserve both sales and their line items",
+      "passed": true
+    },
+    {
+      "name": "failed import staging leaves canonical sales and line-item manifests untouched",
+      "passed": true
+    },
+    {
+      "name": "retry repairs an older half-import and keeps legitimate duplicate detail lines",
+      "passed": true
+    },
+    {
+      "name": "concurrent stock additions keep both logs and the correct count",
+      "passed": true
+    },
+    {
+      "name": "invalid stock changes and double reversals cannot change quantities",
+      "passed": true
+    },
+    {
+      "name": "memo-only edit preserves another device’s amount correction",
+      "passed": true
+    },
+    {
+      "name": "same-field conflict and edits to deleted records stop without replacement",
+      "passed": true
+    },
+    {
+      "name": "manual SC minutes and payslip snapshots persist across independent reads",
+      "passed": true
+    },
+    {
+      "name": "restore lock blocks another owner and cannot be disabled by the client",
+      "passed": true
+    },
+    {
+      "name": "malformed and incomplete backup restores cannot touch current data",
+      "passed": true
+    },
+    {
+      "name": "interrupted 401-row restore leaves every current row and creates a verified safety backup",
+      "passed": true
+    },
+    {
+      "name": "atomic restore publishes more than 500 records and a coherent sales generation",
+      "passed": true
+    },
+    {
+      "name": "staff can update only their own mobile and read only their own published payroll",
+      "passed": true
+    },
+    {
+      "name": "changed receipt details are rejected rather than duplicated",
+      "passed": true
+    },
+    {
+      "name": "current-size backup restores atomically without changing business data",
+      "passed": true
+    },
+    {
+      "name": "interrupted operations recover only after the worker timeout, without applying a backup",
+      "passed": true
+    }
+  ]
+}

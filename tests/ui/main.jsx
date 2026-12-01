@@ -1,0 +1,11 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { MockAppProvider } from './MockAppContext';
+import AccountingPnL from '../../src/pages/AccountingPnL';
+import AccountingTransactions from '../../src/pages/AccountingTransactions';
+import AccountingAccounts from '../../src/pages/AccountingAccounts';
+import Reconcile from '../../src/pages/Reconcile';
+import BankRegister from '../../src/pages/BankRegister';
+import '../../src/index.css';
+createRoot(document.getElementById('root')).render(<React.StrictMode><BrowserRouter><MockAppProvider><nav style={{padding:12,display:'flex',gap:20,flexWrap:'wrap'}}><Link to="/">P&amp;L</Link><Link to="/transactions">Transactions</Link><Link to="/accounts">Categories</Link><Link to="/reconcile">Reconcile</Link><Link to="/register/cash">Cash register</Link></nav><main style={{maxWidth:1200,margin:'auto'}}><Routes><Route path="/accounts" element={<AccountingAccounts/>}/><Route path="/reconcile" element={<Reconcile/>}/><Route path="/register/:accountId" element={<BankRegister/>}/><Route path="/" element={<AccountingPnL/>}/><Route path="/accounting/transactions" element={<AccountingTransactions/>}/><Route path="/transactions" element={<AccountingTransactions/>}/></Routes></main></MockAppProvider></BrowserRouter></React.StrictMode>);

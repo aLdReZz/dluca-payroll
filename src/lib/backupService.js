@@ -1,10 +1,17 @@
-import { getFromFirestore, saveToFirestore } from './firestoreService';
-import { firestoreDb } from './firebase';
-import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, query, orderBy } from 'firebase/firestore';
+import { firestoreDb, functions } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { trackSave } from './saveStatus';
+import { doc, setDoc, getDocFromServer, getDocsFromServer, deleteDoc, collection, query, orderBy, Timestamp, GeoPoint, DocumentReference, Bytes } from 'firebase/firestore';
+
+import { validateBackupSections } from './backupSchema';
+import { BACKUP_ENCODING, encodeBackupValue, decodeBackupValue, encodeBackupRows, decodeBackupRows, readBackupText, validateBackupManifest } from './backupCodec';
+import { assertWritesReady, captureWriteSession } from './writeSafety';
 
 // Every collection we back up, paired with a friendly label so backups/files
 // are named per "page" (section) rather than by raw key.
 const BACKUP_SECTIONS = [
+  { key: 'scManualMinutes', label: 'Manual Service Charge Minutes' },
+  { key: 'publishedPayslips', label: 'Published Payslips' },
   { key: 'employees',        label: 'Employees' },
   { key: 'staffRecords',     label: 'Attendance Records' },
   { key: 'transactions',     label: 'Sales Transactions' },
@@ -20,42 +27,36 @@ const BACKUP_SECTIONS = [
   { key: 'holidays',         label: 'Holidays' },
   { key: 'ledgerEntries',    label: 'Bank Register' },
   { key: 'chartOfAccounts',  label: 'Chart of Accounts' },
+  { key: 'accountSettings', label: 'Opening Balances' },
+  { key: 'reconciliations', label: 'Reconciliations' },
 ];
 
 const BACKUP_KEYS = BACKUP_SECTIONS.map(s => s.key);
-const LABELS = Object.fromEntries(BACKUP_SECTIONS.map(s => [s.key, s.label]));
 
 const CLOUD_COLLECTION = 'backups';
-const CHUNK_SIZE = 900;   // ~900 array items per doc ≈ well under Firestore's 1MB limit
-
-function chunkArray(arr, size) {
-  const chunks = [];
-  for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
-  return chunks;
+const backupTypes = { Timestamp, GeoPoint, DocumentReference, Bytes,
+  bytes: value => Bytes.fromUint8Array(value), reference: path => doc(firestoreDb, path),
+  referencePath: ref => { if (ref.firestore !== firestoreDb) throw new Error('A backup reference belongs to another database.'); return ref.path; },
+};
+async function textHash(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+export async function createBackupFile(data, metadata = {}) {
+  const payload = encodeBackupValue(data, backupTypes);
+  return { appName: "D'Luca Bistro & Cafe", exportedAt: new Date().toISOString(), ...metadata,
+    version: 4, encoding: BACKUP_ENCODING, hash: await textHash(JSON.stringify(payload)), payload };
+}
 // Wrap any promise with a timeout so it rejects instead of hanging forever
 function withTimeout(promise, ms, label = 'operation') {
+  let timer;
   return Promise.race([
     promise,
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms)
+      { timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms); }
     ),
-  ]);
-}
-
-// Run async task factories with a bounded number running at once
-async function runWithConcurrency(taskFns, limit) {
-  let i = 0;
-  const results = [];
-  async function worker() {
-    while (i < taskFns.length) {
-      const idx = i++;
-      results[idx] = await taskFns[idx]();
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, taskFns.length) }, worker));
-  return results;
+  ]).finally(() => clearTimeout(timer));
 }
 
 function safeName(s) {
@@ -76,22 +77,10 @@ function downloadJson(filename, obj) {
 
 // ─── Read every section from Firestore (each with its own timeout) ──────
 async function readAllSections() {
-  const results = await Promise.allSettled(
-    BACKUP_KEYS.map(key => withTimeout(getFromFirestore(key), 20000, `read "${key}"`))
-  );
-  const data = {};
-  const errors = [];
-  BACKUP_KEYS.forEach((key, i) => {
-    const r = results[i];
-    if (r.status === 'fulfilled') {
-      data[key] = r.value;
-    } else {
-      console.warn(`[Backup] read failed for "${key}":`, r.reason?.message);
-      errors.push(key);
-      data[key] = null;
-    }
-  });
-  return { data, errors };
+  const { backupId } = await saveBackupToCloud();
+  const backup = await loadCloudBackup(backupId);
+  if (BACKUP_KEYS.some(key => !Array.isArray(backup.data[key]))) throw new Error('Backup incomplete. Current records were not changed.');
+  return { data: backup.data, errors: [] };
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -102,12 +91,7 @@ async function readAllSections() {
 export async function exportBackup() {
   const { data, errors } = await readAllSections();
   const date = new Date().toISOString().slice(0, 10);
-  downloadJson(`dluca-backup-${date}.json`, {
-    version: 2,
-    appName: "D'Luca Bistro & Cafe",
-    exportedAt: new Date().toISOString(),
-    data,
-  });
+  downloadJson(`dluca-backup-${date}.json`, await createBackupFile(data));
   return { success: true, errors };
 }
 
@@ -130,14 +114,10 @@ export async function exportBackupPerSection(onProgress) {
 
   let done = 0;
   for (const s of sections) {
-    downloadJson(`dluca-${safeName(s.label)}-${date}.json`, {
-      version: 2,
-      appName: "D'Luca Bistro & Cafe",
-      exportedAt: new Date().toISOString(),
+    downloadJson(`dluca-${safeName(s.label)}-${date}.json`, await createBackupFile({ [s.key]: data[s.key] }, {
       section: s.key,
       label: s.label,
-      data: { [s.key]: data[s.key] },
-    });
+    }));
     done++;
     if (onProgress) onProgress(done, sections.length, s.label);
     // Small gap between downloads so the browser queues them all
@@ -151,18 +131,26 @@ export async function exportBackupPerSection(onProgress) {
 // LOCAL RESTORE (accepts one OR many backup files)
 // ═══════════════════════════════════════════════════════════════════════
 
-// Pull a flat { key: value } map out of any supported backup file shape:
-//   v2 combined        → { version, data: { key: value, ... } }
-//   v2 per-section      → { version, section, data: { key: value } }
-//   v1 legacy combined  → { version: 1, data: { ... } }
-function extractSectionsFromFile(parsed) {
+// V4 files carry a checksummed typed payload. V3 plain section files remain
+// supported; schema validation below still blocks legacy v1/v2 restores.
+export async function extractSectionsFromFile(parsed) {
+  if (parsed?.version === 4) {
+    if (parsed.encoding !== BACKUP_ENCODING || !/^[a-f0-9]{64}$/.test(parsed.hash || '') || await textHash(JSON.stringify(parsed.payload)) !== parsed.hash) throw new Error('Backup file verification failed. No records were changed.');
+    return decodeBackupValue(parsed.payload, backupTypes);
+  }
   if (parsed && parsed.data && typeof parsed.data === 'object') {
     return parsed.data;
   }
   throw new Error('Invalid backup file — missing data section.');
 }
 
-export async function importBackup(fileOrFiles, onProgress) {
+export function importBackup(fileOrFiles, onProgress) {
+  const lease = captureWriteSession();
+  return trackSave(importBackupFiles(fileOrFiles, onProgress, lease));
+}
+
+async function importBackupFiles(fileOrFiles, onProgress, lease) {
+  assertWritesReady(lease);
   const files = fileOrFiles instanceof FileList || Array.isArray(fileOrFiles)
     ? Array.from(fileOrFiles)
     : [fileOrFiles];
@@ -171,13 +159,15 @@ export async function importBackup(fileOrFiles, onProgress) {
   const merged = {};
   for (const file of files) {
     const text = await file.text();
+    assertWritesReady(lease);
     let parsed;
     try {
       parsed = JSON.parse(text);
     } catch {
       throw new Error(`Invalid file (not valid JSON): ${file.name}`);
     }
-    const sections = extractSectionsFromFile(parsed);
+    const sections = await extractSectionsFromFile(parsed);
+    validateBackupSections(parsed.version, sections);
     for (const [k, v] of Object.entries(sections)) {
       if (BACKUP_KEYS.includes(k) && v != null) merged[k] = v;
     }
@@ -188,90 +178,56 @@ export async function importBackup(fileOrFiles, onProgress) {
     throw new Error('Backup file(s) contain no recognizable data to restore.');
   }
 
-  let restored = 0;
-  const total = keysToRestore.length;
-  const errors = [];
-  for (const key of keysToRestore) {
-    try {
-      await withTimeout(saveToFirestore(key, merged[key]), 30000, `restore "${key}"`);
-      restored++;
-      if (onProgress) onProgress(restored, total, LABELS[key] || key);
-    } catch (e) {
-      errors.push(key);
-      if (onProgress) onProgress(restored, total, LABELS[key] || key, e.message);
-    }
-  }
-  return { success: errors.length === 0, restored, total, errors };
+  const backupId = await stageRestore(merged, lease);
+  assertWritesReady(lease);
+  const result = await safeOperation({ action: 'restore', backupId });
+  onProgress?.(result.restored, result.total, 'Restore complete — reload the app');
+  return result;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// CLOUD BACKUP — each section stored as its own chunked document.
+// CLOUD BACKUP — each section stored as bounded immutable pieces.
 // Layout:
 //   backups/{id}                       → index { version, createdAt, sizeKB, sections }
-//   backups/{id}__{key}__{n}           → { items: [...] }  (arrays, chunked)
-//   backups/{id}__{key}__0             → { data: value }   (plain objects)
-// This avoids the old "3 collections crammed into one document" 1MB crash.
+//   backups/{id}__{key}__{n}           → { payload: "..." } (v4 UTF-8 stream)
+// Readers retain compatibility with earlier items/data pieces. A single large
+// record can span pieces; the index is published only when all pieces exist.
 // ═══════════════════════════════════════════════════════════════════════
 
+const safeOperation = data => trackSave(httpsCallable(functions, 'safeDataOperation', { timeout: 540000 })(data).then(result => result.data));
 export async function saveBackupToCloud() {
-  return withTimeout(_saveBackupToCloudInner(), 180000, 'cloud backup');
+  assertWritesReady();
+  return safeOperation({ action: 'backup' });
 }
 
-async function _saveBackupToCloudInner() {
-  const { data, errors } = await readAllSections();
-  const backupId = new Date().toISOString().replace(/[:.]/g, '-');
-  const sizeKB = Math.round(JSON.stringify(data).length / 1024);
+export async function getDataHealth(refresh = false) {
+  const callable = httpsCallable(functions, 'getDataHealth', { timeout: 300000 });
+  const result = await callable({ refresh: refresh === true });
+  return result.data;
+}
 
-  // Build one small write per chunk document. Each doc is ≤1MB and is written
-  // on its own (not in a giant batch), so no single request is large enough to
-  // time out — they just run a few at a time.
-  const sections = {};   // key → { count, chunks, isObject }
-  const writeFns = [];
-
-  for (const key of BACKUP_KEYS) {
-    const value = data[key];
-    if (value == null) continue;
-
-    if (Array.isArray(value)) {
-      const chunks = chunkArray(value, CHUNK_SIZE);
-      // Always write at least one doc so empty arrays restore as [] not missing
-      const toWrite = chunks.length ? chunks : [[]];
-      toWrite.forEach((chunk, i) => {
-        const ref = doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`);
-        writeFns.push(() => withTimeout(setDoc(ref, { items: chunk }), 45000, `write ${key} #${i}`));
-      });
-      sections[key] = { count: value.length, chunks: toWrite.length, isObject: false };
-    } else {
-      const ref = doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__0`);
-      writeFns.push(() => withTimeout(setDoc(ref, { data: value }), 45000, `write ${key}`));
-      sections[key] = { count: 1, chunks: 1, isObject: true };
+// Uploaded files are staged in immutable backup documents; no live record is
+// changed until the server validates and atomically commits every section.
+async function stageRestore(data, lease) {
+  assertWritesReady(lease); validateBackupSections(4, data);
+  const backupId = `upload-${crypto.randomUUID()}`;
+  const sections = {};
+  for (const [key, rows] of Object.entries(data)) {
+    const { text, parts, bytes } = encodeBackupRows(rows, backupTypes);
+    for (let i = 0; i < parts.length; i++) {
+      assertWritesReady(lease);
+      await setDoc(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`), parts[i]);
     }
+    sections[key] = { chunks: parts.length, count: rows.length, isObject: false, encoding: BACKUP_ENCODING, bytes, hash: await textHash(text) };
   }
-
-  // Write all section docs (6 at a time). If any fails, this throws and the
-  // index below is never written — so a half-written backup never appears.
-  await runWithConcurrency(writeFns, 6);
-
-  // Write the index doc LAST — it's the source of truth on read, so a partial
-  // section failure never leaves a half-written backup looking complete.
-  await withTimeout(
-    setDoc(doc(firestoreDb, CLOUD_COLLECTION, backupId), {
-      version: 2,
-      createdAt: new Date().toISOString(),
-      sizeKB,
-      sections,
-    }),
-    15000,
-    'write backup index'
-  );
-
-  return { success: true, backupId, sizeKB, errors };
+  assertWritesReady(lease);
+  await setDoc(doc(firestoreDb, CLOUD_COLLECTION, backupId), { version: 4, sections, uploaded: true, createdAt: new Date().toISOString(), sizeKB: Math.ceil(Object.values(sections).reduce((total, section) => total + section.bytes, 0) / 1024) });
+  return backupId;
 }
 
-// ─── List cloud backups (index docs only) ──────────────────────────────
 export async function listCloudBackups() {
   const q = query(collection(firestoreDb, CLOUD_COLLECTION), orderBy('createdAt', 'desc'));
-  const snap = await withTimeout(getDocs(q), 15000, 'list cloud backups');
+  const snap = await withTimeout(getDocsFromServer(q), 15000, 'list cloud backups');
   const backups = [];
   snap.forEach(docSnap => {
     if (docSnap.id.includes('__')) return;   // skip per-section data docs
@@ -292,31 +248,48 @@ export async function listCloudBackups() {
 // ─── Load a cloud backup into a flat { key: value } map ─────────────────
 export async function loadCloudBackup(backupId) {
   const metaSnap = await withTimeout(
-    getDoc(doc(firestoreDb, CLOUD_COLLECTION, backupId)), 15000, 'load backup index'
+    getDocFromServer(doc(firestoreDb, CLOUD_COLLECTION, backupId)), 15000, 'load backup index'
   );
   if (!metaSnap.exists()) throw new Error('Backup not found.');
   const meta = metaSnap.data();
 
   // ── v2: per-section chunked docs ──
-  if (meta.version === 2 && meta.sections) {
+  if (meta.version >= 2 && meta.sections) {
     const data = {};
     const entries = Object.entries(meta.sections);
     await Promise.all(entries.map(async ([key, info]) => {
+      if (!BACKUP_KEYS.includes(key)) throw new Error('Unknown backup section.');
+      if (meta.version === 4) {
+        validateBackupManifest(info, 4);
+        const parts = [];
+        for (let i = 0; i < info.chunks; i++) {
+          const snapshot = await withTimeout(getDocFromServer(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`)), 15000, `load ${key} piece ${i}`);
+          if (!snapshot.exists()) throw new Error(`Backup section ${key} is incomplete. Restore is blocked.`);
+          parts.push(snapshot.data());
+        }
+        const text = readBackupText(parts, info);
+        if (await textHash(text) !== info.hash) throw new Error(`Backup verification failed for ${key}.`);
+        data[key] = decodeBackupRows(text, info, backupTypes);
+        return;
+      }
+      if (![2, 3].includes(meta.version) || info.encoding) throw new Error('Unsupported backup format.');
       const chunkSnaps = await Promise.all(
         Array.from({ length: info.chunks || 1 }, (_, i) =>
-          withTimeout(getDoc(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`)), 15000, `load ${key} chunk ${i}`)
+          withTimeout(getDocFromServer(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`)), 15000, `load ${key} chunk ${i}`)
         )
       );
+      if (chunkSnaps.some(snapshot => !snapshot.exists())) throw new Error(`Backup section ${key} is incomplete. Restore is blocked.`);
       if (info.isObject) {
         const s = chunkSnaps[0];
         data[key] = s.exists() ? s.data().data : null;
       } else {
         const items = [];
         for (const s of chunkSnaps) if (s.exists()) items.push(...(s.data().items || []));
+        if (items.length !== info.count) throw new Error(`Backup section ${key} is incomplete.`);
         data[key] = items;
       }
     }));
-    return { version: 2, createdAt: meta.createdAt, data };
+    return { version: meta.version, createdAt: meta.createdAt, data };
   }
 
   // ── v1 legacy: single doc or 3-keys-per-chunk ──
@@ -324,7 +297,7 @@ export async function loadCloudBackup(backupId) {
     const data = {};
     const chunkSnaps = await Promise.all(
       Array.from({ length: meta.chunkCount }, (_, i) =>
-        withTimeout(getDoc(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__chunk_${i}`)), 15000, `load chunk ${i}`)
+        withTimeout(getDocFromServer(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__chunk_${i}`)), 15000, `load chunk ${i}`)
       )
     );
     for (const s of chunkSnaps) if (s.exists()) Object.assign(data, s.data().data);
@@ -335,35 +308,22 @@ export async function loadCloudBackup(backupId) {
 
 // ─── Restore from a cloud backup ────────────────────────────────────────
 export async function restoreFromCloudBackup(backupId, onProgress) {
-  const backup = await loadCloudBackup(backupId);
-  const keysToRestore = BACKUP_KEYS.filter(k => backup.data[k] != null);
-  if (keysToRestore.length === 0) throw new Error('Backup contains no data to restore.');
-
-  let restored = 0;
-  const total = keysToRestore.length;
-  const errors = [];
-  for (const key of keysToRestore) {
-    try {
-      await withTimeout(saveToFirestore(key, backup.data[key]), 30000, `restore "${key}"`);
-      restored++;
-      if (onProgress) onProgress(restored, total, LABELS[key] || key);
-    } catch (e) {
-      errors.push(key);
-      if (onProgress) onProgress(restored, total, LABELS[key] || key, e.message);
-    }
-  }
-  return { success: errors.length === 0, restored, total, errors };
+  assertWritesReady();
+  const result = await safeOperation({ action: 'restore', backupId });
+  onProgress?.(result.restored, result.total, 'Restore complete — reload the app');
+  return result;
 }
 
 // ─── Delete a cloud backup (index + all its section docs) ───────────────
 export async function deleteCloudBackup(backupId) {
+  assertWritesReady();
   const metaSnap = await withTimeout(
-    getDoc(doc(firestoreDb, CLOUD_COLLECTION, backupId)), 15000, 'load backup for deletion'
+    getDocFromServer(doc(firestoreDb, CLOUD_COLLECTION, backupId)), 15000, 'load backup for deletion'
   );
   if (!metaSnap.exists()) return;
   const meta = metaSnap.data();
 
-  if (meta.version === 2 && meta.sections) {
+  if (meta.version >= 2 && meta.sections) {
     for (const [key, info] of Object.entries(meta.sections)) {
       for (let i = 0; i < (info.chunks || 1); i++) {
         await deleteDoc(doc(firestoreDb, CLOUD_COLLECTION, `${backupId}__${key}__${i}`)).catch(() => {});
@@ -375,4 +335,11 @@ export async function deleteCloudBackup(backupId) {
     }
   }
   await deleteDoc(doc(firestoreDb, CLOUD_COLLECTION, backupId));
+}
+
+
+export async function recoverInterruptedOperation() {
+  // Available even when the normal write gate is locked; server owner checks
+  // and the maximum worker timeout decide whether releasing the lock is safe.
+  return safeOperation({ action: 'recoverInterrupted' });
 }

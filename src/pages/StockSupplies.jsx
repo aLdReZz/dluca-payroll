@@ -1,7 +1,13 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Plus, Edit2, Trash2, X, Package, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag, Minus, Check, ArrowUpDown, Boxes, PackageX, Search, Copy, ArrowRight } from 'lucide-react';
+import { stockStatus as statusOf, createStockValuation } from '../lib/inventoryData';
+import ListPagination from '../components/ListPagination';
+import { useMobileLayout } from '../lib/useMobileLayout';
+import { useListPage } from '../lib/useListPage';
+import { useFormDraft } from '../lib/useFormDraft';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { Plus, Edit2, Trash2, X, AlertTriangle, ArrowDown, ArrowUp, RotateCcw, History, Warehouse, Wrench, ChevronDown, Tag, Minus, Check, ArrowUpDown, Boxes, PackageX, Search, Copy } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { UNIT_OPTIONS, peso } from '../lib/utils';
+import './MobileUsability.css';
 
 const SORT_OPTS = [
   { value: 'lowFirst', label: 'Low stock first' },
@@ -40,16 +46,21 @@ function relativeDate(iso) {
   return new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
 }
 
+const EMPTY_PENDING = Object.freeze({});
 const emptyForm = { name: '', brand: '', location: 'pantry', categories: [], unit: 'kg', currentStock: '0', lowStockThreshold: '', pricelistId: '', notes: '' };
 
 export default function StockSupplies() {
+  const isMobile = useMobileLayout();
   const { stockItems, stockLogs, addStockItem, updateStockItem, deleteStockItem, addStockLog, deleteStockLog, pricelist, loading } = useApp();
   const [locationTab, setLocationTab] = useState('pantry');
   const [catFilter, setCatFilter] = useState({ pantry: '', production: '' });
   const [showForm, setShowForm] = useState(false);
   const [animateOut, setAnimateOut] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editOriginal, setEditOriginal] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const canDiscardForm = useFormDraft(form, showForm, 'stock-draft');
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   // Stock update modal
@@ -59,6 +70,7 @@ export default function StockSupplies() {
   const [logType, setLogType] = useState('in');
   const [logQty, setLogQty] = useState('');
   const [logNote, setLogNote] = useState('');
+  const canDiscardUpdate = useFormDraft([updateItem?.id, logType, logQty, logNote], showUpdate, 'stock-update-draft');
   const [itemSearch, setItemSearch] = useState('');
   const [plOpen, setPlOpen] = useState(false);
   const [unitOpen, setUnitOpen] = useState(false);
@@ -66,9 +78,9 @@ export default function StockSupplies() {
   const unitRef = useRef(null);
 
   const searchedItems = useMemo(() => {
-    if (!itemSearch.trim()) return stockItems.filter(s => s.location === locationTab);
+    if (!itemSearch.trim()) return stockItems.filter(s => !s.archived && s.location === locationTab);
     const q = itemSearch.toLowerCase();
-    return stockItems.filter(s => s.location === locationTab && s.name.toLowerCase().includes(q));
+    return stockItems.filter(s => !s.archived && s.location === locationTab && s.name.toLowerCase().includes(q));
   }, [stockItems, locationTab, itemSearch]);
 
   // History view
@@ -80,9 +92,23 @@ export default function StockSupplies() {
   const [sortBy, setSortBy] = useState('lowFirst');
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef(null);
+  const [adjusting, setAdjusting] = useState(new Set());
+  const adjustmentLocks = useRef(new Set());
+  const [adjustmentError, setAdjustmentError] = useState('');
   const [pending, setPending] = useState({}); // { [itemId]: deltaNumber }
 
-  const closeUpdate = () => { setUpdateAnimateOut(true); setTimeout(() => { setShowUpdate(false); setUpdateAnimateOut(false); }, 200); };
+  useFormDraft(pending, true, 'stock-adjustment-draft', EMPTY_PENDING);
+
+  const closeForm = async (saved = false) => {
+    if (saved !== true && (saving || !await canDiscardForm())) return;
+    setAnimateOut(true);
+    setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200);
+  };
+  const closeUpdate = async (saved = false) => {
+    if (saved !== true && (saving || !await canDiscardUpdate())) return;
+    setUpdateAnimateOut(true);
+    setTimeout(() => { setShowUpdate(false); setUpdateAnimateOut(false); }, 200);
+  };
   const closeHistory = () => { setHistoryAnimateOut(true); setTimeout(() => { setHistoryItem(null); setHistoryAnimateOut(false); }, 200); };
 
   // Close pricelist dropdown on click outside
@@ -118,7 +144,7 @@ export default function StockSupplies() {
   // ESC key closes innermost modal
   useEffect(() => {
     function handleEsc(e) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (confirmDelete) { setConfirmDelete(null); return; }
       if (showUpdate) { closeUpdate(); return; }
       if (historyItem) { closeHistory(); return; }
@@ -133,6 +159,7 @@ export default function StockSupplies() {
   const itemsByLocation = useMemo(() => {
     const q = mainSearch.trim().toLowerCase();
     return stockItems.filter(s => {
+      if (s.archived) return false;
       if (s.location !== locationTab) return false;
       if (activeCat && !parseCategories(s.category).includes(activeCat)) return false;
       if (q && !s.name.toLowerCase().includes(q) && !(s.brand || '').toLowerCase().includes(q)) return false;
@@ -146,10 +173,10 @@ export default function StockSupplies() {
 
   const logsForItem = useMemo(() => {
     if (!historyItem) return [];
-    return stockLogs.filter(l => l.stockItemId === historyItem.id);
+    return stockLogs.filter(l => !l.reversed && l.stockItemId === historyItem.id);
   }, [stockLogs, historyItem]);
 
-  const closeForm = () => { setAnimateOut(true); setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200); };
+
   const openAdd = (loc) => {
     setEditingId(null);
     setForm({ ...emptyForm, location: loc });
@@ -157,6 +184,7 @@ export default function StockSupplies() {
     setShowForm(true);
   };
   const openEdit = (item) => {
+    setEditOriginal(item);
     setEditingId(item.id);
     setForm({
       name: item.name || '',
@@ -191,19 +219,22 @@ export default function StockSupplies() {
     setShowForm(true);
   };
 
-  // Get last restocked date from stock logs
-  const lastRestocked = (itemId) => {
-    const log = stockLogs.find(l => l.stockItemId === itemId && l.type === 'in');
-    if (!log) return null;
-    return log.createdAt;
-  };
+  const restockedDates = useMemo(() => {
+    const dates = new Map();
+    for (const log of stockLogs) if (log.type === 'in' && !dates.has(log.stockItemId)) dates.set(log.stockItemId, log.createdAt);
+    return dates;
+  }, [stockLogs]);
+  const lastRestocked = itemId => restockedDates.get(itemId) || null;
 
   const toggleCat = (cat) => {
     setForm(f => ({ ...f, categories: f.categories.includes(cat) ? f.categories.filter(c => c !== cat) : [...f.categories, cat] }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
     const entry = {
       name: form.name.trim(),
       brand: (form.brand || '').trim(),
@@ -217,22 +248,29 @@ export default function StockSupplies() {
       notes: (form.notes || '').trim(),
     };
     if (!entry.name) return;
-    if (editingId) { updateStockItem(editingId, entry); }
+    if (editingId) { if (!await updateStockItem(editingId, entry, editOriginal)) return; }
     else {
       entry.currentStock = parseFloat(form.currentStock) || 0;
-      addStockItem(entry);
+      if (!await addStockItem(entry)) return;
     }
-    closeForm();
+    closeForm(true);
+    } catch (error) { alert(error.message || 'Save failed. Your draft is still here.'); }
+    finally { setSaving(false); }
   };
 
-  const handleDelete = (id) => { deleteStockItem(id); setConfirmDelete(null); };
+  const handleDelete = async (id) => { if (await deleteStockItem(id)) setConfirmDelete(null); };
 
-  const handleLogSubmit = (e) => {
+  const handleLogSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
     const qty = parseFloat(logQty);
     if (!qty || qty <= 0) return;
-    addStockLog({ stockItemId: updateItem.id, type: logType, quantity: qty, note: logNote.trim() });
-    closeUpdate();
+    if (!await addStockLog({ stockItemId: updateItem.id, type: logType, quantity: qty, note: logNote.trim() })) return;
+    closeUpdate(true);
+    } catch (error) { alert(error.message || 'Stock change was not saved.'); }
+    finally { setSaving(false); }
   };
 
   const getUnitLabel = (item) => item.unit || '';
@@ -243,24 +281,8 @@ export default function StockSupplies() {
     return `${val.toLocaleString('en-PH')} ${unit}`;
   };
 
-  const countByLoc = (loc) => stockItems.filter(s => s.location === loc).length;
-  const pantryCount = countByLoc('pantry');
-  const prodCount = countByLoc('production');
-
-  // ─── Status / value helpers ───────────────────────────────────
-  const statusOf = (item) => {
-    if ((item.currentStock || 0) <= 0) return 'out';
-    if (item.lowStockThreshold > 0 && (item.currentStock || 0) <= item.lowStockThreshold) return 'low';
-    return 'ok';
-  };
-  // Est. value of an item from its linked pricelist entry (₱). Stock is stored
-  // in the pricelist's packageUnit, so value = stock × (packagePrice / packageQty).
-  const itemValue = (item) => {
-    if (!item.pricelistId) return 0;
-    const p = pricelist.find(pl => pl.id === item.pricelistId);
-    if (!p || !p.packageQty) return 0;
-    return (item.currentStock || 0) * ((p.packagePrice || 0) / p.packageQty);
-  };
+  const countByLoc = loc => stockItems.filter(item => !item.archived && item.location === loc).length;
+  const itemValue = useMemo(() => createStockValuation(pricelist), [pricelist]);
 
   // Summary metrics for the visible (location + category) list
   const metrics = useMemo(() => {
@@ -271,7 +293,7 @@ export default function StockSupplies() {
       value += itemValue(it);
     });
     return { total: itemsByLocation.length, low, out, value };
-  }, [itemsByLocation, pricelist]);
+  }, [itemsByLocation, itemValue]);
 
   // Sorted list for rendering
   const sortedItems = useMemo(() => {
@@ -284,8 +306,12 @@ export default function StockSupplies() {
     return arr;
   }, [itemsByLocation, sortBy]);
 
+  const [pagination, setPage] = useListPage(sortedItems, JSON.stringify([locationTab, activeCat, mainSearch, sortBy]));
+  const [historyPagination, setHistoryPage] = useListPage(logsForItem, historyItem?.id || '');
+
   // Inline quick-adjust: accumulate a pending delta, commit one stock log on save
   const bumpPending = (item, dir) => {
+    if (adjustmentLocks.current.has(item.id)) return;
     setPending(p => {
       const cur = p[item.id] || 0;
       let next = cur + dir;
@@ -296,13 +322,18 @@ export default function StockSupplies() {
       return copy;
     });
   };
-  const commitPending = (item) => {
+  const commitPending = async (item) => {
     const delta = pending[item.id] || 0;
-    if (!delta) return;
-    addStockLog({ stockItemId: item.id, type: delta > 0 ? 'in' : 'out', quantity: Math.abs(delta), note: 'Quick adjust' });
-    setPending(p => { const copy = { ...p }; delete copy[item.id]; return copy; });
+    if (!delta || adjustmentLocks.current.has(item.id)) return;
+    adjustmentLocks.current.add(item.id); setAdjusting(new Set(adjustmentLocks.current)); setAdjustmentError('');
+    try {
+      if (await addStockLog({ stockItemId: item.id, type: delta > 0 ? 'in' : 'out', quantity: Math.abs(delta), note: 'Quick adjust' }) === false) throw new Error('Stock change was not saved. Your adjustment is still here; retry when connected.');
+      setPending(previous => { const next = { ...previous }; delete next[item.id]; return next; });
+    } catch (error) { setAdjustmentError(error.message || 'Stock change was not saved. Your adjustment is still here.'); }
+    finally { adjustmentLocks.current.delete(item.id); setAdjusting(new Set(adjustmentLocks.current)); }
   };
   const revertPending = (item) => {
+    if (adjustmentLocks.current.has(item.id)) return;
     setPending(p => { const copy = { ...p }; delete copy[item.id]; return copy; });
   };
   const stepBtn = { width: 30, height: 30, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-1)', cursor: 'pointer', flexShrink: 0 };
@@ -407,6 +438,8 @@ export default function StockSupplies() {
           })}
         </div>
 
+        {adjustmentError && <p role="alert" style={{ color: 'var(--red)' }}>{adjustmentError}</p>}
+        {!!Object.keys(pending).length && <p role="status" style={{ fontSize: 12, color: 'var(--accent)' }}>{Object.keys(pending).length} items have unsaved stock adjustments. Finish or revert them before leaving.</p>}
         {/* Search bar */}
         <div style={{ position: 'relative' }}>
           <Search size={14} color="var(--text-3)" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
@@ -499,9 +532,9 @@ export default function StockSupplies() {
         )}
 
         {/* ── MOBILE: Card list ── */}
-        {itemsByLocation.length > 0 && (
+        {itemsByLocation.length > 0 && isMobile && (
           <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {sortedItems.map(item => {
+            {pagination.rows.map(item => {
               const status = statusOf(item);
               const isLow = status === 'low' || status === 'out';
               const delta = pending[item.id] || 0;
@@ -528,12 +561,12 @@ export default function StockSupplies() {
                     </div>
                     {/* Inline quick-adjust stepper */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                      <button onClick={() => bumpPending(item, -1)} aria-label="Decrease stock" style={stepBtn}><Minus size={15} /></button>
+                      <button className="mobile-tap-target" disabled={adjusting.has(item.id)} onClick={() => bumpPending(item, -1)} aria-label={`Decrease stock for ${item.name}`} style={stepBtn}><Minus size={15} /></button>
                       <div style={{ textAlign: 'center', minWidth: 44 }}>
                         <div style={{ fontSize: 18, fontWeight: 800, color: numColor }}>{shown.toLocaleString('en-PH')}</div>
                         <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{getUnitLabel(item)}</div>
                       </div>
-                      <button onClick={() => bumpPending(item, 1)} aria-label="Increase stock" style={stepBtn}><Plus size={15} /></button>
+                      <button className="mobile-tap-target" disabled={adjusting.has(item.id)} onClick={() => bumpPending(item, 1)} aria-label={`Increase stock for ${item.name}`} style={stepBtn}><Plus size={15} /></button>
                     </div>
                   </div>
 
@@ -550,8 +583,8 @@ export default function StockSupplies() {
                         {delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('en-PH')} {getUnitLabel(item)} pending
                       </span>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        <button onClick={() => revertPending(item)} style={{ padding: '6px 10px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>Revert</button>
-                        <button onClick={() => commitPending(item)} style={{ padding: '6px 12px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}><Check size={13} /> Save</button>
+                        <button className="mobile-tap-target" aria-label={`Revert pending stock adjustment for ${item.name}`} disabled={adjusting.has(item.id)} onClick={() => revertPending(item)} style={{ padding: '6px 10px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>Revert</button>
+                        <button className="mobile-tap-target" aria-label={`Save stock adjustment for ${item.name}`} disabled={adjusting.has(item.id)} onClick={() => commitPending(item)} style={{ padding: '6px 12px', background: 'var(--accent)', border: 'none', borderRadius: 8, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}><Check size={13} /> Save</button>
                       </div>
                     </div>
                   )}
@@ -572,16 +605,16 @@ export default function StockSupplies() {
                   )}
 
                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                    <button onClick={() => openCopy(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                    <button className="mobile-tap-target" aria-label={`Copy ${item.name}`} onClick={() => openCopy(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <Copy size={12} />
                     </button>
-                    <button onClick={() => { setHistoryAnimateOut(false); setHistoryItem(item); }} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                    <button className="mobile-tap-target" aria-label={`View stock history for ${item.name}`} onClick={() => { setHistoryAnimateOut(false); setHistoryPage(1); setHistoryItem(item); }} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <History size={12} /> Log
                     </button>
-                    <button onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                    <button className="mobile-tap-target" aria-label={`Edit ${item.name}`} onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <Edit2 size={12} />
                     </button>
-                    <button onClick={() => setConfirmDelete(item.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
+                    <button className="mobile-tap-target" aria-label={`Delete ${item.name}`} onClick={() => setConfirmDelete(item.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                       <Trash2 size={12} />
                     </button>
                   </div>
@@ -592,7 +625,7 @@ export default function StockSupplies() {
         )}
 
         {/* ── DESKTOP: Table ── */}
-        {itemsByLocation.length > 0 && (
+        {itemsByLocation.length > 0 && !isMobile && (
           <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
             <div className="table-wrapper">
               <table>
@@ -609,7 +642,7 @@ export default function StockSupplies() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedItems.map(item => {
+                  {pagination.rows.map(item => {
                     const status = statusOf(item);
                     const isLow = status === 'low' || status === 'out';
                     const delta = pending[item.id] || 0;
@@ -634,15 +667,15 @@ export default function StockSupplies() {
                         {/* Current stock + inline quick-adjust + mini bar */}
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <button onClick={() => bumpPending(item, -1)} aria-label="Decrease stock" style={{ ...stepBtn, width: 26, height: 26 }}><Minus size={13} /></button>
+                            <button disabled={adjusting.has(item.id)} onClick={() => bumpPending(item, -1)} aria-label="Decrease stock" style={{ ...stepBtn, width: 26, height: 26 }}><Minus size={13} /></button>
                             <span style={{ fontWeight: 700, minWidth: 44, textAlign: 'center', color: delta !== 0 ? 'var(--accent)' : isLow ? 'var(--red)' : 'var(--text-1)' }}>
                               {shown.toLocaleString('en-PH')}
                             </span>
-                            <button onClick={() => bumpPending(item, 1)} aria-label="Increase stock" style={{ ...stepBtn, width: 26, height: 26 }}><Plus size={13} /></button>
+                            <button disabled={adjusting.has(item.id)} onClick={() => bumpPending(item, 1)} aria-label="Increase stock" style={{ ...stepBtn, width: 26, height: 26 }}><Plus size={13} /></button>
                             {delta !== 0 && (
                               <>
-                                <button onClick={() => commitPending(item)} style={{ padding: '4px 8px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700 }}><Check size={11} /> Save</button>
-                                <button onClick={() => revertPending(item)} aria-label="Revert" style={{ padding: '4px 6px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', fontSize: 10 }}><X size={11} /></button>
+                                <button disabled={adjusting.has(item.id)} onClick={() => commitPending(item)} style={{ padding: '4px 8px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700 }}><Check size={11} /> Save</button>
+                                <button disabled={adjusting.has(item.id)} onClick={() => revertPending(item)} aria-label="Revert" style={{ padding: '4px 6px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', fontSize: 10 }}><X size={11} /></button>
                               </>
                             )}
                           </div>
@@ -667,13 +700,13 @@ export default function StockSupplies() {
                             <button onClick={() => openCopy(item)} title="Copy item" style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <Copy size={11} />
                             </button>
-                            <button onClick={() => { setHistoryAnimateOut(false); setHistoryItem(item); }} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                            <button aria-label={`View stock history for ${item.name}`} onClick={() => { setHistoryAnimateOut(false); setHistoryPage(1); setHistoryItem(item); }} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <History size={11} />
                             </button>
-                            <button onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                            <button aria-label={`Edit ${item.name}`} onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <Edit2 size={11} />
                             </button>
-                            <button onClick={() => setConfirmDelete(item.id)} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                            <button aria-label={`Delete ${item.name}`} onClick={() => setConfirmDelete(item.id)} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <Trash2 size={11} />
                             </button>
                           </div>
@@ -686,6 +719,7 @@ export default function StockSupplies() {
             </div>
           </div>
         )}
+        <ListPagination pagination={pagination} onPageChange={setPage} label="Stock items" />
       </div>
 
       {/* ── Add / Edit Stock Item Modal ── */}
@@ -871,7 +905,7 @@ export default function StockSupplies() {
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
                 <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm">Cancel</button>
-                <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
+                <button type="submit" disabled={saving} className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
                   {editingId ? 'Save Changes' : 'Add Item'}
                 </button>
               </div>
@@ -985,7 +1019,7 @@ export default function StockSupplies() {
 
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
                     <button type="button" onClick={closeUpdate} className="btn btn-ghost btn-sm">Cancel</button>
-                    <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>Update</button>
+                    <button type="submit" disabled={saving} className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>Update</button>
                   </div>
                 </>
               )}
@@ -1017,7 +1051,7 @@ export default function StockSupplies() {
                   {historyItem.location === 'pantry' ? 'Pantry' : 'Production'} · Stock Log
                 </div>
               </div>
-              <button onClick={closeHistory} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+              <button aria-label="Close stock history" onClick={closeHistory} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
                 <X size={15} />
               </button>
             </div>
@@ -1026,7 +1060,7 @@ export default function StockSupplies() {
               <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-3)', fontSize: 13 }}>No log entries yet.</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {logsForItem.map(log => {
+                {historyPagination.rows.map(log => {
                   const typeCfg = LOG_TYPES.find(t => t.value === log.type);
                   const Icon = typeCfg?.icon || RotateCcw;
                   return (
@@ -1056,6 +1090,7 @@ export default function StockSupplies() {
                     </div>
                   );
                 })}
+                <ListPagination pagination={historyPagination} onPageChange={setHistoryPage} label="Stock history" />
               </div>
             )}
           </div>

@@ -1,0 +1,123 @@
+.pnl-statement {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  color: var(--text-1);
+  border: 0;
+  padding: 4px 0 8px;
+  font-family: var(--font);
+  font-weight: 400;
+}
+.pnl-statement-heading { text-align: center; padding: 0 0 12px; }
+.pnl-statement-heading h1 { font-size: 20px; line-height: 1.35; font-weight: 500; margin: 0 0 4px; }
+.pnl-statement-heading p { margin: 3px 0 0; font-size: 12px; line-height: 1.45; }
+.pnl-statement-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.45; table-layout: fixed; }
+.pnl-statement-table th { font-weight: 400; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.pnl-statement-table td, .pnl-statement-table th { color: var(--text-1); text-transform: none; letter-spacing: normal; font-size: inherit; border-bottom: 0; }
+.pnl-statement-table td, .pnl-statement-table th { padding: 5px 10px; vertical-align: middle; }
+.pnl-statement-table td, .pnl-statement-table thead th:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pnl-statement-table thead th { padding-top: 6px; padding-bottom: 6px; border-top: 1px solid var(--border); border-bottom: 2px solid var(--border); font-weight: 500; }
+.pnl-statement-table thead th:last-child { width: 150px; border-left: 1px solid var(--border); }
+.pnl-statement-section { background: var(--surface-2); }
+.pnl-statement-table .pnl-statement-section th { padding: 0; }
+.pnl-statement-toggle { width: 100%; display: flex; align-items: center; gap: 7px; padding: 5px 10px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pnl-statement-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pnl-statement-table .pnl-statement-category th { padding-left: 31px; }
+.pnl-statement .pnl-link { text-decoration: none; line-height: inherit; }
+.pnl-statement .pnl-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.pnl-statement .pnl-link:focus-visible { outline-color: var(--accent); }
+.pnl-statement-category:hover { background: var(--surface-2); }
+.pnl-statement-total { border-top: 1px solid var(--border); }
+.pnl-statement-table .pnl-statement-total th, .pnl-statement-table .pnl-statement-total td { font-weight: 500; }
+.pnl-statement-table .pnl-statement-total th { padding-left: 31px; }
+.pnl-statement-profit { background: var(--surface-2); border-top: 1px solid var(--text-3); }
+.pnl-statement-table .pnl-statement-profit th { padding-left: 10px; }
+.pnl-statement-table tfoot { border-bottom: 3px double var(--text-3); }
+.pnl-statement-footer { margin-top: 12px; text-align: center; color: var(--text-2); font-size: 11px; line-height: 1.5; }
+.pnl-method-note { width: 100%; font-size: 11px; color: var(--text-2); line-height: 1.5; }
+.pnl-method-note summary { cursor: pointer; }
+.pnl-method-note p { margin: 7px 0 0; }
+@media (max-width: 550px) {
+  .pnl-statement { padding: 4px 0 8px; }
+  .pnl-statement-heading h1 { font-size: 18px; }
+  .pnl-statement-table { font-size: 13px; }
+  .pnl-statement-table thead th:last-child { width: auto; }
+  .pnl-statement-table td, .pnl-statement-table th { padding: 4px 6px; }
+  .pnl-statement-table .pnl-statement-category th, .pnl-statement-table .pnl-statement-total th { padding-left: 23px; }
+  .pnl-statement-table .pnl-statement-profit th { padding-left: 6px; }
+  .pnl-statement-table .pnl-link { min-height: 28px; }
+}
+
+.pnl-tree-actions { display: flex; justify-content: flex-end; gap: 18px; margin-bottom: 6px; font-size: 12px; color: var(--text-2); }
+.pnl-tree-actions button { min-height: 26px; }
+.pnl-statement-table .pnl-statement-category th { padding-left: 10px; }
+.pnl-tree-label { display: flex; align-items: center; gap: 5px; padding-left: calc(10px + var(--pnl-depth) * 22px); }
+.pnl-tree-toggle { display: inline-flex; align-items: center; gap: 7px; flex: 1; min-width: 0; min-height: 22px; color: inherit; font: inherit; font-weight: 400; text-align: left; border-radius: 4px; }
+.pnl-tree-toggle span { min-width: 0; overflow-wrap: anywhere; }
+.pnl-tree-toggle:hover { color: var(--text-1); }
+.pnl-tree-spacer { width: 24px; flex: 0 0 24px; }
+.pnl-statement-parent th, .pnl-statement-parent td { font-weight: 400; }
+@media (max-width: 550px) {
+  .pnl-statement-table .pnl-statement-category th { padding-left: 0; }
+  .pnl-tree-label { gap: 3px; padding-left: calc(2px + var(--pnl-depth) * 14px); }
+  .pnl-tree-toggle { min-height: 28px; }
+  .pnl-tree-spacer { width: 28px; flex-basis: 28px; }
+}
+
+/* Stable columns and controls: the global pressed-button scale makes a full
+   section appear to squeeze, so keep P&L controls stationary. */
+.pnl-statement { overflow-anchor: none; }
+.pnl-amount-column { width: clamp(145px, 15vw, 185px); }
+.pnl-statement button:active { transform: none; }
+.pnl-statement-toggle svg, .pnl-tree-toggle svg { flex-shrink: 0; transition: transform 550ms cubic-bezier(.22, 1, .36, 1); }
+.pnl-statement-toggle[aria-expanded=true] svg, .pnl-tree-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.pnl-statement-table .pnl-animated-row > th, .pnl-statement-table .pnl-animated-row > td { padding: 0; }
+.pnl-animated-row { visibility: visible; transition: visibility 0s; }
+.pnl-animated-row[data-visible=false] { visibility: hidden; transition-delay: 550ms; }
+.pnl-row-reveal { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 550ms cubic-bezier(.4, 0, .2, 1), opacity 400ms ease; }
+.pnl-animated-row[data-visible=false] .pnl-row-reveal { grid-template-rows: 0fr; opacity: 0; }
+.pnl-row-clip { min-height: 0; overflow: hidden; }
+.pnl-row-content { padding: 5px 10px; }
+@media (max-width: 550px) {
+  .pnl-amount-column { width: 128px; }
+  .pnl-row-content { padding: 4px 6px; }
+  .pnl-statement-table .pnl-animated-row > th .pnl-row-content { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pnl-row-reveal, .pnl-animated-row, .pnl-statement-toggle svg, .pnl-tree-toggle svg { transition: none; }
+  .pnl-animated-row[data-visible=false] { transition-delay: 0s; }
+}
+/* Reserve the scroll track before expansion so the report never shifts sideways. */
+.main-content:has(.pnl-statement) { scrollbar-gutter: stable; }
+/* Newly revealed rows move while their ancestors expand. Wait for them to
+   settle before accepting pointer input; the parent toggle stays responsive. */
+.pnl-animated-row[data-visible=true] { animation: pnl-row-ready 550ms steps(1, end); }
+@keyframes pnl-row-ready {
+  from { pointer-events: none; }
+  to { pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pnl-animated-row[data-visible=true] { animation: none; }
+}
+
+/* Compact transaction drill-down; editor spacing stays independent. */
+.pnl-detail-dialog { font-family: var(--font); font-size: 12px; font-weight: 400; }
+.pnl-detail-dialog .accounting-dialog-header { padding: 14px 16px; gap: 12px; }
+.pnl-detail-dialog h2 { font-size: 16px; font-weight: 500; margin: 0 0 4px; }
+.pnl-detail-dialog p { font-size: 11px; line-height: 1.4; margin: 2px 0; }
+.pnl-detail-dialog .pnl-detail-toolbar { padding: 10px 16px; gap: 10px; }
+.pnl-detail-dialog .pnl-detail-toolbar input { flex: 1; min-width: 180px; max-width: 340px; padding: 7px 9px; font: inherit; }
+.pnl-detail-dialog .pnl-detail-toolbar strong { font-size: 12px; font-weight: 500; white-space: nowrap; }
+.pnl-detail-dialog .pnl-detail-table { font-size: 12px; }
+.pnl-detail-dialog .pnl-detail-table th { font-size: 10px; font-weight: 500; }
+.pnl-detail-dialog .pnl-detail-table td { font-size: 12px; font-weight: 400; vertical-align: middle; }
+.pnl-detail-dialog .pnl-detail-table th, .pnl-detail-dialog .pnl-detail-table td { padding: 7px 12px; }
+.pnl-detail-dialog .pnl-detail-table td:first-child { white-space: nowrap; }
+.pnl-detail-dialog .pnl-detail-table td small { margin-top: 2px; font-size: 11px; }
+.pnl-detail-dialog .accounting-button { padding: 6px 9px; font-size: 11px; border-radius: 6px; font-weight: 400; }
+.pnl-detail-dialog .accounting-dialog-actions { padding: 10px 16px; align-items: center; }
+@media (max-width: 550px) {
+  .pnl-detail-dialog .accounting-dialog-header, .pnl-detail-dialog .pnl-detail-toolbar, .pnl-detail-dialog .accounting-dialog-actions { padding: 10px 12px; }
+  .pnl-detail-dialog .pnl-detail-table th, .pnl-detail-dialog .pnl-detail-table td { padding: 7px 8px; }
+  .pnl-detail-dialog .pnl-detail-toolbar input { max-width: 100%; }
+}

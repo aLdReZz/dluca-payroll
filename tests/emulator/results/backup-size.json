@@ -1,0 +1,74 @@
+{
+  "projectId": "demo-dluca-backup-size-fix",
+  "productionWrites": 0,
+  "checks": [
+    {
+      "name": "normal 300 KB client save can back up, download and restore with its timestamp intact",
+      "passed": true
+    },
+    {
+      "name": "near-limit record with JSON escapes spans pieces without changing any content",
+      "passed": true
+    },
+    {
+      "name": "v4 file round-trip preserves nested Firestore timestamps, bytes, geopoints and references",
+      "passed": true
+    },
+    {
+      "name": "missing piece blocks browser and server restore before any live record changes",
+      "passed": true
+    },
+    {
+      "name": "same-length corruption and unsupported encoding fail integrity checks before restore",
+      "passed": true
+    },
+    {
+      "name": "tampered local file is rejected before staging or calling the restore function",
+      "passed": true
+    },
+    {
+      "name": "interrupted file upload publishes no backup index, keeps live data, and can be retried",
+      "passed": true
+    },
+    {
+      "name": "v3 cloud backups and downloaded v3 files remain restorable",
+      "passed": true
+    },
+    {
+      "name": "the entire file upload is pending and a changed login cannot publish its index or restore",
+      "passed": true
+    },
+    {
+      "name": "offline during file staging keeps current data and cannot publish a backup index",
+      "passed": true
+    },
+    {
+      "name": "failure before atomic commit retains current records and a readable v4 safety backup",
+      "passed": true
+    },
+    {
+      "name": "Firestore-oversized restore rejects atomically without replacing a valid record",
+      "passed": true
+    },
+    {
+      "name": "large attendance row restores into a staged generation and its employee mirror",
+      "passed": true
+    },
+    {
+      "name": "scheduled backup entry point also creates a complete readable v4 backup",
+      "passed": true
+    },
+    {
+      "name": "failed scheduled backup keeps the last complete backup and releases its lock",
+      "passed": true
+    },
+    {
+      "name": "backup permissions and immutable pieces remain owner-only",
+      "passed": true
+    },
+    {
+      "name": "fresh v4 backup of every current section uploads and restores with identical typed data",
+      "passed": true
+    }
+  ]
+}

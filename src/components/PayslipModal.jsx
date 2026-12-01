@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer } from 'lucide-react';
 import { buildPayslipBody, PAYSLIP_CSS } from '../lib/exportUtils';
@@ -32,7 +32,7 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
     function handleEsc(e) {
@@ -52,13 +52,11 @@ export default function PayslipModal({ ep, periodLabel, onClose }) {
     };
   }, []);
 
-  if (!ep) return null;
-
   const scaleCSS = isMobile
     ? MOBILE_CSS
     : `body { transform: scale(${DESKTOP_SCALE}); transform-origin: top center; padding: 24px 40px; }`;
 
-  const html = `<!DOCTYPE html><html lang="en">
+  const html = useMemo(() => ep ? `<!DOCTYPE html><html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Payslip – ${getEmployeeDisplayName(ep.emp)} – ${periodLabel}</title>
 <style>${PAYSLIP_CSS}
@@ -71,7 +69,9 @@ function rh(){parent.postMessage('payslip-h:'+document.body.scrollHeight,'*')}
 window.addEventListener('load',rh);
 window.addEventListener('resize',rh);
 </script>
-</body></html>`;
+</body></html>` : '', [ep, periodLabel, scaleCSS]);
+
+  if (!ep) return null;
 
   function handlePrint(e) {
     e.stopPropagation();

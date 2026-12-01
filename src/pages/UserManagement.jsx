@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { getAllUserRoles, deleteUserRole, createInvite, getAllInvites, deleteInvite } from '../lib/rolesService';
 import { Trash2, UserPlus } from 'lucide-react';
 import { getEmployeeDisplayName } from '../lib/utils';
+import './MobileUsability.css';
 
 export default function UserManagement() {
   const { isOwner } = useUserRole();
@@ -101,7 +102,7 @@ export default function UserManagement() {
           <div className="page-title">User Management</div>
           <div className="page-subtitle">Control who can access the app</div>
         </div>
-        <button className="btn btn-primary" onClick={() => setFormOpen(o => !o)}>
+        <button className="btn btn-primary mobile-tap-target" onClick={() => setFormOpen(o => !o)}>
           <UserPlus size={16} /> Add Staff
         </button>
       </div>
@@ -119,6 +120,7 @@ export default function UserManagement() {
                   Employee
                 </label>
                 <select
+                  className="mobile-form-control"
                   value={selectedEmpId}
                   onChange={e => setSelectedEmpId(e.target.value)}
                   required
@@ -142,6 +144,7 @@ export default function UserManagement() {
                   Google Email
                 </label>
                 <input
+                  className="mobile-form-control"
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
@@ -154,7 +157,7 @@ export default function UserManagement() {
                   }}
                 />
               </div>
-              <button type="submit" className="btn btn-primary" disabled={saving} style={{ height: 35 }}>
+              <button type="submit" className="btn btn-primary mobile-tap-target" disabled={saving} style={{ height: 35 }}>
                 {saving ? 'Adding...' : 'Add'}
               </button>
             </form>
@@ -182,7 +185,7 @@ export default function UserManagement() {
             <div>
               {/* Active Users */}
               {users.length > 0 && (
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <table className="user-access-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr style={{ borderBottom: '1px solid var(--border)' }}>
                       <th style={thStyle}>Email</th>
@@ -196,8 +199,8 @@ export default function UserManagement() {
                       const emp = employees.find(e => e.id === u.employeeId);
                       return (
                         <tr key={u.uid} style={{ borderBottom: '1px solid var(--border)' }}>
-                          <td style={tdStyle}>{u.email}</td>
-                          <td style={tdStyle}>
+                          <td className="user-access-primary" style={tdStyle}>{u.email}</td>
+                          <td data-label="Role" style={tdStyle}>
                             <span style={{
                               background: u.role === 'owner' ? 'rgba(197,160,80,0.15)' : 'rgba(91,156,255,0.15)',
                               color: u.role === 'owner' ? '#c5a050' : '#5b9cff',
@@ -206,11 +209,13 @@ export default function UserManagement() {
                               {u.role}
                             </span>
                           </td>
-                          <td style={tdStyle}>{emp ? `${getEmployeeDisplayName(emp)} (${emp.role})` : '—'}</td>
-                          <td style={tdStyle}>
+                          <td data-label="Linked employee" style={tdStyle}>{emp ? `${getEmployeeDisplayName(emp)} (${emp.role})` : '—'}</td>
+                          <td className="user-access-action" style={tdStyle}>
                             {u.role !== 'owner' && (
                               <button
                                 onClick={() => handleRemove(u.uid, u.email)}
+                                className="mobile-tap-target"
+                                aria-label={`Remove access for ${u.email}`}
                                 style={{
                                   background: 'none', border: 'none', color: 'var(--red)',
                                   cursor: 'pointer', padding: 4,
@@ -240,7 +245,7 @@ export default function UserManagement() {
                       Pending Invites
                     </div>
                   )}
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <table className="user-access-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border)' }}>
                         <th style={thStyle}>Email</th>
@@ -254,8 +259,8 @@ export default function UserManagement() {
                         const emp = employees.find(e => e.id === inv.employeeId);
                         return (
                           <tr key={inv.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                            <td style={tdStyle}>{inv.email}</td>
-                            <td style={tdStyle}>
+                            <td className="user-access-primary" style={tdStyle}>{inv.email}</td>
+                            <td data-label="Status" style={tdStyle}>
                               <span style={{
                                 background: 'rgba(197,160,80,0.12)',
                                 color: '#c5a050',
@@ -264,10 +269,12 @@ export default function UserManagement() {
                                 pending
                               </span>
                             </td>
-                            <td style={tdStyle}>{emp ? `${getEmployeeDisplayName(emp)} (${emp.role})` : '—'}</td>
-                            <td style={tdStyle}>
+                            <td data-label="Linked employee" style={tdStyle}>{emp ? `${getEmployeeDisplayName(emp)} (${emp.role})` : '—'}</td>
+                            <td className="user-access-action" style={tdStyle}>
                               <button
                                 onClick={() => handleCancelInvite(inv.email)}
+                                className="mobile-tap-target"
+                                aria-label={`Cancel invite for ${inv.email}`}
                                 style={{
                                   background: 'none', border: 'none', color: 'var(--red)',
                                   cursor: 'pointer', padding: 4,

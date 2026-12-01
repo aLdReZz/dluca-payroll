@@ -1,51 +1,42 @@
-const CACHE_NAME = 'dluca-v2';
-
-// Cache the app shell on install
-self.addEventListener('install', (event) => {
+// Cache the application shell and static files only. Restaurant records and
+// authenticated API responses must always come from Firebase's server.
+const CACHE_NAME = 'dluca-shell-2026-10-22';
+self.addEventListener('install', event => {
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(['/'])
-    )
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.add(new Request('/', { cache: 'reload' }))));
 });
-
-// Take control immediately
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('dluca-') && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
-
-// Network-first strategy: always try network, fall back to cache
-self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
-  if (event.request.method !== 'GET') return;
-
-  const url = new URL(event.request.url);
-
-  // Skip non-http schemes (chrome-extension://, etc.)
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-
-  // Skip Firestore / Firebase Auth API calls
-  if (
-    url.hostname.includes('firestore.googleapis.com') ||
-    url.hostname.includes('googleapis.com') ||
-    url.hostname.includes('firebase.com') ||
-    url.hostname.includes('gstatic.com')
-  ) return;
-
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
-  );
+self.addEventListener('fetch', event => {
+  const request = event.request, url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const navigation = request.mode === 'navigate';
+  const asset = url.pathname.startsWith('/assets/') || /\.(?:css|js|png|jpg|jpeg|webp|svg|ico|woff2?)$/.test(url.pathname);
+  if (!navigation && !asset) return;
+  // Vite asset filenames contain a content hash and Firebase serves them as
+  // immutable. Cache-first avoids a network round trip on every repeat visit;
+  // a new deployment references new filenames, so stale code is never reused.
+  if (!navigation && url.pathname.startsWith('/assets/')) {
+    event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+      if (response.ok && response.type !== 'opaque') {
+        const clone = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, clone)).catch(() => {});
+      }
+      return response;
+    })));
+    return;
+  }
+  event.respondWith(fetch(request).then(response => {
+    if (response.ok && response.type !== 'opaque') {
+      const clone = response.clone();
+      caches.open(CACHE_NAME).then(cache => cache.put(request, clone)).catch(() => {});
+    }
+    return response;
+  }).catch(async () => {
+    const cached = await caches.match(request);
+    if (cached) return cached;
+    if (navigation) return await caches.match('/') || Response.error();
+    return Response.error();
+  }));
 });

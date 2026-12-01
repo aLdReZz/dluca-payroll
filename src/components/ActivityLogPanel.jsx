@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { X, Clock, Edit3, Upload, CheckCircle, XCircle, ShieldOff, DollarSign, UserPlus, UserMinus, FileText, ChevronDown } from 'lucide-react';
-import { getAuditLogsForActions } from '../lib/auditService';
+import { readAuditPage } from '../lib/auditService';
 import { format, isToday, isYesterday, parse } from 'date-fns';
 
 // ─── Action style config ──────────────────────────────────────
@@ -14,6 +14,7 @@ const ACTION_CONFIG = {
   ot_unset:              { color: '#94a3b8', bg: 'rgba(148,163,184,0.08)',  icon: ShieldOff },
   late_forgive:          { color: '#2dd4bf', bg: 'rgba(45,212,191,0.08)',   icon: CheckCircle },
   late_unforgive:        { color: '#f59e0b', bg: 'rgba(245,158,11,0.08)',   icon: XCircle },
+  paid_leave:            { color: '#5b9cff', bg: 'rgba(91,156,255,0.08)',  icon: CheckCircle },
   expense_add:           { color: '#f87171', bg: 'rgba(248,113,113,0.08)',   icon: DollarSign },
   expense_delete:        { color: '#94a3b8', bg: 'rgba(148,163,184,0.08)',  icon: DollarSign },
   income_add:            { color: '#34d399', bg: 'rgba(52,211,153,0.08)',   icon: DollarSign },
@@ -119,6 +120,19 @@ function formatAction(log) {
         lines: [`Late forgiveness for ${lateDate ? fmtDate(lateDate) : 'this day'} was removed`],
       };
     }
+    case 'paid_leave': {
+      const added = log.details?.added || [];
+      const removed = log.details?.removed || [];
+      const lines = [
+        ...added.map(d => `Paid leave added for ${fmtDate(d)} (8 hours)`),
+        ...removed.map(d => `Paid leave removed for ${fmtDate(d)}`),
+      ];
+      return {
+        title: `Paid Leave — ${log.target}`,
+        subtitle: `${added.length} added · ${removed.length} removed`,
+        lines,
+      };
+    }
     case 'expense_add':
       return {
         title: 'Expense Added',
@@ -168,15 +182,15 @@ function formatDateLabel(date) {
   return format(date, 'EEEE, MMMM d');
 }
 
-export const PAGE_ACTIONS = {
+const PAGE_ACTIONS = {
   attendance: [
     'csv_upload_staff', 'csv_upload_legacy', 'staff_record_update',
     'late_forgive', 'late_unforgive', 'adjustment_add', 'adjustment_remove',
-    'ot_approve', 'ot_reject', 'ot_unset',
+    'ot_approve', 'ot_reject', 'ot_unset', 'paid_leave',
   ],
   payroll: [
     'ot_approve', 'ot_reject', 'ot_unset',
-    'adjustment_add', 'adjustment_remove',
+    'adjustment_add', 'adjustment_remove', 'paid_leave',
   ],
   sales: ['csv_upload_transactions'],
   dashboard: ['expense_add', 'expense_delete', 'income_add', 'employee_edit', 'employee_delete'],
@@ -264,45 +278,49 @@ function LogEntry({ log }) {
 }
 
 export default function ActivityLogPanel({ page, open, onClose }) {
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(false);
+  return open ? <OpenActivityLog key={page} page={page} onClose={onClose} /> : null;
+}
+
+function OpenActivityLog({ page, onClose }) {
+  const [position, setPosition] = useState({ index: 0, cursors: [null] });
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState(null);
   const [closing, setClosing] = useState(false);
+  const closeTimer = useRef(null);
+  const list = useRef(null);
+  const requestKey = `${position.index}:${attempt}`;
+  const current = result?.key === requestKey ? result : null;
+  const logs = current?.logs || [];
+  const loading = !current;
+  const cursor = position.cursors[position.index];
 
   useEffect(() => {
-    if (!open) {
-      setClosing(false);
-      return;
-    }
-    setLoading(true);
-    const actions = PAGE_ACTIONS[page] || [];
-    getAuditLogsForActions(actions, 100).then(data => {
-      setLogs(data);
-      setLoading(false);
+    let cancelled = false;
+    readAuditPage({ actions: PAGE_ACTIONS[page] || [], pageSize: 100, cursor }).then(data => {
+      if (!cancelled) { setResult({ ...data, key: requestKey }); list.current?.scrollTo({ top: 0 }); }
+    }).catch(() => {
+      if (!cancelled) setResult({ key: requestKey, logs: [], error: 'Could not load activity. Check your connection and retry.' });
     });
-  }, [open, page]);
+    return () => { cancelled = true; };
+  }, [page, cursor, requestKey]);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
 
-  // Trigger close animation, then actually close
   const startClose = useCallback(() => {
     setClosing(true);
-    setTimeout(() => {
-      setClosing(false);
-      onClose();
-    }, 200); // match slideOutRight duration
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(onClose, 200);
   }, [onClose]);
-
-  // ESC to close
-  const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Escape') startClose();
+  useEffect(() => {
+    function keyDown(event) { if (event.key === 'Escape') startClose(); }
+    document.addEventListener('keydown', keyDown);
+    return () => document.removeEventListener('keydown', keyDown);
   }, [startClose]);
 
-  useEffect(() => {
-    if (open && !closing) {
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [open, closing, handleKeyDown]);
-
-  if (!open && !closing) return null;
+  function older() {
+    if (!current?.nextCursor || loading) return;
+    setPosition(previous => ({ index: previous.index + 1, cursors: [...previous.cursors.slice(0, previous.index + 1), current.nextCursor] }));
+  }
+  function newer() { setPosition(previous => ({ ...previous, index: Math.max(0, previous.index - 1) })); }
 
   // Group logs by date
   const grouped = {};
@@ -348,7 +366,7 @@ export default function ActivityLogPanel({ page, open, onClose }) {
               </div>
             </div>
           </div>
-          <button onClick={startClose}
+          <button onClick={startClose} aria-label="Close activity log"
             style={{
               background: 'rgba(255,255,255,0.05)', border: 'none', color: 'rgba(255,255,255,0.4)',
               cursor: 'pointer', padding: 6, borderRadius: 8, display: 'flex',
@@ -359,16 +377,18 @@ export default function ActivityLogPanel({ page, open, onClose }) {
         </div>
 
         {/* List */}
-        <div style={{ flex: 1, overflow: 'auto', padding: '12px 14px 24px' }}>
+        <div ref={list} style={{ flex: 1, overflow: 'auto', padding: '12px 14px 24px' }}>
           {loading ? (
             <div style={{ textAlign: 'center', padding: 40, color: 'rgba(255,255,255,0.25)', fontSize: 13 }}>
               Loading...
             </div>
+          ) : current.error ? (
+            <div role="alert">{current.error} <button className="btn btn-ghost btn-sm" onClick={() => setAttempt(value => value + 1)}>Retry activity</button></div>
           ) : logs.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 48 }}>
               <div style={{ fontSize: 32, marginBottom: 8, opacity: 0.25 }}>📋</div>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.4)', marginBottom: 4 }}>
-                No activity yet
+                {position.index ? 'No older activity' : 'No activity yet'}
               </div>
               <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)' }}>
                 Changes made on this page will appear here.
@@ -394,6 +414,13 @@ export default function ActivityLogPanel({ page, open, onClose }) {
             ))
           )}
         </div>
+        <nav aria-label="Activity history pages" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <span role="status" style={{ fontSize: 11, color: 'var(--text-2)' }}>Page {position.index + 1} · {loading ? 'Loading…' : current.error ? 'Unavailable' : `${logs.length} events`}</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="btn btn-ghost btn-sm" disabled={loading || position.index === 0} onClick={newer}>Newer activity</button>
+            <button className="btn btn-ghost btn-sm" disabled={loading || !current?.nextCursor} onClick={older}>Older activity</button>
+          </div>
+        </nav>
       </div>
 
       <style>{`

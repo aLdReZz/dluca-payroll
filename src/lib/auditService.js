@@ -1,5 +1,7 @@
 import { firestoreDb } from './firebase';
-import { doc, setDoc, collection, getDocs, query, orderBy, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, collection, getDocs, query, orderBy, serverTimestamp, where, or, limit, startAfter, documentId } from 'firebase/firestore';
+
+import { createAuditHistoryReader } from './auditHistory';
 
 const COLLECTION = 'audit_log';
 
@@ -20,47 +22,14 @@ export async function logAction(uid, email, displayName, action, target, details
   }
 }
 
-export async function getAuditLogs(limit = 200) {
-  try {
-    const q = query(collection(firestoreDb, COLLECTION), orderBy('timestamp', 'desc'));
-    const snap = await getDocs(q);
-    const logs = [];
-    snap.forEach(doc => {
-      const data = doc.data();
-      logs.push({
-        id: doc.id,
-        ...data,
-        timestamp: data.timestamp?.toDate?.() || new Date(),
-      });
-    });
-    return logs.slice(0, limit);
-  } catch {
-    return [];
-  }
-}
+export const readAuditPage = createAuditHistoryReader({ collection, getDocs, query, orderBy, where, or, limit, startAfter, documentId }, firestoreDb);
 
-export async function getAuditLogsForEmployee(employeeName, limit = 100) {
-  try {
-    const all = await getAuditLogs(500);
-    return all
-      .filter(log =>
-        log.target === employeeName ||
-        (log.details?.employeeName === employeeName) ||
-        (log.details?.staff === employeeName) ||
-        (log.details?.empName === employeeName)
-      )
-      .slice(0, limit);
-  } catch {
-    return [];
-  }
+export async function getAuditLogs(pageSize = 200) {
+  return (await readAuditPage({ pageSize })).logs;
 }
-
-export async function getAuditLogsForActions(actions, limit = 100) {
-  try {
-    const all = await getAuditLogs(500);
-    const actionSet = new Set(actions);
-    return all.filter(log => actionSet.has(log.action)).slice(0, limit);
-  } catch {
-    return [];
-  }
+export async function getAuditLogsForEmployee(employeeName, pageSize = 100) {
+  return (await readAuditPage({ employeeName, pageSize })).logs;
+}
+export async function getAuditLogsForActions(actions, pageSize = 100) {
+  return (await readAuditPage({ actions, pageSize })).logs;
 }

@@ -23,14 +23,35 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/user_roles/$(request.auth.uid)).data.employeeId;
     }
 
+    function unlocked() {
+      return !exists(/databases/$(database)/documents/app_data/maintenance)
+        || get(/databases/$(database)/documents/app_data/maintenance).data.active == false;
+    }
+    function validVersion() {
+      // A fresh server timestamp rejects stale clients without interfering with
+      // Firestore's own retry of concurrent transactions.
+      return request.resource.data._writeVersion is int
+        && request.resource.data._writeVersion > 0
+        && request.resource.data._writeAt == request.time;
+    }
+    function versionedWrite() { return canWrite() && (request.method == 'delete' || validVersion()); }
+    function canWrite() { return isOwner() && unlocked(); }
+
     // ─── User Roles collection ───────────────────────────────
     match /user_roles/{uid} {
       // Owner can read, update, delete all role docs
       allow read, update, delete: if isOwner();
       // Users can read their own role doc
       allow read: if isAuthenticated() && request.auth.uid == uid;
-      // Users can create their own role doc (app code controls which role)
-      allow create: if isAuthenticated() && request.auth.uid == uid;
+      // An existing owner manages roles. A new login can only claim an
+      // existing staff invitation for its own verified email address.
+      allow create: if isOwner() || (isAuthenticated()
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.resource.data.role == 'staff'
+        && request.resource.data.email == request.auth.token.email
+        && exists(/databases/$(database)/documents/user_invites/$(request.auth.token.email.lower()))
+        && request.resource.data.employeeId == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email.lower())).data.employeeId);
     }
 
     // ─── Invites collection ──────────────────────────────────
@@ -38,13 +59,14 @@ service cloud.firestore {
       // Owner can create, read, and delete invites
       allow read, create, delete: if isOwner();
       // Any authenticated user can check if they have a pending invite
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && request.auth.token.email != null && email == request.auth.token.email.lower();
     }
 
     // ─── FCM Tokens collection ──────────────────────────────
     match /fcm_tokens/{token} {
       // Token is a random 150+ char string — unguessable, safe to allow writes
-      allow create, update: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow update: if isAuthenticated() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
       allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
       allow read: if isOwner();
     }
@@ -68,28 +90,50 @@ service cloud.firestore {
     // ─── Per-record collections (owner-only money data) ──────
     // expenses / incomeEntries / ledgerEntries migrated from the legacy
     // app_data arrays to one-document-per-record. Staff never read these.
-    match /expenses/{id}      { allow read, write: if isOwner(); }
-    match /incomeEntries/{id} { allow read, write: if isOwner(); }
-    match /ledgerEntries/{id} { allow read, write: if isOwner(); }
-    match /accountSettings/{id}   { allow read, write: if isOwner(); }
-    match /reconciliations/{id}   { allow read, write: if isOwner(); }
-    match /stockItems/{id}    { allow read, write: if isOwner(); }
-    match /stockLogs/{id}     { allow read, write: if isOwner(); }
-    match /pricelist/{id}       { allow read, write: if isOwner(); }
-    match /recipes/{id}         { allow read, write: if isOwner(); }
-    match /chartOfAccounts/{id} { allow read, write: if isOwner(); }
-    match /holidays/{id}        { allow read, write: if isOwner(); }
-    match /otApprovals/{id}     { allow read, write: if isOwner(); }
-    match /lateForgivenKeys/{id}{ allow read, write: if isOwner(); }
+    match /expenses/{id}      { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /incomeEntries/{id} { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /ledgerEntries/{id} { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /accountSettings/{id}   { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /reconciliations/{id}   { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /stockItems/{id}    { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /stockLogs/{id}     { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /pricelist/{id}       { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /recipes/{id}         { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /chartOfAccounts/{id} { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /holidays/{id}        { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /otApprovals/{id}     { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /lateForgivenKeys/{id}{ allow read: if isOwner(); allow write: if versionedWrite(); }
+
+    match /scManualMinutes/{id} { allow read: if isOwner(); allow write: if versionedWrite(); }
+    match /publishedPayslips/{id} {
+      allow read: if isOwner() || (isStaff() && resource.data.employeeId == getStaffEmployeeId());
+      allow write: if versionedWrite();
+    }
+    match /import_staging/{id} {
+      allow read: if isOwner();
+      allow create: if canWrite() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
 
     // ─── App Data collection ─────────────────────────────────
     match /app_data/{document} {
 
       // ── Owner: full access to everything ──
-      allow read, write: if isOwner();
+      allow read: if isOwner();
+      allow create: if canWrite() && document != 'maintenance'
+        && !document.matches('(transactions|lineItems)__meta')
+        && !document.matches('(transactions|lineItems|staffRecords)__chunk_.*')
+        && (document != 'employees' && document != 'staffRecords__meta' || validVersion());
+      allow update: if canWrite() && document != 'maintenance'
+        && !document.matches('(transactions|lineItems)__meta')
+        && !document.matches('(transactions|lineItems|staffRecords)__(g_.*__)?chunk_.*')
+        && (document != 'employees' && document != 'staffRecords__meta' || validVersion());
+      allow delete: if false;
+      allow read: if isAuthenticated() && document == 'maintenance';
 
       // ── Staff: read-only access to shared employee info ──
-      allow read: if isStaff() && document == 'employees';
+      // Own profile is returned by an authenticated callable; never expose the full roster.
+      allow read: if false;
 
       // ── Staff: read-only access to their own attendance ──
       allow read: if isStaff() && document == 'attendance_' + getStaffEmployeeId();

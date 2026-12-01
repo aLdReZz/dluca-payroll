@@ -1,4 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import ListPagination from '../components/ListPagination';
+import { useMobileLayout } from '../lib/useMobileLayout';
+import { useListPage } from '../lib/useListPage';
+import { useFormDraft } from '../lib/useFormDraft';
+import { useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X, Package } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { peso, getPricePerBaseUnit, UNIT_OPTIONS } from '../lib/utils';
@@ -20,29 +24,36 @@ function parseCategories(raw) {
 const emptyForm = { name: '', categories: [], supplier: '', packageQty: '', packageUnit: 'kg', packagePrice: '' };
 
 export default function Pricelist() {
+  const isMobile = useMobileLayout();
   const { pricelist, addPricelistItem, updatePricelistItem, deletePricelistItem, loading } = useApp();
   const [showForm, setShowForm] = useState(false);
   const [animateOut, setAnimateOut] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editOriginal, setEditOriginal] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const canDiscardForm = useFormDraft(form, showForm, 'price-draft');
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [filterCat, setFilterCat] = useState('');
+  const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
-    if (!filterCat) return pricelist;
-    return pricelist.filter(p => {
-      const cats = parseCategories(p.category);
-      return cats.includes(filterCat);
-    });
-  }, [pricelist, filterCat]);
+    const query = search.trim().toLowerCase();
+    return pricelist.filter(item => (!filterCat || parseCategories(item.category).includes(filterCat))
+      && (!query || [item.name, item.supplier].some(value => String(value || '').toLowerCase().includes(query))));
+  }, [pricelist, filterCat, search]);
 
-  const closeForm = () => {
+  const [pagination, setPage] = useListPage(filtered, JSON.stringify([filterCat, search]));
+
+  const closeForm = async (saved = false) => {
+    if (saved !== true && (saving || !await canDiscardForm())) return;
     setAnimateOut(true);
     setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200);
   };
 
   const openAdd = () => { setEditingId(null); setForm(emptyForm); setAnimateOut(false); setShowForm(true); };
   const openEdit = (item) => {
+    setEditOriginal(item);
     setEditingId(item.id);
     setForm({
       name: item.name || '',
@@ -65,8 +76,11 @@ export default function Pricelist() {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
     const entry = {
       name: form.name.trim(),
       category: form.categories.join(','),
@@ -78,11 +92,13 @@ export default function Pricelist() {
     if (!entry.name || !entry.packageQty || !entry.packagePrice) return;
 
     if (editingId) {
-      updatePricelistItem(editingId, entry);
+      if (!await updatePricelistItem(editingId, entry, editOriginal)) return;
     } else {
-      addPricelistItem(entry);
+      if (!await addPricelistItem(entry)) return;
     }
-    closeForm();
+    closeForm(true);
+    } catch (error) { alert(error.message || 'Save failed. Your draft is still here.'); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = (id) => {
@@ -119,6 +135,7 @@ export default function Pricelist() {
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+<input className="input" type="search" aria-label="Search supplier prices" placeholder="Search ingredient or supplier" value={search} onChange={event => setSearch(event.target.value)} />
         {/* Category filter chips */}
         {pricelist.length > 0 && (
           <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
@@ -149,9 +166,9 @@ export default function Pricelist() {
         )}
 
         {/* ── MOBILE: Card list ── */}
-        {filtered.length > 0 && (
+        {filtered.length > 0 && isMobile && (
           <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {filtered.map(item => {
+            {pagination.rows.map(item => {
               const { price: unitPrice, label: unitLabel } = getPricePerBaseUnit(item.packageQty, item.packageUnit, item.packagePrice);
               const cats = parseCategories(item.category);
               return (
@@ -183,10 +200,10 @@ export default function Pricelist() {
                   </div>
 
                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                    <button onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                    <button aria-label={`Edit ${item.name}`} onClick={() => openEdit(item)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                       <Edit2 size={12} /> Edit
                     </button>
-                    <button onClick={() => setConfirmDelete(item.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                    <button aria-label={`Delete ${item.name}`} onClick={() => setConfirmDelete(item.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                       <Trash2 size={12} /> Delete
                     </button>
                   </div>
@@ -197,7 +214,7 @@ export default function Pricelist() {
         )}
 
         {/* ── DESKTOP: Table ── */}
-        {filtered.length > 0 && (
+        {filtered.length > 0 && !isMobile && (
           <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
             <div className="table-wrapper">
               <table>
@@ -213,7 +230,7 @@ export default function Pricelist() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map(item => {
+                  {pagination.rows.map(item => {
                     const { price: unitPrice, label: unitLabel } = getPricePerBaseUnit(item.packageQty, item.packageUnit, item.packagePrice);
                     const cats = parseCategories(item.category);
                     return (
@@ -236,10 +253,10 @@ export default function Pricelist() {
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 4 }}>
-                            <button onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                            <button aria-label={`Edit ${item.name}`} onClick={() => openEdit(item)} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <Edit2 size={11} />
                             </button>
-                            <button onClick={() => setConfirmDelete(item.id)} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                            <button aria-label={`Delete ${item.name}`} onClick={() => setConfirmDelete(item.id)} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                               <Trash2 size={11} />
                             </button>
                           </div>
@@ -252,6 +269,8 @@ export default function Pricelist() {
             </div>
           </div>
         )}
+        {!filtered.length && pricelist.length > 0 && <p style={{ color: 'var(--text-2)', fontSize: 12 }}>No supplier prices match your filters.</p>}
+        <ListPagination pagination={pagination} onPageChange={setPage} label="Supplier prices" />
       </div>
 
       {/* ── Add / Edit Modal ── */}
@@ -353,7 +372,7 @@ export default function Pricelist() {
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
                 <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm">Cancel</button>
-                <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
+                <button type="submit" disabled={saving} className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none' }}>
                   {editingId ? 'Save Changes' : 'Add Item'}
                 </button>
               </div>

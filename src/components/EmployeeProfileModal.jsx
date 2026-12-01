@@ -1,3 +1,7 @@
+import { useFormDraft } from '../lib/useFormDraft';
+import { requestLeave } from '../lib/navigationSafety';
+import { changedFields } from '../lib/safeMerge';
+import { beginSave, finishSave } from '../lib/saveStatus';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Edit2, Trash2, Clock, ChevronDown, Check, User, Calendar, Archive, ArchiveRestore } from 'lucide-react';
@@ -6,7 +10,7 @@ import { format, differenceInMinutes, parse, eachDayOfInterval, startOfWeek } fr
 import { useApp } from '../context/AppContext';
 import DateRangePicker, { MiniCalendar } from './DateRangePicker';
 import { getDateRange, getEmployeeDisplayName, getEmployeeMatchKey, getRateForDate } from '../lib/utils';
-import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier, parseTime } from '../lib/attendanceUtils';
+import { calcDailyPaid, LATE_THRESHOLD_MINUTES, getTodayPH, computeSCDistribution, getHolidayMultiplier, parseTime, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function minsToHours(m) {
@@ -209,7 +213,7 @@ function MetricCard({ label, value, color }) {
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
-export default function EmployeeProfileModal({ employee: employeeProp, onClose }) {
+export default function EmployeeProfileModal({ employee: employeeProp, onClose: closeModal }) {
   const { employees, staffRecords, transactions, holidays, updateStaffRecord, updateEmployeeSchedule, deleteEmployee, setEmployeeActive, updateEmployeeRate, upsertEmployee, saveWeekSchedule, getWeekSchedule, otApprovals, approveOT, rejectOT, unsetOT, addAdjustment, removeAdjustment, sharedDateStart, sharedDateEnd, setSharedDateStart, setSharedDateEnd, lateForgivenKeys, scDistribution: contextSCDist } = useApp();
   // Always read the LIVE employee from context so schedule changes reflect instantly
   const employee = employees.find(e => e.id === employeeProp.id) || employeeProp;
@@ -266,7 +270,6 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   // Auto-save state
   const [saveStatus, setSaveStatus]     = useState('idle'); // 'idle' | 'saving' | 'saved'
   const autoSaveTimer = useRef(null);
-  const isMounted     = useRef(false);
   const employeeRef   = useRef(employee);
   employeeRef.current = employee; // always keep latest for auto-save closure
   const hireDateRef  = useRef(null);
@@ -295,35 +298,46 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
     return () => window.removeEventListener('scroll', close, true);
   }, [adjDateOpen]);
 
-  // Auto-save: debounce 800ms after any profile field changes
-  useEffect(() => {
-    if (!isMounted.current) { isMounted.current = true; return; }
-    setSaveStatus('saving');
+  const profileOriginal = useRef(employee);
+  const profileDraft = { firstName: profFirstName.trim(), lastName: profLastName.trim(), nickname: profNickname.trim(),
+    role: profRole.trim(), empStatus: profStatus, department: profDept, hireDate: profHireDate, mobile: profMobile.trim(),
+    email: profEmail.trim(), bankName: profBankName.trim(), bankAccount: profBankAcct.trim(),
+    scEnabled: profSCEnabled, scStartDate: profSCStartDate };
+  const savedDraft = useRef(profileDraft);
+  const draftRef = useRef(profileDraft); draftRef.current = profileDraft;
+  const saveChain = useRef(Promise.resolve());
+  const draftId = `profile-draft:${employee.id}`;
+  useEffect(() => () => finishSave(draftId), [draftId]);
+  function saveProfile() {
     clearTimeout(autoSaveTimer.current);
-    autoSaveTimer.current = setTimeout(() => {
-      const latestEmp = employeeRef.current;
-      upsertEmployee({
-        ...latestEmp,
-        firstName:   profFirstName.trim(),
-        lastName:    profLastName.trim(),
-        nickname:    profNickname.trim(),
-        role:        profRole.trim(),
-        empStatus:   profStatus,
-        hireDate:    profHireDate,
-        mobile:      profMobile.trim(),
-        email:       profEmail.trim(),
-        bankName:    profBankName.trim(),
-        bankAccount: profBankAcct.trim(),
-        scEnabled:   profSCEnabled,
-        scStartDate: profSCStartDate,
-        notes:       latestEmp.notes || '',
-      });
-      setSaveStatus('saved');
-      setTimeout(() => setSaveStatus('idle'), 2000);
-    }, 800);
+    const snapshot = { ...draftRef.current };
+    const task = saveChain.current.catch(() => {}).then(async () => {
+      const patch = changedFields(savedDraft.current, snapshot);
+      if (!Object.keys(patch).length) return true;
+      setSaveStatus('saving');
+      try {
+        await upsertEmployee({ id: employee.id, ...patch }, profileOriginal.current);
+        profileOriginal.current = { ...profileOriginal.current, ...patch };
+        savedDraft.current = snapshot;
+        if (!Object.keys(changedFields(snapshot, draftRef.current)).length) finishSave(draftId);
+        setSaveStatus('saved'); return true;
+      } catch (error) { setSaveStatus('error'); finishSave(draftId, error); return false; }
+    });
+    saveChain.current = task;
+    return task;
+  }
+  async function onClose() {
+    if (!await requestLeave({ draftIds: [`profile-cell:${employee.id}:${editingCell?.dateStr}:${editingCell?.field}`, `profile-adjustment:${employee.id}`, `profile-rate:${employee.id}`, `profile-rate-edit:${employee.id}:${editingRateIdx}`] })) return;
+    if (await saveProfile()) closeModal();
+  }
+  useEffect(() => {
+    if (!Object.keys(changedFields(savedDraft.current, draftRef.current)).length) return;
+    beginSave(draftId); setSaveStatus('saving');
+    autoSaveTimer.current = setTimeout(saveProfile, 800);
     return () => clearTimeout(autoSaveTimer.current);
+  // Field-only drafts preserve server changes to rates, histories and other profile fields.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profFirstName, profLastName, profNickname, profRole, profStatus, profHireDate, profMobile, profEmail, profBankName, profBankAcct, profSCEnabled, profSCStartDate]);
+  }, [profFirstName, profLastName, profNickname, profRole, profStatus, profDept, profHireDate, profMobile, profEmail, profBankName, profBankAcct, profSCEnabled, profSCStartDate]);
 
 
   // Date range — default to current semi-monthly period, calendar only
@@ -333,26 +347,39 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
   const _defaultTo   = _d2 <= 15 ? `${_y2}-${String(_m2+1).padStart(2,'0')}-15` : `${_y2}-${String(_m2+1).padStart(2,'0')}-${new Date(_y2,_m2+1,0).getDate()}`;
   const customStart = sharedDateStart || _defaultFrom;
   const customEnd   = sharedDateEnd   || _defaultTo;
-  function handleRangeChange(k, cs, ce) { if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); setEditingCell(null); }
+  async function handleRangeChange(k, cs, ce) {
+    if (!await canDiscardCell()) return;
+    if (cs) setSharedDateStart(cs); if (ce) setSharedDateEnd(ce); setEditingCell(null);
+  }
 
   // Rate form state
   const [showRateForm, setShowRateForm] = useState(false);
   const [newRate, setNewRate]           = useState('');
   const [rateEffDate, setRateEffDate]   = useState('');
   const [rateNote, setRateNote]         = useState('');
+  const canDiscardCell = useFormDraft(editingCell?.field === 'schedule' ? [editSchedIn, editSchedOut] : [editInTime, editOutTime], !!editingCell, `profile-cell:${employee.id}:${editingCell?.dateStr}:${editingCell?.field}`);
+  const canDiscardAdjustment = useFormDraft([adjType, adjLabel, adjAmount, adjDate], showAdjForm, `profile-adjustment:${employee.id}`);
+  const canDiscardRate = useFormDraft([newRate, rateEffDate, rateNote], showRateForm, `profile-rate:${employee.id}`);
+  const canDiscardRateEdit = useFormDraft([editRateVal, editRateDate, editRateNote], editingRateIdx >= 0, `profile-rate-edit:${employee.id}:${editingRateIdx}`);
+  async function closeCell() { if (await canDiscardCell()) setEditingCell(null); }
+  async function closeAdjustment() { if (await canDiscardAdjustment()) setShowAdjForm(false); }
+  async function closeRate() { if (await canDiscardRate()) setShowRateForm(false); }
+  async function closeRateEdit() { if (await canDiscardRateEdit()) setEditingRateIdx(-1); }
+
 
   // Global ESC key — closes innermost open state first, then the modal
   useEffect(() => {
     function handleEsc(e) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (statusOpen)     { setStatusOpen(false);    return; }
       if (hireDateOpen)   { setHireDateOpen(false);  return; }
       if (adjDateOpen)    { setAdjDateOpen(false);   return; }
       if (scDateOpen)     { setScDateOpen(false);    return; }
       if (expandedOT)     { setExpandedOT(null);     return; }
-      if (showAdjForm)    { setShowAdjForm(false);   return; }
-      if (editingCell)    { setEditingCell(null);    return; }
-      if (showRateForm)   { setShowRateForm(false);  return; }
+      if (showAdjForm)    { closeAdjustment(); return; }
+      if (editingCell)    { closeCell(); return; }
+      if (showRateForm)   { closeRate(); return; }
+      if (editingRateIdx >= 0) { closeRateEdit(); return; }
       if (confirmDelete)  { setConfirmDelete(false); return; }
       onClose();
     }
@@ -500,6 +527,12 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
 
     for (const day of days) {
       const ds = format(day, 'yyyy-MM-dd');
+      if (isPaidLeaveDay(employee, ds)) {
+        // Paid leave: fixed 8 regular hours, same as the Payroll page.
+        regMinsTotal += PAID_LEAVE_MINUTES;
+        payslipDays.push({ status: 'LEAVE', date: ds, paid: PAID_LEAVE_MINUTES, reg: PAID_LEAVE_MINUTES, pre: 0, preOtStatus: null, post: 0, postOtStatus: null, late: 0, appLate: 0, sc: 0, forgiven: false, multiplier: 1, dayHolidayType: undefined, dayRate: getRateForDate(employee, ds), rdotMins: 0, rdotKey: '', rdotStatus: null });
+        continue;
+      }
       const dn = format(day, 'EEE');
       const weekStartStr = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const daySched = getWeekSchedule(employee, weekStartStr)?.[dn];
@@ -585,12 +618,15 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       pendingOTMins: pending, lateMinsTotal, appliedLateMins, scTotal,
       regPay, otPay, lateDed, adjIncome, adjDed, totalDed, periodAdj,
       holidayPremium, restDayPremium, basicMinsTotal, basicPay, rdotBasicPay,
+      leaveDayCount: payslipDays.filter(d => d.status === 'LEAVE').length,
+      leavePay: payslipDays.reduce((s, d) => d.status === 'LEAVE' ? s + (d.reg / 60) * d.dayRate : s, 0),
       netSalary: regPay + otPay + scTotal - totalDed,
       payDate,
     };
   }, [employee, days, staffRecords, otApprovals, lateForgivenKeys, holidays, customStart, customEnd, getWeekSchedule, scDistribution, contextSCDist]);
 
-  function openEdit(log, field, which) {
+  async function openEdit(log, field, which) {
+    if (!await canDiscardCell()) return;
     setEditingCell({ dateStr:log.dateStr, dayName:log.dayName, weekStartStr:log.weekStartStr, field, which });
     if (field === 'schedule') { setEditSchedIn(log.sInStr); setEditSchedOut(log.sOutStr); }
     else { setEditInTime(log.record?.inTime||''); setEditOutTime(log.record?.outTime||''); }
@@ -650,7 +686,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         </div>
         <div style={{ display:'flex', alignItems:'center', gap:6 }}>
           <button onClick={() => saveSchedule()} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
-          <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+          <button onClick={closeCell} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
         </div>
       </div>
     );
@@ -680,7 +716,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         {which === 'in' && !isOff && (
           <button onClick={() => { setEditSchedIn(''); setEditSchedOut(''); }} style={{ flex:'0 0 72px', padding:'6px 6px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, fontWeight:700, cursor:'pointer' }}>Rest Day</button>
         )}
-        <button onClick={() => setEditingCell(null)} style={{ flex:'0 0 72px', padding:'6px 6px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
+        <button onClick={closeCell} style={{ flex:'0 0 72px', padding:'6px 6px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
       </div>
     </div>
     );
@@ -699,7 +735,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         </div>
         <div style={{ display:'flex', alignItems:'center', gap:6 }}>
           <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
-          <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
+          <button onClick={closeCell} style={{ padding:'6px 10px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:8, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
         </div>
       </div>
     );
@@ -714,7 +750,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
         : <TimeFieldWheel value={editInTime} onChange={setEditInTime} />}
       <div style={{ display:'flex', alignItems:'center', gap:6, width:'100%' }}>
         <button onClick={saveAttendance} style={{ flex:1, padding:'6px 10px', background:'var(--green)', border:'none', borderRadius:8, color:'#05231a', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}><Check size={11}/>Save</button>
-        <button onClick={() => setEditingCell(null)} style={{ padding:'6px 10px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
+        <button onClick={closeCell} style={{ padding:'6px 10px', background:'var(--red)', border:'none', borderRadius:8, color:'#3a0d0d', fontSize:11, fontWeight:700, cursor:'pointer' }}>Cancel</button>
       </div>
     </div>
     );
@@ -1006,7 +1042,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                 </span>
                 <ChevronDown size={14} color="var(--text-3)" style={{ transform: adjExpanded ? 'rotate(180deg)' : 'none', transition:'0.2s', flexShrink:0 }} />
               </div>
-              <button onClick={e => { e.stopPropagation(); setAdjExpanded(true); setShowAdjForm(f => !f); setAdjType('income'); setAdjLabel(''); setAdjAmount(''); setAdjDate(defaultDate); setTimeout(() => adjSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
+              <button onClick={async e => { e.stopPropagation(); if (!await canDiscardAdjustment()) return; setAdjExpanded(true); setShowAdjForm(f => !f); setAdjType('income'); setAdjLabel(''); setAdjAmount(''); setAdjDate(defaultDate); setTimeout(() => adjSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
                 style={{ padding:'4px 10px', background: showAdjForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:7, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer', flexShrink:0 }}>
                 {showAdjForm ? 'Cancel' : '+ Add'}
               </button>
@@ -1070,7 +1106,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       </div>
                     </div>
                     <div style={{ display:'flex', gap:6, justifyContent:'flex-end' }}>
-                      <button onClick={() => { setShowAdjForm(false); }}
+                      <button onClick={closeAdjustment}
                         style={{ padding:'6px 12px', background:'var(--surface-2)', border:'1px solid var(--glass-border)', borderRadius:7, color:'var(--text-2)', fontSize:11, cursor:'pointer' }}>Cancel</button>
                       <button onClick={() => {
                         if (!adjLabel.trim() || !adjAmount || !adjDate) return;
@@ -1135,6 +1171,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
       <div style={{ background:'var(--surface)', border:'1px solid var(--glass-border)', borderRadius:12, padding:'12px', display:'flex', flexDirection:'column', gap:8 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:2 }}>
           <div style={{ fontSize:10, fontWeight:700, color:'var(--accent)', textTransform:'uppercase', letterSpacing:'0.08em' }}>Employee Info</div>
+          {saveStatus === 'error' && <button className="btn btn-ghost btn-sm" onClick={saveProfile}>Save failed — retry</button>}
           {saveStatus === 'saving' && (
             <span style={{ fontSize:10, color:'#f59e0b', fontWeight:600, display:'flex', alignItems:'center', gap:4 }}>
               <span style={{ width:5, height:5, borderRadius:'50%', background:'#f59e0b', display:'inline-block' }} />Saving…
@@ -1273,7 +1310,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
             <div style={{ fontSize:10, fontWeight:700, color:'var(--text-3)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:4 }}>Current Rate</div>
             <div style={{ fontSize:22, fontWeight:800, color:'var(--accent)' }}>₱{(employee.rate||0).toFixed(2)}<span style={{ fontSize:12, color:'var(--text-3)', fontWeight:400 }}>/hr</span></div>
           </div>
-          <button onClick={() => { setShowRateForm(f=>!f); setNewRate(''); setRateEffDate(''); setRateNote(''); }}
+          <button onClick={async () => { if (!await canDiscardRate()) return; setShowRateForm(f=>!f); setNewRate(''); setRateEffDate(''); setRateNote(''); }}
             style={{ padding:'7px 14px', background: showRateForm ? 'var(--surface-3)' : 'var(--accent)', border:'none', borderRadius:8, color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer' }}>
             {showRateForm ? 'Cancel' : '+ Set New Rate'}
           </button>
@@ -1301,14 +1338,14 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                   </div>
                   <input value={editRateNote} onChange={e=>setEditRateNote(e.target.value)} placeholder="Note (optional)" style={{...inputStyle, marginBottom:8}} />
                   <div style={{ display:'flex', gap:6, justifyContent:'flex-end' }}>
-                    <button onClick={() => setEditingRateIdx(-1)} style={{ padding:'5px 12px', background:'var(--surface)', border:'1px solid var(--border)', borderRadius:6, color:'var(--text-2)', fontSize:11, fontWeight:600, cursor:'pointer' }}>Cancel</button>
+                    <button onClick={closeRateEdit} style={{ padding:'5px 12px', background:'var(--surface)', border:'1px solid var(--border)', borderRadius:6, color:'var(--text-2)', fontSize:11, fontWeight:600, cursor:'pointer' }}>Cancel</button>
                     <button onClick={() => {
                       const history = [...(employee.rateHistory||[])];
                       const entry = history.find(e => e.createdAt === h.createdAt) || history[i];
                       entry.rate = parseFloat(editRateVal) || entry.rate;
                       entry.effectiveDate = editRateDate || entry.effectiveDate;
                       entry.note = editRateNote;
-                      upsertEmployee({ ...employeeRef.current, rateHistory: history });
+                      upsertEmployee({ id: employee.id, rateHistory: history });
                       setEditingRateIdx(-1);
                     }} style={{ padding:'5px 12px', background:'var(--accent)', border:'none', borderRadius:6, color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>Save</button>
                   </div>
@@ -1324,7 +1361,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       <div style={{ fontSize:11, fontWeight:600, color:'var(--text-2)' }}>Effective</div>
                       <div style={{ fontSize:12, fontWeight:700, color:'var(--text-1)' }}>{new Date(h.effectiveDate+'T00:00:00').toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'})}</div>
                     </div>
-                    <button onClick={() => { setEditingRateIdx(i); setEditRateVal(String(h.rate)); setEditRateDate(h.effectiveDate); setEditRateNote(h.note||''); }}
+                    <button onClick={async () => { if (!await canDiscardRateEdit()) return; setEditingRateIdx(i); setEditRateVal(String(h.rate)); setEditRateDate(h.effectiveDate); setEditRateNote(h.note||''); }}
                       style={{ padding:'4px 7px', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text-2)', cursor:'pointer', fontSize:10, fontWeight:600 }}>
                       Edit
                     </button>
@@ -1335,7 +1372,7 @@ export default function EmployeeProfileModal({ employee: employeeProp, onClose }
                       if (!window.confirm(`Delete the ₱${Number(target.rate).toFixed(2)}/hr entry effective ${new Date(target.effectiveDate+'T00:00:00').toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'})}?`)) return;
                       sorted.splice(i, 1);
                       const nextRate = sorted.length ? sorted[0].rate : employeeRef.current.rate;
-                      upsertEmployee({ ...employeeRef.current, rate: nextRate, rateHistory: sorted });
+                      upsertEmployee({ id: employee.id, rate: nextRate, rateHistory: sorted });
                     }}
                       style={{ padding:'4px 7px', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text-2)', cursor:'pointer', fontSize:10, fontWeight:600, display:'flex', alignItems:'center' }}
                       onMouseEnter={e => { e.currentTarget.style.background = 'rgba(248,113,113,0.1)'; e.currentTarget.style.color = 'var(--red)'; }}

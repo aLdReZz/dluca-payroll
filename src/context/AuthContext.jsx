@@ -1,11 +1,11 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 import {
-  onAuthStateChanged, signInAnonymously, signInWithCredential, signInWithPopup,
+  onAuthStateChanged, signInWithCredential, signInWithPopup,
   GoogleAuthProvider, signOut as firebaseSignOut
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { auth, firestoreDb } from '../lib/firebase';
+import { setWriteSession } from '../lib/writeSafety';
+import { auth } from '../lib/firebase';
+import { runAfterLeave } from '../lib/navigationSafety';
 
 const AuthContext = createContext(null);
 
@@ -13,43 +13,13 @@ function isNative() {
   return !!(window.Capacitor && window.Capacitor.isNativePlatform());
 }
 
-function isDev() {
-  return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-}
-
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (isDev()) {
-      let cancelled = false;
-      (async () => {
-        try {
-          const cred = await signInAnonymously(auth);
-          if (cancelled) return;
-          // Ensure owner role doc exists for this anonymous user
-          const roleSnap = await getDoc(doc(firestoreDb, 'user_roles', cred.user.uid));
-          if (!roleSnap.exists()) {
-            await setDoc(doc(firestoreDb, 'user_roles', cred.user.uid), {
-              email: 'dev@dluca.local',
-              role: 'owner',
-              employeeId: null,
-            });
-          }
-          if (!cancelled) {
-            setUser(cred.user);
-            setLoading(false);
-          }
-        } catch (e) {
-          console.error('[Dev Auth] Anonymous auth failed:', e);
-          if (!cancelled) setLoading(false);
-        }
-      })();
-      return () => { cancelled = true; };
-    }
-
     const unsub = onAuthStateChanged(auth, (u) => {
+      setWriteSession({ uid: '', ready: false });
       setUser(u);
       setLoading(false);
     });
@@ -57,8 +27,10 @@ export function AuthProvider({ children }) {
   }, []);
 
   async function signInWithGoogle() {
-    if (isDev()) return;
     if (isNative()) {
+      // Keep the native authentication bridge out of the web startup bundle.
+      // It is only needed after a user starts sign-in inside the Android app.
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
       const result = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false });
       if (result.credential?.idToken) {
         const credential = GoogleAuthProvider.credential(result.credential.idToken);
@@ -73,24 +45,19 @@ export function AuthProvider({ children }) {
   }
 
   async function signOut() {
-    if (isDev()) {
-      try {
-        // Clean up the dev role doc
-        if (auth.currentUser) {
-          await setDoc(doc(firestoreDb, 'user_roles', auth.currentUser.uid), {
-            email: 'dev@dluca.local',
-            role: 'owner',
-            employeeId: null,
-          });
+    return runAfterLeave(async () => {
+      setWriteSession({ uid: '', ready: false });
+      if (isNative()) {
+        try {
+          const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+          await FirebaseAuthentication.signOut();
+        } catch {
+          // Firebase sign-out below still clears the web session if the native
+          // bridge is unavailable or has already released its credentials.
         }
-      } catch {}
+      }
       await firebaseSignOut(auth);
-      return;
-    }
-    if (isNative()) {
-      try { await FirebaseAuthentication.signOut(); } catch {}
-    }
-    await firebaseSignOut(auth);
+    });
   }
 
   return (
@@ -100,4 +67,6 @@ export function AuthProvider({ children }) {
   );
 }
 
+// Keep the hook beside its provider so authentication remains a single module.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import '../components/accounting.css';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { Plus, Trash2, Pencil, X, ChevronDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ACCOUNT_TYPES, typeStyle } from '../lib/accounts';
@@ -55,38 +56,34 @@ function TypeDropdown({ value, onChange }) {
   );
 }
 
-function TypeBadge({ type }) {
-  const s = typeStyle(type);
-  return (
-    <span style={{
-      background: s.bg, color: s.text,
-      padding: '3px 10px', borderRadius: 6,
-      fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{type}</span>
-  );
-}
-
 // ─── Add / Edit Modal ─────────────────────────────────────────────
 function AccountModal({ account, onClose, onSave }) {
   const [name, setName]         = useState(account?.name || '');
   const [type, setType]         = useState(account?.type || 'Operating Expense');
   const [description, setDesc]  = useState(account?.description || '');
 
-  function handleSubmit(e) {
+  const dialog = useRef(null);
+  useEffect(() => { const element = dialog.current; element.showModal(); return () => element.close(); }, []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function handleSubmit(e) {
     e.preventDefault();
     if (!name.trim()) return;
-    onSave({ ...account, name: name.trim(), type, description: description.trim() });
-    onClose();
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      if (await onSave({ ...account, name: name.trim(), type, description: description.trim() }) === false) throw new Error('Could not save this category. Please retry.');
+      onClose();
+    } catch (failure) { setError(failure.message); setBusy(false); }
   }
 
   const isEdit = !!account?.id;
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 200,
-      background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-    }} onClick={e => e.target === e.currentTarget && onClose()}>
+    <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} className="accounting-dialog" style={{
+      position: 'fixed', inset: 0, zIndex: 200, margin: 'auto', padding: 0, width: 'min(100% - 32px, 420px)', border: 0, maxHeight: '90dvh', overflowY: 'auto',
+      background: 'var(--surface)',
+    }} role="dialog" aria-modal="true" aria-label="Category editor" onClick={e => !busy && e.target === e.currentTarget && onClose()}>
       <div style={{
         background: 'var(--surface)', border: '1px solid var(--border)',
         borderRadius: 20, padding: '28px 28px 24px', width: '100%', maxWidth: 420,
@@ -96,7 +93,7 @@ function AccountModal({ account, onClose, onSave }) {
           <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>
             {isEdit ? 'Edit Account' : 'New Account'}
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: 4 }}>
+          <button disabled={busy} onClick={onClose} aria-label="Close category editor" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: 4 }}>
             <X size={18} />
           </button>
         </div>
@@ -104,7 +101,7 @@ function AccountModal({ account, onClose, onSave }) {
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 500, display: 'block', marginBottom: 6 }}>Account Name</label>
-            <input type="text" value={name} onChange={e => setName(e.target.value)} required autoFocus
+            <input type="text" aria-label="Account name" disabled={busy} value={name} onChange={e => setName(e.target.value)} required autoFocus
               placeholder="e.g. Packaging Supplies"
               style={{
                 width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
@@ -121,7 +118,7 @@ function AccountModal({ account, onClose, onSave }) {
                 ? 'Will appear as an Income category in transactions.'
                 : (type === 'Cost of Goods Sold' || type === 'Operating Expense' || type === 'Other Expense')
                 ? 'Will appear as an Expense category in transactions.'
-                : 'Balance-sheet account (not shown in transaction categories).'}
+                : 'Balance-sheet category: available for money in/out, outside the P&L.'}
             </div>
           </div>
 
@@ -129,7 +126,7 @@ function AccountModal({ account, onClose, onSave }) {
             <label style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 500, display: 'block', marginBottom: 6 }}>
               Description <span style={{ color: 'var(--text-3)' }}>(optional)</span>
             </label>
-            <input type="text" value={description} onChange={e => setDesc(e.target.value)}
+            <input type="text" aria-label="Description" disabled={busy} value={description} onChange={e => setDesc(e.target.value)}
               placeholder="What this account tracks"
               style={{
                 width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
@@ -138,31 +135,32 @@ function AccountModal({ account, onClose, onSave }) {
               }} />
           </div>
 
-          <button type="submit" style={{
+          <button type="submit" disabled={busy} style={{
             marginTop: 4,
             background: 'var(--accent)', color: '#fff', border: 'none',
             borderRadius: 10, padding: '12px 0', fontSize: 14, fontWeight: 700, cursor: 'pointer',
           }}>
-            {isEdit ? 'Save Changes' : 'Add Account'}
+            {busy ? 'Saving…' : isEdit ? 'Save Changes' : 'Add Account'}
           </button>
+          {error && <p role="alert">{error}</p>}
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }
 
 // ─── Main Page ────────────────────────────────────────────────────
 export default function AccountingAccounts() {
-  const { chartOfAccounts, addAccount, updateAccount, deleteAccount, resetAccounts, loading } = useApp();
+  const { chartOfAccounts, addAccount, updateAccount, deleteAccount, resetAccounts, loading, accountingLoading, accountingError } = useApp();
 
   const [modal, setModal]           = useState(null); // null | 'add' | account object
   const [deleteConfirm, setDelete]  = useState(null);
   const [filterType, setFilterType] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
 
   const filtered = useMemo(() => {
-    if (!filterType) return chartOfAccounts;
-    return chartOfAccounts.filter(a => a.type === filterType);
-  }, [chartOfAccounts, filterType]);
+    return chartOfAccounts.filter(a => (showArchived || !a.archived) && (!filterType || a.type === filterType));
+  }, [chartOfAccounts, filterType, showArchived]);
 
   // Group by type for display
   const grouped = useMemo(() => {
@@ -175,16 +173,16 @@ export default function AccountingAccounts() {
   }, [filtered]);
 
   function handleSave(account) {
-    if (account.id) updateAccount(account.id, account);
-    else addAccount(account);
+    return account.id ? updateAccount(account.id, account) : addAccount(account);
   }
 
-  function handleDelete(account) {
-    deleteAccount(account.id);
-    setDelete(null);
+  async function handleDelete(account) {
+    try { if (await deleteAccount(account.id) === false) throw new Error('Could not remove this category. Please retry.'); setDelete(null); }
+    catch (error) { alert(error.message); }
   }
 
-  if (loading) return (
+  if (accountingError) return <div className="page-body" role="alert">{accountingError}</div>;
+  if (loading || accountingLoading) return (
     <div>
       <div className="page-header">
         <div>
@@ -207,7 +205,7 @@ export default function AccountingAccounts() {
           <div className="page-subtitle">The master list — drives transaction categories &amp; P&amp;L</div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={() => { if (window.confirm('Replace your current accounts with the D\'Luca suggested Chart of Accounts? This overwrites the existing list (your transactions keep their categories).')) resetAccounts(); }} style={{
+          <button onClick={async () => { if (window.confirm('Add missing suggested categories? Your existing categories and report history will be kept.')) { if (await resetAccounts() === false) alert('Could not add suggested categories. Please retry.'); } }} style={{
             display: 'flex', alignItems: 'center', gap: 7,
             background: 'var(--surface-2)', color: 'var(--text-1)', border: '1px solid var(--border)',
             borderRadius: 10, padding: '10px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
@@ -246,6 +244,7 @@ export default function AccountingAccounts() {
           ))}
         </div>
 
+        <label style={{fontSize:12,color:'var(--text-2)'}}><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Show archived categories</label>
         {/* Grouped account tables */}
         {grouped.map(({ type, accounts }) => {
           const s = typeStyle(type);
@@ -275,13 +274,14 @@ export default function AccountingAccounts() {
                   transition: 'background 0.1s',
                 }} className="table-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{account.name}</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{account.name}{account.archived && <small> · Archived</small>}</div>
                     {account.description && (
                       <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>{account.description}</div>
                     )}
                   </div>
 
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {account.archived && <button className="accounting-button" onClick={()=>updateAccount(account.id,{archived:false})}>Restore</button>}
                     {deleteConfirm?.id === account.id ? (
                       <>
                         <button onClick={() => handleDelete(account)} style={{
@@ -330,8 +330,7 @@ export default function AccountingAccounts() {
           borderRadius: 'var(--radius)', padding: '12px 16px',
           fontSize: 12, color: 'var(--text-3)', lineHeight: 1.7,
         }}>
-          This is the <strong style={{ color: 'var(--text-2)' }}>single source of truth</strong>. Revenue &amp; Other Income accounts show as Income categories;
-          COGS, Operating &amp; Other Expense accounts show as Expense categories in Transactions. The P&amp;L groups everything by these account types automatically.
+          Choose the specific category when recording money in or out. The P&amp;L uses account types and the explicit cash-basis treatment on imported sales collections and salary payments. Removing a category used by transactions archives it. Archived categories remain available to historical reports.
         </div>
       </div>
 

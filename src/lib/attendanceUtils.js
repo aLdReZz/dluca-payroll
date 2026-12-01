@@ -2,12 +2,20 @@
 // Single source of truth for time parsing and paid-minute calculations.
 
 import { parse, differenceInMinutes, format } from 'date-fns';
-import { getEmployeeMatchKey } from './utils';
+import { getEmployeeMatchKey } from './utils.js';
 
 /** Returns today's date string (yyyy-MM-dd) in Philippines timezone (UTC+8). */
 export function getTodayPH() {
   const phNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
   return format(phNow, 'yyyy-MM-dd');
+}
+
+/** A paid-leave day pays this many regular minutes (fixed 8 hours). */
+export const PAID_LEAVE_MINUTES = 480;
+
+/** True when the admin marked `dateStr` (yyyy-MM-dd) as paid leave for this employee. */
+export function isPaidLeaveDay(emp, dateStr) {
+  return !!emp?.leaveDays?.[dateStr];
 }
 
 /** Minutes of lateness before a deduction is applied (grace period). */

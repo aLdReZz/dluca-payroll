@@ -1,0 +1,5 @@
+.list-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; color: var(--text-2); font: 400 11px var(--font); }
+.list-pagination > div { display: flex; gap: 5px; flex-wrap: wrap; }
+.list-pagination button { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-1); background: var(--surface-2); font: inherit; cursor: pointer; }
+.list-pagination button:disabled { opacity: .4; cursor: default; }
+.list-pagination button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

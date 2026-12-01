@@ -1,5 +1,10 @@
+import { createRecipeCosting } from '../lib/recipeCosting';
+import ListPagination from '../components/ListPagination';
+import { useMobileLayout } from '../lib/useMobileLayout';
+import { useListPage } from '../lib/useListPage';
+import { useFormDraft } from '../lib/useFormDraft';
 import React, { useState, useMemo, useEffect } from 'react';
-import { Plus, Edit2, Trash2, X, ChefHat, Search, ChevronDown, ChevronRight, ArrowDown, ArrowUp } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, ChefHat, ChevronDown, ChevronRight, ArrowDown, ArrowUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { peso, getPricePerBaseUnit } from '../lib/utils';
 
@@ -35,67 +40,30 @@ function computeMarkups(ingredientCost) {
 }
 
 export default function Costing() {
+  const isMobile = useMobileLayout();
   const { recipes, pricelist, addRecipe, updateRecipe, deleteRecipe, loading } = useApp();
   const [filterCat, setFilterCat] = useState('');
+  const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [animateOut, setAnimateOut] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editOriginal, setEditOriginal] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const canDiscardForm = useFormDraft(form, showForm, 'recipe-draft');
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [sortBy, setSortBy] = useState(null); // 'cost' | 'margin'
 
+  const costing = useMemo(() => createRecipeCosting(recipes, pricelist), [recipes, pricelist]);
+  const { totalCost: computeTotalCost, perPieceCost: getPerPieceCost, margin: getMargin, marginPercent: getMarginPercent } = costing;
   const filtered = useMemo(() => {
-    let list = filterCat ? recipes.filter(r => r.category === filterCat) : recipes;
+    const query = search.trim().toLowerCase();
+    const list = recipes.filter(recipe => (!filterCat || recipe.category === filterCat) && (!query || recipe.name.toLowerCase().includes(query)));
     if (sortBy === 'cost') return [...list].sort((a, b) => b.sellingPrice - a.sellingPrice);
-    if (sortBy === 'margin') return [...list].sort((a, b) => {
-      const ma = a.sellingPrice - computeTotalCost(a);
-      const mb = b.sellingPrice - computeTotalCost(b);
-      return mb - ma;
-    });
+    if (sortBy === 'margin') return [...list].sort((a, b) => (b.sellingPrice - computeTotalCost(b)) - (a.sellingPrice - computeTotalCost(a)));
     return list;
-  }, [recipes, filterCat, sortBy]);
-
-  // ─── Recursive cost computation ─────────────────────────────
-  function computeTotalCost(recipe, visited = new Set()) {
-    if (!recipe?.ingredients?.length) return 0;
-    if (visited.has(recipe.id)) return 0; // guard circular refs
-    visited.add(recipe.id);
-
-    let total = 0;
-    for (const ing of recipe.ingredients) {
-      if (ing.pricelistId) {
-        const pl = pricelist.find(p => p.id === ing.pricelistId);
-        if (pl) {
-          const { price } = getPricePerBaseUnit(pl.packageQty, pl.packageUnit, pl.packagePrice);
-          total += price * (ing.qty || 0);
-        }
-      } else if (ing.recipeId) {
-        const sub = recipes.find(r => r.id === ing.recipeId);
-        if (sub) {
-          total += computeTotalCost(sub, new Set(visited)) * (ing.qty || 1);
-        }
-      }
-    }
-    return total;
-  }
-
-  function getPerPieceCost(recipe) {
-    const total = computeTotalCost(recipe);
-    if (recipe.type === 'batch' && recipe.yield > 0) return total / recipe.yield;
-    return total;
-  }
-
-  function getMargin(recipe) {
-    const cost = getPerPieceCost(recipe);
-    return recipe.sellingPrice - cost;
-  }
-
-  function getMarginPercent(recipe) {
-    const cost = getPerPieceCost(recipe);
-    if (!recipe.sellingPrice || recipe.sellingPrice <= 0) return 0;
-    return ((recipe.sellingPrice - cost) / recipe.sellingPrice) * 100;
-  }
+  }, [recipes, filterCat, search, sortBy, computeTotalCost]);
 
   // Category summary
   const catSummary = useMemo(() => {
@@ -108,12 +76,19 @@ export default function Costing() {
       cats[cat] = totalPrice > 0 ? ((totalPrice - totalCost) / totalPrice * 100).toFixed(1) : 0;
     }
     return cats;
-  }, [recipes]);
+  }, [recipes, getPerPieceCost]);
+
+  const [pagination, setPage] = useListPage(filtered, JSON.stringify([filterCat, search, sortBy]));
 
   // ─── Modal helpers ──────────────────────────────────────────
-  const closeForm = () => { setAnimateOut(true); setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200); };
+  const closeForm = async (saved = false) => {
+    if (saved !== true && (saving || !await canDiscardForm())) return;
+    setAnimateOut(true);
+    setTimeout(() => { setShowForm(false); setAnimateOut(false); }, 200);
+  };
   const openAdd = () => { setEditingId(null); setForm(emptyForm); setAnimateOut(false); setShowForm(true); };
   const openEdit = (item) => {
+    setEditOriginal(item);
     setEditingId(item.id);
     setForm({
       name: item.name || '',
@@ -157,10 +132,13 @@ export default function Costing() {
     const total = computeTotalCost(temp);
     if (form.type === 'batch' && form.yield > 0) return total / parseFloat(form.yield);
     return total;
-  }, [form.ingredients, form.type, form.yield]);
+  }, [form.ingredients, form.type, form.yield, computeTotalCost]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
     const entry = {
       name: form.name.trim(),
       category: form.category,
@@ -178,8 +156,10 @@ export default function Costing() {
         })),
     };
     if (!entry.name || !entry.ingredients.length) return;
-    if (editingId) { updateRecipe(editingId, entry); } else { addRecipe(entry); }
-    closeForm();
+    if (editingId) { if (!await updateRecipe(editingId, entry, editOriginal)) return; } else { if (!await addRecipe(entry)) return; }
+    closeForm(true);
+    } catch (error) { alert(error.message || 'Save failed. Your draft is still here.'); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = (id) => { deleteRecipe(id); setConfirmDelete(null); };
@@ -187,7 +167,7 @@ export default function Costing() {
   // ESC key
   useEffect(() => {
     function handleEsc(e) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (confirmDelete) { setConfirmDelete(null); return; }
       if (showForm) { closeForm(); return; }
     }
@@ -198,8 +178,8 @@ export default function Costing() {
   // Ingredient rendering for expanded view
   function renderIngredient(ing, key) {
     if (ing.pricelistId) {
-      const pl = pricelist.find(p => p.id === ing.pricelistId);
-      const { price, label } = pl ? getPricePerBaseUnit(pl.packageQty, pl.packageUnit, pl.packagePrice) : { price: 0, label: '' };
+      const pl = costing.pricesById.get(ing.pricelistId);
+      const { price } = pl ? getPricePerBaseUnit(pl.packageQty, pl.packageUnit, pl.packagePrice) : { price: 0, label: '' };
       return (
         <div key={key} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
           <span style={{ color: 'var(--text-2)' }}>{pl?.name || 'Unknown'} · {ing.qty}{ing.unit}</span>
@@ -208,7 +188,7 @@ export default function Costing() {
       );
     }
     if (ing.recipeId) {
-      const sub = recipes.find(r => r.id === ing.recipeId);
+      const sub = costing.recipesById.get(ing.recipeId);
       const cost = sub ? computeTotalCost(sub) : 0;
       return (
         <div key={key} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
@@ -260,6 +240,7 @@ export default function Costing() {
       </div>
 
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+<input className="input" type="search" aria-label="Search recipes" placeholder="Search recipes" value={search} onChange={event => setSearch(event.target.value)} />
         {/* Category chips + sort */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div className="hide-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', flex: 1 }}>
@@ -299,9 +280,9 @@ export default function Costing() {
         )}
 
         {/* ── MOBILE: Card list ── */}
-        {filtered.length > 0 && (
+        {filtered.length > 0 && isMobile && (
           <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {filtered.map(recipe => {
+            {pagination.rows.map(recipe => {
               const totalCost = computeTotalCost(recipe);
               const perPiece = getPerPieceCost(recipe);
               const margin = getMargin(recipe);
@@ -360,10 +341,10 @@ export default function Costing() {
                   )}
 
                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                    <button onClick={() => openEdit(recipe)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                    <button aria-label={`Edit ${recipe.name}`} onClick={() => openEdit(recipe)} style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                       <Edit2 size={12} /> Edit
                     </button>
-                    <button onClick={() => setConfirmDelete(recipe.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                    <button aria-label={`Delete ${recipe.name}`} onClick={() => setConfirmDelete(recipe.id)} style={{ padding: '6px 10px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 8, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                       <Trash2 size={12} /> Delete
                     </button>
                   </div>
@@ -374,7 +355,7 @@ export default function Costing() {
         )}
 
         {/* ── DESKTOP: Table ── */}
-        {filtered.length > 0 && (
+        {filtered.length > 0 && !isMobile && (
           <div className="card desktop-only" style={{ padding: 0, overflow: 'hidden' }}>
             <div className="table-wrapper">
               <table>
@@ -390,7 +371,7 @@ export default function Costing() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map(recipe => {
+                  {pagination.rows.map(recipe => {
                     const totalCost = computeTotalCost(recipe);
                     const perPiece = getPerPieceCost(recipe);
                     const marginPct = getMarginPercent(recipe);
@@ -429,10 +410,10 @@ export default function Costing() {
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: 4 }}>
-                              <button onClick={e => { e.stopPropagation(); openEdit(recipe); }} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                              <button aria-label={`Edit ${recipe.name}`} onClick={e => { e.stopPropagation(); openEdit(recipe); }} style={{ padding: '4px 8px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                                 <Edit2 size={11} />
                               </button>
-                              <button onClick={e => { e.stopPropagation(); setConfirmDelete(recipe.id); }} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
+                              <button aria-label={`Delete ${recipe.name}`} onClick={e => { e.stopPropagation(); setConfirmDelete(recipe.id); }} style={{ padding: '4px 8px', background: 'rgba(240,128,128,0.08)', border: '1px solid rgba(240,128,128,0.2)', borderRadius: 6, color: 'var(--red)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10 }}>
                                 <Trash2 size={11} />
                               </button>
                             </div>
@@ -469,6 +450,8 @@ export default function Costing() {
             </div>
           </div>
         )}
+        {!filtered.length && recipes.length > 0 && <p style={{ color: 'var(--text-2)', fontSize: 12 }}>No recipes match your filters.</p>}
+        <ListPagination pagination={pagination} onPageChange={setPage} label="Recipes" />
       </div>
 
       {/* ── Add / Edit Modal ── */}
@@ -556,17 +539,15 @@ export default function Costing() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       {form.ingredients.map((ing, idx) => {
                         let ingCost = 0;
-                        let ingName = '';
-                        if (ing.pricelistId) {
-                          const pl = pricelist.find(p => p.id === ing.pricelistId);
+                                        if (ing.pricelistId) {
+                          const pl = costing.pricesById.get(ing.pricelistId);
                           if (pl) {
                             const { price } = getPricePerBaseUnit(pl.packageQty, pl.packageUnit, pl.packagePrice);
                             ingCost = price * (parseFloat(ing.qty) || 0);
-                            ingName = pl.name;
                           }
                         } else if (ing.recipeId) {
-                          const sub = recipes.find(r => r.id === ing.recipeId);
-                          if (sub) { ingCost = computeTotalCost(sub); ingName = sub.name; }
+                          const sub = costing.recipesById.get(ing.recipeId);
+                          if (sub) { ingCost = computeTotalCost(sub); }
                         }
                         return (
                         <div key={idx} style={{
@@ -710,7 +691,7 @@ export default function Costing() {
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button type="button" onClick={closeForm} className="btn btn-ghost btn-sm" style={{ padding: '10px 28px' }}>Cancel</button>
-                  <button type="submit" className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none', padding: '10px 28px' }}>Save Recipe</button>
+                  <button type="submit" disabled={saving} className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', border: 'none', padding: '10px 28px' }}>Save Recipe</button>
                 </div>
               </div>
             </form>

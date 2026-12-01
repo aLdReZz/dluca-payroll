@@ -106,6 +106,9 @@ export function buildPayslipBody(ep, periodLabel) {
   const { emp, days, regMinsTotal, approvedOTMins, approvedPreOTMins, approvedPostOTMins, appliedLateMins, lateMinsTotal,
           scTotal, regPay, otPay, lateDed, periodAdj, holidayPremium, restDayPremium,
           basicMinsTotal, basicPay, rdotBasicPay } = ep;
+  const leaveDays     = ep.leaveDayCount || 0;
+  const leavePay      = ep.leavePay || 0;
+  const leaveMins     = days.filter(d => d.status === 'LEAVE').reduce((s, d) => s + (d.reg || 0), 0);
 
   // Favicon from the live site — onerror hides it gracefully if blocked
   const origin  = (typeof window !== 'undefined' && window.location?.origin)
@@ -179,7 +182,10 @@ export function buildPayslipBody(ep, periodLabel) {
   <div class="ed-wrap">
     <div class="ed-box">
       <div class="ed-hdr">Earnings</div>
-      <div class="ed-row"><span>Basic Salary (${hr(basicMins)})</span><span>₱${fmt(baseRegPay)}</span></div>
+      <div class="ed-row"><span>Basic Salary (${hr(basicMins - leaveMins)})</span><span>₱${fmt(baseRegPay - leavePay)}</span></div>
+      ${leaveDays > 0
+        ? `<div class="ed-row"><span>Paid Leave (${leaveDays} day${leaveDays === 1 ? '' : 's'} · ${hr(leaveMins)})</span><span>₱${fmt(leavePay)}</span></div>`
+        : ''}
       ${rdotMins > 0
         ? `<div class="ed-row"><span>RDOT Hours Worked (${hr(rdotMins)})</span><span>₱${fmt(rdotPay)}</span></div>`
         : ''}

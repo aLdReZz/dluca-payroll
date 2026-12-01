@@ -1,11 +1,13 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useMemo, useEffect } from 'react';
+import { useParams, useNavigate, Navigate } from 'react-router-dom';
 import { Plus, Trash2, Pencil, X, ChevronDown, ChevronLeft, Check, ArrowDownLeft, ArrowUpRight, ArrowLeftRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { format, parseISO } from 'date-fns';
 import DateRangePicker from '../components/DateRangePicker';
+import AccountingEntryEditor from '../components/AccountingEntryEditor';
 import { categoriesForTxType } from '../lib/accounts';
-import { computeAccountBalance, latestReconcile, isReconciled } from '../lib/accounting';
+import { validEntryDate } from '../lib/profitLoss';
+import { computeAccountBalance, buildAccountRegister, filterAccountRegister } from '../lib/accounting';
 
 // ─── Constants ────────────────────────────────────────────────────
 const ACCOUNTS = {
@@ -36,10 +38,12 @@ function TypeBadge({ type }) {
 
 // ─── Inline category select ───────────────────────────────────────
 function CatSelect({ value, type, onChange, accounts }) {
-  const cats = categoriesForTxType(accounts, type);
+  const [editing, setEditing] = useState(false);
+  const cats = editing ? categoriesForTxType(accounts, type) : [];
+  if (!editing) return <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)} style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, fontWeight: 400 }}>{value || 'Uncategorized'}</button>;
   return (
     <div style={{ position: 'relative' }}>
-      <select value={value || ''} onChange={e => onChange(e.target.value)} style={{
+      <select value={value || ''} autoFocus onBlur={() => setEditing(false)} onChange={async e => { await onChange(e.target.value); setEditing(false); }} style={{
         background: value ? 'rgba(255,255,255,0.06)' : 'var(--surface-3)',
         border: '1px solid var(--border)', borderRadius: 7,
         padding: '5px 24px 5px 8px', color: value ? 'var(--text-1)' : 'var(--text-3)',
@@ -54,172 +58,11 @@ function CatSelect({ value, type, onChange, accounts }) {
   );
 }
 
-// ─── Add / Edit Modal ─────────────────────────────────────────────
-function EntryModal({ entry, accountId, onClose, onSave, accounts }) {
-  const today = format(new Date(), 'yyyy-MM-dd');
-  const isEdit = !!entry?.id;
-
-  const [type,    setType]    = useState(entry?.type        || 'expense');
-  const [date,    setDate]    = useState(entry?.date        || today);
-  const [payee,   setPayee]   = useState(entry?.payee       || '');
-  const [cat,     setCat]     = useState(entry?.category    || '');
-  const [desc,    setDesc]    = useState(entry?.description || '');
-  const [amount,  setAmount]  = useState(entry?.amount      ? String(entry.amount) : '');
-  const [status,  setStatus]  = useState(entry?.status      || 'uncleared');
-  const [toAcct,  setToAcct]  = useState(entry?.toAccount   || '');
-
-  const otherAccounts = Object.entries(ACCOUNTS).filter(([k]) => k !== accountId);
-
-  function handleTypeChange(t) { setType(t); setCat(''); }
-
-  function handleSubmit(e) {
-    e.preventDefault();
-    if (!date || !amount || isNaN(parseFloat(amount))) return;
-    onSave({
-      ...(entry || {}),
-      type,
-      account: accountId,
-      date,
-      payee: payee.trim(),
-      category: cat,
-      description: desc.trim(),
-      amount: parseFloat(amount),
-      status,
-      ...(type === 'transfer' ? { toAccount: toAcct } : {}),
-    });
-    onClose();
-  }
-
-  return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 300,
-      background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-    }} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div style={{
-        background: 'var(--surface)', border: '1px solid var(--border)',
-        borderRadius: 20, padding: 28, width: '100%', maxWidth: 460,
-        boxShadow: '0 32px 80px rgba(0,0,0,0.8)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>{isEdit ? 'Edit Transaction' : 'New Transaction'}</div>
-            <div style={{ fontSize: 12, color: ACCOUNTS[accountId]?.color, fontWeight: 600, marginTop: 2 }}>{ACCOUNTS[accountId]?.label}</div>
-          </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: 4 }}><X size={18} /></button>
-        </div>
-
-        {/* Type tabs */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', background: 'var(--surface-2)', borderRadius: 10, padding: 3, marginBottom: 18, gap: 2 }}>
-          {TYPES.map(t => (
-            <button key={t.value} onClick={() => handleTypeChange(t.value)} style={{
-              padding: '9px 0', borderRadius: 8, border: 'none', cursor: 'pointer',
-              fontWeight: 600, fontSize: 12, transition: 'all 0.15s',
-              background: type === t.value ? t.bg : 'transparent',
-              color: type === t.value ? t.color : 'var(--text-3)',
-            }}>{t.label}</button>
-          ))}
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>Date</label>
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} required style={{
-                width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13,
-                outline: 'none', boxSizing: 'border-box',
-              }} />
-            </div>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>Amount (₱)</label>
-              <input type="number" value={amount} onChange={e => setAmount(e.target.value)}
-                placeholder="0.00" min="0.01" step="0.01" required style={{
-                  width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                  borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13,
-                  outline: 'none', boxSizing: 'border-box',
-                }} />
-            </div>
-          </div>
-
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>Payee / From</label>
-            <input type="text" value={payee} onChange={e => setPayee(e.target.value)}
-              placeholder={type === 'income' ? 'e.g. GrabFood, GHL' : type === 'transfer' ? 'e.g. Own transfer' : 'e.g. SM Trece, SnR'}
-              style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13, outline: 'none', boxSizing: 'border-box' }} />
-          </div>
-
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>Category</label>
-            <div style={{ position: 'relative' }}>
-              <select value={cat} onChange={e => setCat(e.target.value)} style={{
-                width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                borderRadius: 10, padding: '10px 32px 10px 12px', color: cat ? 'var(--text-1)' : 'var(--text-3)',
-                fontSize: 13, outline: 'none', appearance: 'none', cursor: 'pointer', boxSizing: 'border-box',
-              }}>
-                <option value="">Uncategorized</option>
-                {categoriesForTxType(accounts, type).map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <ChevronDown size={13} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-3)', pointerEvents: 'none' }} />
-            </div>
-          </div>
-
-          {type === 'transfer' && (
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>Transfer To</label>
-              <div style={{ position: 'relative' }}>
-                <select value={toAcct} onChange={e => setToAcct(e.target.value)} style={{
-                  width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)',
-                  borderRadius: 10, padding: '10px 32px 10px 12px', color: toAcct ? 'var(--text-1)' : 'var(--text-3)',
-                  fontSize: 13, outline: 'none', appearance: 'none', cursor: 'pointer', boxSizing: 'border-box',
-                }}>
-                  <option value="">Select account</option>
-                  {otherAccounts.map(([k, a]) => <option key={k} value={k}>{a.label}</option>)}
-                </select>
-                <ChevronDown size={13} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-3)', pointerEvents: 'none' }} />
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>
-              Memo <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span>
-            </label>
-            <input type="text" value={desc} onChange={e => setDesc(e.target.value)} placeholder="Additional notes"
-              style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', color: 'var(--text-1)', fontSize: 13, outline: 'none', boxSizing: 'border-box' }} />
-          </div>
-
-          {/* Status */}
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 5 }}>Status</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {['cleared','uncleared'].map(s => (
-                <button key={s} type="button" onClick={() => setStatus(s)} style={{
-                  flex: 1, padding: '9px 0', borderRadius: 8, border: '1px solid',
-                  borderColor: status === s ? 'var(--accent)' : 'var(--border)',
-                  background: status === s ? 'rgba(232,124,58,0.12)' : 'transparent',
-                  color: status === s ? 'var(--accent)' : 'var(--text-3)',
-                  fontSize: 12, fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize',
-                }}>{s === 'cleared' ? '✓ Cleared' : 'Uncleared'}</button>
-              ))}
-            </div>
-          </div>
-
-          <button type="submit" style={{
-            marginTop: 4, background: 'var(--accent)', color: '#fff', border: 'none',
-            borderRadius: 10, padding: '13px 0', fontSize: 14, fontWeight: 700, cursor: 'pointer',
-          }}>{isEdit ? 'Save Changes' : 'Add Transaction'}</button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 // ─── Main Page ────────────────────────────────────────────────────
 export default function BankRegister() {
   const { accountId } = useParams();
   const navigate = useNavigate();
-  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts, loading, accountSettings, saveAccountSettings, reconciliations, addReconciliation } = useApp();
+  const { ledgerEntries, addLedgerEntry, updateLedgerEntry, deleteLedgerEntry, chartOfAccounts, loading, accountingLoading, accountingError, accountSettings, reconciliations } = useApp();
 
   const acct = ACCOUNTS[accountId];
 
@@ -229,100 +72,50 @@ export default function BankRegister() {
   const [dEnd,     setDEnd]     = useState('');
   const [fType,    setFType]    = useState('');
   const [fStatus,  setFStatus]  = useState('');
-
-  // ── Reconciliation state ─────────────────────────────────────
-  // Default as-of date to the last weekday — GHL settles Mon–Fri, so weekend
-  // sales haven't landed in the bank yet and would look like a gap.
-  const lastWeekday = (() => {
-    const d = new Date();
-    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
-    return format(d, 'yyyy-MM-dd');
-  })();
-  const [recDate,     setRecDate]     = useState(lastWeekday);
-  const [recActual,   setRecActual]   = useState('');
-  const [recNote,     setRecNote]     = useState('');
-  const [recSaved,    setRecSaved]    = useState(false);
-  const [showRecHist, setShowRecHist] = useState(false);
-  const [startBal,    setStartBal]    = useState('');
-  const [startDate,   setStartDate]   = useState('');
-  const [savedBal,    setSavedBal]    = useState(0);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [accountId, fType, fStatus, dStart, dEnd, search]);
 
   const acctSettings = (accountSettings || []).find(s => s.account === accountId);
   const startingBalance = acctSettings?.startingBalance ?? 0;
-  const recomputedBalance = useMemo(() =>
-    computeAccountBalance(ledgerEntries, accountId, recDate, startingBalance),
-    [ledgerEntries, accountId, recDate, startingBalance]
-  );
-  const accountRecs = useMemo(() =>
-    (reconciliations || []).filter(r => r.account === accountId).sort((a, b) => (b.asOfDate || '').localeCompare(a.asOfDate || '')),
-    [reconciliations, accountId]
-  );
-  const latest = latestReconcile(reconciliations, accountId);
-  const variance = Number(recomputedBalance || 0) - Number(recActual || 0);
-  const reconciled = Math.abs(variance) <= 1 && recActual !== '';
-
-  useEffect(() => {
-    if (acctSettings && savedBal === 0) {
-      setStartBal(String(acctSettings.startingBalance ?? ''));
-      setStartDate(acctSettings.startingBalanceDate || '');
-      setSavedBal(1);
-    }
-  }, [acctSettings]);
-
-  if (!acct) {
-    navigate('/accounting/transactions');
-    return null;
-  }
 
   const allForAccount = useMemo(() =>
-    [...(ledgerEntries || [])]
-      .filter(e => e.account === accountId)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt?.localeCompare(a.createdAt || '') || 0),
-    [ledgerEntries, accountId]
+    buildAccountRegister(ledgerEntries, accountId, startingBalance),
+    [ledgerEntries, accountId, startingBalance]
   );
 
-  const filtered = useMemo(() => allForAccount.filter(e => {
-    if (fType   && e.type   !== fType)   return false;
-    if (fStatus && e.status !== fStatus) return false;
-    if (dStart  && e.date < dStart)      return false;
-    if (dEnd    && e.date > dEnd)        return false;
-    return true;
-  }), [allForAccount, fType, fStatus, dStart, dEnd]);
+  const filtered = useMemo(() => filterAccountRegister(allForAccount, {
+    type: fType, status: fStatus, start: dStart, end: dEnd, search,
+  }), [allForAccount, fType, fStatus, dStart, dEnd, search]);
 
-  // Running balance (most recent first → compute from bottom up) — treats
-  // transfers as real movement and starts from the account's starting balance.
-  const withBalance = useMemo(() => {
-    const reversed = [...filtered].reverse();
-    let running = startingBalance || 0;
-    const result = reversed.map(e => {
-      if (e.excluded) return { ...e, runningBalance: running };
-      if (e.type === 'income')              running += e.amount;
-      else if (e.type === 'expense')        running -= e.amount;
-      else if (e.type === 'transfer')       running -= e.amount; // money left
-      return { ...e, runningBalance: running };
-    });
-    return result.reverse();
-  }, [filtered, startingBalance]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 50));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visible = filtered.slice(currentPage * 50, (currentPage + 1) * 50);
 
-  const totalIn  = allForAccount.filter(e => e.type === 'income').reduce((s, e)  => s + e.amount, 0);
-  const totalOut = allForAccount.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
-  const balance  = computeAccountBalance(allForAccount, accountId, '', startingBalance);
+  const totalIn = allForAccount.reduce((sum, e) => sum + e.moneyIn, 0);
+  const totalOut = allForAccount.reduce((sum, e) => sum + e.moneyOut, 0);
+  const balance = computeAccountBalance(ledgerEntries, accountId, '', startingBalance);
 
-  function handleSave(entry) {
-    if (entry.id) updateLedgerEntry(entry.id, entry);
-    else addLedgerEntry(entry);
+  if (!acct) return <Navigate to="/accounting/transactions" replace />;
+
+  async function handleSave(entry) {
+    if (entry.id) {
+      const current = ledgerEntries.find(e => e.id === entry.id);
+      if (!current || current.updatedAt !== modal.updatedAt) throw new Error('This entry changed. Close and reopen it to load the latest version.');
+    }
+    return entry.id ? updateLedgerEntry(entry.id, entry) : addLedgerEntry(entry);
+  }
+  async function handleCategorize(id, category) {
+    try { if (await updateLedgerEntry(id, { category }) === false) throw new Error('Category was not saved. Please retry.'); }
+    catch (error) { alert(error.message); }
+  }
+  async function handleDelete(id) {
+    try { if (await deleteLedgerEntry(id) === false) throw new Error('Transaction was not deleted. Please retry.'); setDelId(null); }
+    catch (error) { alert(error.message); }
   }
 
-  function handleCategorize(id, category) {
-    updateLedgerEntry(id, { category });
-  }
-
-  function handleDelete(id) {
-    deleteLedgerEntry(id);
-    setDelId(null);
-  }
-
-  if (loading) return (
+  if (accountingError) return <div className="page-body" role="alert">{accountingError}</div>;
+  if (loading || accountingLoading) return (
     <div>
       <div className="page-header">
         <div>
@@ -391,7 +184,7 @@ export default function BankRegister() {
           <div style={{ flex: 1, minWidth: 200 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-1)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Reconcile</div>
             <div style={{ fontSize: 11, color: 'var(--text-3)', lineHeight: 1.5 }}>
-              Verify {acct.label} against the bank statement — mark cleared, spot platform fees, check the variance.
+              Verify {acct.label} against the bank statement — mark cleared transactions and check the variance.
             </div>
           </div>
           <button onClick={() => navigate('/accounting/reconcile?account=' + accountId)} style={{
@@ -406,6 +199,10 @@ export default function BankRegister() {
           borderRadius: 'var(--radius-lg)', padding: '11px 16px',
           display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center',
         }}>
+          <input type="search" aria-label="Search transactions"
+            placeholder="Search payee, memo or category" value={search} onChange={e => setSearch(e.target.value)}
+            style={{ flex: '1 1 220px', minWidth: 0, padding: '8px 10px', borderRadius: 7,
+              background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text-1)' }} />
           {/* Type */}
           <div style={{ display: 'flex', gap: 5 }}>
             {[{ v: '', l: 'All' }, { v: 'income', l: 'Money In' }, { v: 'expense', l: 'Money Out' }, { v: 'transfer', l: 'Transfer' }].map(t => (
@@ -431,8 +228,8 @@ export default function BankRegister() {
             ))}
           </div>
           <DateRangePicker start={dStart} end={dEnd} onApply={(s, e) => { setDStart(s); setDEnd(e); }} compact />
-          {(fType || fStatus || dStart || dEnd) && (
-            <button onClick={() => { setFType(''); setFStatus(''); setDStart(''); setDEnd(''); }} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+          {(fType || fStatus || dStart || dEnd || search) && (
+            <button onClick={() => { setFType(''); setFStatus(''); setDStart(''); setDEnd(''); setSearch(''); }} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
               <X size={11} /> Clear
             </button>
           )}
@@ -443,8 +240,8 @@ export default function BankRegister() {
           {filtered.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 24px' }}>
               <div style={{ fontSize: 36, marginBottom: 12 }}>🏦</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>No transactions yet</div>
-              <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 20 }}>Start adding transactions for {acct.label}.</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>{allForAccount.length ? 'No matching transactions' : 'No transactions yet'}</div>
+              <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 20 }}>{allForAccount.length ? 'Try another search or clear your filters.' : `Start adding transactions for ${acct.label}.`}</div>
               <button onClick={() => setModal('new')} style={{
                 background: 'var(--accent)', color: '#fff', border: 'none',
                 borderRadius: 10, padding: '10px 20px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
@@ -463,20 +260,27 @@ export default function BankRegister() {
               </div>
 
               {/* Rows */}
-              {withBalance.map(entry => (
+              {visible.map(entry => (
                 <div key={entry.id} className="reg-row" style={{
                   display: 'grid', gridTemplateColumns: '100px 90px 1fr 180px 110px 110px 120px 72px',
                   padding: '11px 16px', borderBottom: '1px solid var(--border)',
                   gap: 8, alignItems: 'center',
                 }}>
                   <div style={{ fontSize: 12, color: 'var(--text-2)', fontVariantNumeric: 'tabular-nums' }}>
-                    {format(parseISO(entry.date), 'MMM d, yyyy')}
+                    {validEntryDate(entry.date) ? format(parseISO(entry.date), 'MMM d, yyyy') : 'Invalid date'}
                   </div>
-                  <div><TypeBadge type={entry.type} /></div>
+                  <div><TypeBadge type={entry.type} />
+                    {entry.excluded && <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 4 }}>Excluded</div>}
+                  </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {entry.payee || <span style={{ color: 'var(--text-3)', fontStyle: 'italic' }}>No payee</span>}
                     </div>
+                    {entry.type === 'transfer' && (
+                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 3 }}>
+                        {ACCOUNTS[entry.account]?.label || entry.account} → {ACCOUNTS[entry.toAccount]?.label || entry.toAccount}
+                      </div>
+                    )}
                     {entry.description && (
                       <div style={{ fontSize: 11, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>{entry.description}</div>
                     )}
@@ -492,20 +296,20 @@ export default function BankRegister() {
                   </div>
                   {/* Money Out */}
                   <div style={{ fontSize: 13, fontWeight: 600, color: '#f87171', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                    {entry.type === 'expense' ? peso(entry.amount) : entry.type === 'transfer' ? <span style={{ color: 'var(--text-3)' }}>{peso(entry.amount)}</span> : ''}
+                    <span className="reg-money-label">Money out</span>{entry.moneyOut ? peso(entry.moneyOut) : '—'}
                   </div>
                   {/* Money In */}
                   <div style={{ fontSize: 13, fontWeight: 600, color: '#34d399', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                    {entry.type === 'income' ? peso(entry.amount) : ''}
+                    <span className="reg-money-label">Money in</span>{entry.moneyIn ? peso(entry.moneyIn) : '—'}
                   </div>
                   {/* Running balance */}
                   <div style={{ fontSize: 12, fontWeight: 700, color: entry.runningBalance >= 0 ? 'var(--text-2)' : '#f87171', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                    {peso(entry.runningBalance)}
+                    <span className="reg-money-label">Balance</span>{peso(entry.runningBalance)}
                   </div>
                   {/* Actions */}
                   <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end', alignItems: 'center' }}>
                     {/* Cleared toggle */}
-                    <button onClick={() => updateLedgerEntry(entry.id, { status: entry.status === 'cleared' ? 'uncleared' : 'cleared' })}
+                    <button onClick={async () => { try { if (await updateLedgerEntry(entry.id, { status: entry.status === 'cleared' ? 'uncleared' : 'cleared' }) === false) throw new Error('Cleared status was not saved. Please retry.'); } catch (error) { alert(error.message); } }}
                       title={entry.status === 'cleared' ? 'Mark uncleared' : 'Mark cleared'}
                       style={{
                         width: 26, height: 26, borderRadius: 6, border: '1px solid',
@@ -523,7 +327,7 @@ export default function BankRegister() {
                       </>
                     ) : (
                       <>
-                        <button onClick={() => setModal(entry)} className="reg-action" style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', padding: 4, borderRadius: 6, display: 'flex' }} title="Edit"><Pencil size={12} /></button>
+                        <button onClick={() => setModal(ledgerEntries.find(e => e.id === entry.id))} className="reg-action" style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', padding: 4, borderRadius: 6, display: 'flex' }} title="Edit"><Pencil size={12} /></button>
                         <button onClick={() => setDelId(entry.id)} className="reg-action" style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', padding: 4, borderRadius: 6, display: 'flex' }} title="Delete"><Trash2 size={12} /></button>
                       </>
                     )}
@@ -531,21 +335,25 @@ export default function BankRegister() {
                 </div>
               ))}
 
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 16px', alignItems: 'center', fontSize: 12 }}>
+                <span>{filtered.length ? currentPage * 50 + 1 : 0}–{Math.min((currentPage + 1) * 50, filtered.length)} of {filtered.length} transactions</span>
+                <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-ghost btn-sm" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</button><button className="btn btn-ghost btn-sm" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</button></div>
+              </div>
               {/* Footer */}
-              <div style={{
+              <div className="reg-footer" style={{
                 display: 'grid', gridTemplateColumns: '100px 90px 1fr 180px 110px 110px 120px 72px',
                 padding: '11px 16px', gap: 8, alignItems: 'center',
                 background: 'var(--surface-2)', borderTop: '1px solid var(--border)',
               }}>
-                <div style={{ gridColumn: '1 / 5', fontSize: 11, color: 'var(--text-3)' }}>{filtered.length} transaction{filtered.length !== 1 ? 's' : ''}</div>
+                <div className="reg-total-count" style={{ gridColumn: '1 / 5', fontSize: 11, color: 'var(--text-3)' }}>{filtered.length} transaction{filtered.length !== 1 ? 's' : ''}</div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#f87171', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                  {peso(filtered.filter(e=>e.type==='expense').reduce((s,e)=>s+e.amount,0))}
+                  <span className="reg-money-label">Money out</span>{peso(filtered.reduce((s, e) => s + e.moneyOut, 0))}
                 </div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#34d399', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                  {peso(filtered.filter(e=>e.type==='income').reduce((s,e)=>s+e.amount,0))}
+                  <span className="reg-money-label">Money in</span>{peso(filtered.reduce((s, e) => s + e.moneyIn, 0))}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 800, color: balance >= 0 ? acct.color : '#f87171', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                  {peso(balance)}
+                  <span className="reg-money-label">Account balance</span>{peso(balance)}
                 </div>
                 <div />
               </div>
@@ -555,18 +363,22 @@ export default function BankRegister() {
       </div>
 
       <style>{`
+        .reg-money-label { display: none; }
         .reg-row:hover { background: var(--surface-2) !important; }
         .reg-action:hover { color: var(--text-1) !important; background: var(--surface-3) !important; }
         @media (max-width: 900px) {
           .reg-header { display: none !important; }
+          .reg-money-label { display: block; font-size: 10px; font-weight: 500; color: var(--text-3); margin-bottom: 3px; }
+          .reg-footer { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+          .reg-total-count { grid-column: 1 / -1 !important; }
           .reg-row { display: flex !important; flex-direction: column !important; gap: 8px !important; padding: 14px 16px !important; }
         }
       `}</style>
 
       {modal && (
-        <EntryModal
-          entry={modal === 'new' ? null : modal}
-          accountId={accountId}
+        <AccountingEntryEditor
+          entry={modal === 'new' ? { account: accountId } : modal}
+          reconciliations={reconciliations}
           accounts={chartOfAccounts}
           onClose={() => setModal(null)}
           onSave={handleSave}

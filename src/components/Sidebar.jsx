@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useApp } from '../context/AppContext';
@@ -6,9 +6,10 @@ import { useNotifications } from '../context/NotificationContext';
 import { useInstall } from '../context/InstallContext';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, BarChart2, Package, DollarSign,
-  Users, CreditCard, ChevronDown, ChevronRight,
-  LogOut, BookOpen, Settings, CalendarCheck, FileText, UserCircle,
+  Gauge, ChartSpline, PackageOpen, Calculator, WalletCards,
+  CalendarClock, HandCoins, UserCog, DatabaseBackup,
+  ChevronRight, ChevronsLeft, ChevronsRight,
+  LogOut, ReceiptText, CircleUserRound,
   Bell, BellOff, BellRing, Download,
 } from 'lucide-react';
 
@@ -16,19 +17,19 @@ const OWNER_NAV = [
   {
     section: 'Main Menu',
     items: [
-      { label: 'Dashboard',      icon: LayoutDashboard, to: '/' },
-      { label: 'Sales Tracking', icon: BarChart2,        to: '/sales' },
+      { label: 'Dashboard',      icon: Gauge,       to: '/' },
+      { label: 'Sales Tracking', icon: ChartSpline, to: '/sales' },
       {
-        label: 'Inventory', icon: Package, to: null,
+        label: 'Inventory', icon: PackageOpen, to: null,
         children: [
           { label: 'Stock & Supplies', to: '/inventory/stock' },
           { label: 'Pricelist',        to: '/inventory/pricelist' },
           { label: 'Purchase Request', to: '/inventory/purchases' },
         ]
       },
-      { label: 'Costing Analysis', icon: DollarSign, to: '/costing' },
+      { label: 'Costing Analysis', icon: Calculator, to: '/costing' },
       {
-        label: 'Accounting', icon: BookOpen, to: null,
+        label: 'Accounting', icon: WalletCards, to: null,
         children: [
           { label: 'Transactions',      to: '/accounting/transactions' },
           { label: 'Reconcile',         to: '/accounting/reconcile' },
@@ -41,15 +42,15 @@ const OWNER_NAV = [
   {
     section: 'Staff',
     items: [
-      { label: 'Attendance', icon: Users,      to: '/attendance' },
-      { label: 'Payroll',    icon: CreditCard, to: '/payroll' },
+      { label: 'Attendance', icon: CalendarClock, to: '/attendance' },
+      { label: 'Payroll',    icon: HandCoins,     to: '/payroll' },
     ]
   },
   {
     section: 'Settings',
     items: [
-      { label: 'User Management', icon: Settings, to: '/settings/users' },
-      { label: 'Data Backup',     icon: Download, to: '/settings/backup' },
+      { label: 'User Management', icon: UserCog,       to: '/settings/users' },
+      { label: 'Data Backup',     icon: DatabaseBackup, to: '/settings/backup' },
     ]
   }
 ];
@@ -58,9 +59,9 @@ const STAFF_NAV = [
   {
     section: 'My Account',
     items: [
-      { label: 'My Attendance', icon: CalendarCheck, to: '/my-attendance' },
-      { label: 'My Payslips',   icon: FileText,      to: '/my-payslips' },
-      { label: 'My Profile',    icon: UserCircle,    to: '/my-profile' },
+      { label: 'My Attendance', icon: CalendarClock,  to: '/my-attendance' },
+      { label: 'My Payslips',   icon: ReceiptText,    to: '/my-payslips' },
+      { label: 'My Profile',    icon: CircleUserRound, to: '/my-profile' },
     ]
   }
 ];
@@ -73,25 +74,37 @@ function NavItem({ item, collapsed, badges }) {
 
   if (item.children) {
     const isChildActive = item.children.some(c => location.pathname.startsWith(c.to));
+    const submenuId = `sidebar-${item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const submenuVisible = open && !collapsed;
     return (
       <div>
         <button
           className={`nav-item ${isChildActive ? 'active' : ''}`}
           onClick={() => setOpen(o => !o)}
           title={collapsed ? item.label : undefined}
+          aria-expanded={submenuVisible}
+          aria-controls={submenuId}
         >
-          <item.icon size={17} />
-          {!collapsed && <span className="nav-item-label" style={{ flex: 1 }}>{item.label}</span>}
-          {!collapsed && (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}
+          <item.icon size={18} strokeWidth={1.8} />
+          <span className="nav-item-label" style={{ flex: 1 }}>{item.label}</span>
+          <ChevronRight
+            className={`nav-item-chevron ${submenuVisible ? 'open' : ''}`}
+            size={13}
+          />
         </button>
-        {!collapsed && open && (
-          <div className="nav-sub">
+        <div
+          id={submenuId}
+          className={`nav-sub ${submenuVisible ? 'open' : ''}`}
+          aria-hidden={!submenuVisible}
+        >
+          <div className="nav-sub-inner">
             {item.children.map(child => {
               const badge = badges?.[child.to];
               return (
                 <NavLink key={child.to} to={child.to}
                   className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                   style={{ paddingLeft: 12 }}
+                  tabIndex={submenuVisible ? undefined : -1}
                 >
                   <span style={{ width: 6, height: 6, borderRadius: '50%',
                     background: badge ? 'var(--red)' : 'var(--text-3)', flexShrink: 0 }} />
@@ -107,7 +120,7 @@ function NavItem({ item, collapsed, badges }) {
               );
             })}
           </div>
-        )}
+        </div>
       </div>
     );
   }
@@ -117,15 +130,15 @@ function NavItem({ item, collapsed, badges }) {
       className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
       title={collapsed ? item.label : undefined}
     >
-      <item.icon size={17} />
-      {!collapsed && <span className="nav-item-label">{item.label}</span>}
+      <item.icon size={18} strokeWidth={1.8} />
+      <span className="nav-item-label">{item.label}</span>
     </NavLink>
   );
 }
 
 export default function Sidebar({ collapsed, onToggle }) {
   const { user, signOut } = useAuth();
-  const { isStaff, isOwner, employeeId } = useUserRole();
+  const { isStaff, employeeId } = useUserRole();
   const { employees, stockItems } = useApp();
   const { permission, enableNotifications } = useNotifications();
   const { canInstall, promptInstall } = useInstall();
@@ -157,8 +170,21 @@ export default function Sidebar({ collapsed, onToggle }) {
         </div>
       </div>
 
+      <button
+        type="button"
+        className="sidebar-toggle"
+        onClick={onToggle}
+        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        aria-expanded={!collapsed}
+        aria-controls="desktop-sidebar-navigation"
+        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      >
+        {collapsed ? <ChevronsRight size={18} strokeWidth={1.8} /> : <ChevronsLeft size={18} strokeWidth={1.8} />}
+        {!collapsed && <span>Collapse sidebar</span>}
+      </button>
+
       {/* Nav */}
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" id="desktop-sidebar-navigation">
         {nav.map(group => (
           <div key={group.section}>
             <div className="nav-section-label">{group.section}</div>

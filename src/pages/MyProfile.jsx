@@ -1,11 +1,14 @@
+import { useFormDraft } from '../lib/useFormDraft';
+import { saveMyMobile } from '../lib/staffService';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { Save } from 'lucide-react';
 import { getEmployeeDisplayName } from '../lib/utils';
+import './MobileUsability.css';
 
 export default function MyProfile() {
-  const { employees, upsertEmployee, loading } = useApp();
+  const { employees, loading } = useApp();
   const { employeeId } = useUserRole();
 
   const employee = employees.find(e => e.id === employeeId);
@@ -13,10 +16,16 @@ export default function MyProfile() {
   const [form, setForm] = useState({
     firstName: '', lastName: '', email: '', mobile: '', role: '',
   });
+  const [confirmedMobile, setConfirmedMobile] = useState('');
+  const [profileReady, setProfileReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  useFormDraft(form.mobile, profileReady, `my-profile-draft:${employee?.id}:${confirmedMobile}`, confirmedMobile);
 
   useEffect(() => {
     if (employee) {
+      setConfirmedMobile(employee.mobile || ''); setProfileReady(true);
       setForm({
         firstName: employee.firstName || employee.name || '',
         lastName: employee.lastName || '',
@@ -25,17 +34,19 @@ export default function MyProfile() {
         role: employee.role || '',
       });
     }
-  }, [employee]);
+  }, [employee?.id]);
 
   function handleChange(field, value) {
+    setSaved(false);
     setForm(prev => ({ ...prev, [field]: value }));
   }
 
-  function handleSave() {
-    if (!employee) return;
-    upsertEmployee({ ...employee, ...form });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  async function handleSave() {
+    if (!employee || saving) return;
+    setSaving(true); setError(''); setSaved(false);
+    try { const mobile = form.mobile.trim(); await saveMyMobile(mobile, confirmedMobile); setConfirmedMobile(mobile); setForm(previous => ({ ...previous, mobile })); setSaved(true); }
+    catch (failure) { setError(failure.message || 'Could not save. Your changes are still here.'); }
+    finally { setSaving(false); }
   }
 
   if (!employee) {
@@ -79,18 +90,21 @@ export default function MyProfile() {
           <div className="page-title">My Profile</div>
           <div className="page-subtitle">{getEmployeeDisplayName(employee)} — {employee.role}</div>
         </div>
-        <button className="btn btn-primary" onClick={handleSave}>
-          <Save size={16} /> {saved ? 'Saved!' : 'Save'}
+        <button className="btn btn-primary mobile-tap-target" onClick={handleSave} disabled={saving}>
+          <Save size={16} /> {saving ? 'Saving…' : saved ? 'Saved!' : 'Save'}
         </button>
       </div>
 
       <div className="page-body">
+        {error && <p role="alert">{error}</p>}
+        <p style={{ color: 'var(--text-2)', fontSize: 12 }}>You can update your mobile number. Contact the owner for name, login email or payroll changes.</p>
         <div className="card" style={{ maxWidth: 480 }}>
           <div style={{ marginBottom: 16 }}>
             <label style={labelStyle}>First Name</label>
             <input
+              className="mobile-form-control"
               style={inputStyle}
-              value={form.firstName}
+              value={form.firstName} readOnly
               onChange={e => handleChange('firstName', e.target.value)}
               placeholder="First Name"
             />
@@ -99,8 +113,9 @@ export default function MyProfile() {
           <div style={{ marginBottom: 16 }}>
             <label style={labelStyle}>Last Name</label>
             <input
+              className="mobile-form-control"
               style={inputStyle}
-              value={form.lastName}
+              value={form.lastName} readOnly
               onChange={e => handleChange('lastName', e.target.value)}
               placeholder="Last Name"
             />
@@ -109,8 +124,9 @@ export default function MyProfile() {
           <div style={{ marginBottom: 16 }}>
             <label style={labelStyle}>Email</label>
             <input
+              className="mobile-form-control"
               style={inputStyle}
-              value={form.email}
+              value={form.email} readOnly
               onChange={e => handleChange('email', e.target.value)}
               placeholder="your@email.com"
               type="email"
@@ -123,8 +139,9 @@ export default function MyProfile() {
           <div style={{ marginBottom: 16 }}>
             <label style={labelStyle}>Mobile</label>
             <input
+              className="mobile-form-control"
               style={inputStyle}
-              value={form.mobile}
+              value={form.mobile} disabled={saving}
               onChange={e => handleChange('mobile', e.target.value)}
               placeholder="+63 9XX XXX XXXX"
             />
@@ -133,6 +150,7 @@ export default function MyProfile() {
           <div style={{ marginBottom: 16 }}>
             <label style={labelStyle}>Role</label>
             <input
+              className="mobile-form-control"
               style={{ ...inputStyle, color: 'var(--text-2)' }}
               value={form.role}
               disabled

@@ -1,11 +1,11 @@
-﻿const functions = require("firebase-functions");
+const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 const nodemailer = require("nodemailer");
 const cors = require("cors");
 const chromium = require("@sparticuz/chromium");
 const puppeteer = require("puppeteer-core");
 
-admin.initializeApp();
+if (!admin.apps.length) admin.initializeApp();
 
 function chunkArray(arr, size) {
   const chunks = [];
@@ -61,7 +61,12 @@ exports.sendPayslip = functions
         return;
       }
       try {
-        await admin.auth().verifyIdToken(authHeader.split(" ")[1]);
+        const identity = await admin.auth().verifyIdToken(authHeader.split(" ")[1], true);
+        const role = await admin.firestore().collection('user_roles').doc(identity.uid).get();
+        if (!role.exists || role.data().role !== 'owner') {
+          res.status(403).json({ error: 'Owner access required' });
+          return;
+        }
       } catch {
         res.status(401).json({ error: "Invalid token" });
         return;
@@ -98,7 +103,7 @@ exports.registerFcmToken = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
   }
   const { token } = data;
-  if (!token) {
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096 || token.includes("/")) {
     throw new functions.https.HttpsError("invalid-argument", "token is required");
   }
   await admin.firestore().collection("fcm_tokens").doc(token).set({
@@ -110,10 +115,15 @@ exports.registerFcmToken = functions.https.onCall(async (data, context) => {
   return { success: true };
 });
 
-// â”€â”€â”€ Send push notification (callable by any authenticated user) â”€â”€â”€
+// â”€â”€â”€ Send push notification (owner only) â”€â”€â”€
 exports.sendPushNotification = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
+  }
+
+  const role = await admin.firestore().collection('user_roles').doc(context.auth.uid).get();
+  if (!role.exists || role.data().role !== 'owner') {
+    throw new functions.https.HttpsError('permission-denied', 'Owner access required');
   }
 
   const { targetUids, targetEmails, targetRole, title, body, tag } = data;
@@ -185,96 +195,10 @@ exports.sendPushNotification = functions.https.onCall(async (data, context) => {
   return { success: true, sent: tokens.length };
 });
 
-// TEMP: Query employee data for recovery
-exports.queryEmployeeData = functions.https.onRequest(async (req, res) => {
-  corsHandler(req, res, async () => {
-    try {
-      const db = admin.firestore();
-      const results = {};
-
-      // Get staffRecords meta
-      const metaDoc = await db.collection('app_data').doc('staffRecords__meta').get();
-      if (metaDoc.exists) {
-        const metaData = metaDoc.data();
-        results.staffRecordsMeta = metaData;
-
-        // Get all chunks
-        const chunkCount = metaData.chunkCount || 0;
-        let allRecords = [];
-        for (let i = 0; i < chunkCount; i++) {
-          const chunkDoc = await db.collection('app_data').doc(`staffRecords__chunk_${i}`).get();
-          if (chunkDoc.exists) {
-            const chunkData = chunkDoc.data();
-            if (chunkData.items && chunkData.items.length > 0) {
-              allRecords.push(...chunkData.items);
-            }
-          }
-        }
-        results.totalStaffRecords = allRecords.length;
-
-        // Show sample record structure
-        if (allRecords.length > 0) {
-          results.sampleRecord = allRecords[0];
-          results.sampleRecordKeys = Object.keys(allRecords[0]);
-        }
-
-        // Filter for Jiee - check all possible field names
-        const jieeRecords = allRecords.filter(record => {
-          const fields = Object.values(record).map(v => String(v).toLowerCase());
-          return fields.some(v => v.includes('jiee')) ||
-                 String(record.employeeId || '').includes('4') ||
-                 String(record.id || '').includes('4');
-        });
-        results.jieeRecords = jieeRecords;
-        results.jieeRecordsCount = jieeRecords.length;
-
-        // Get all unique employee identifiers
-        const empIds = new Set();
-        const empNames = new Set();
-        allRecords.forEach(r => {
-          if (r.employeeId) empIds.add(r.employeeId);
-          if (r.name) empNames.add(r.name);
-          if (r.firstName) empNames.add(r.firstName);
-          if (r.employee) empNames.add(r.employee);
-        });
-        results.uniqueEmployeeIds = Array.from(empIds).sort();
-        results.uniqueEmployeeNames = Array.from(empNames).sort();
-      } else {
-        results.staffRecordsMeta = null;
-      }
-
-      // Check per-employee attendance copy for Jiee
-      const attendanceDoc = await db.collection('app_data').doc('attendance_4').get();
-      if (attendanceDoc.exists) {
-        const attendanceData = attendanceDoc.data();
-        results.jieeAttendance = {
-          exists: true,
-          itemCount: (attendanceData.items || []).length,
-          sampleItems: (attendanceData.items || []).slice(0, 5)
-        };
-      } else {
-        results.jieeAttendance = { exists: false };
-      }
-
-      // Check employees document
-      const employeesDoc = await db.collection('app_data').doc('employees').get();
-      if (employeesDoc.exists) {
-        const employeesData = employeesDoc.data();
-        const employees = employeesData.items || [];
-        const jieeEmployee = employees.find(e =>
-          String(e.id) === '4' ||
-          (e.firstName && e.firstName.toLowerCase().includes('jiee'))
-        );
-        results.jieeEmployeeDoc = jieeEmployee || null;
-        results.totalEmployees = employees.length;
-      }
-
-      res.json(results);
-    } catch (err) {
-      console.error('Error:', err);
-      res.status(500).json({ error: err.message });
-    }
-  });
+// Retired diagnostic URL: never read or return restaurant records.
+exports.queryEmployeeData = functions.https.onRequest((req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(410).json({ error: 'This diagnostic endpoint has been retired.' });
 });
 
 // â”€â”€â”€ Daily schedule reminder (7:00 AM PHT) â”€â”€â”€
@@ -345,79 +269,22 @@ exports.sendDailyScheduleReminder = functions
   });
 
 // â”€â”€â”€ Scheduled nightly auto-backup (2:00 AM PHT) â”€â”€â”€
-// Writes a backup in the SAME v2 format the app's Backup page reads, so auto
+// Writes a backup in the same checksummed v4 format the Backup page reads, so auto
 // backups appear in the same list and restore identically. Tagged auto:true
 // and pruned to the most recent KEEP_AUTO_BACKUPS so the list stays clean.
 // Manual backups (no auto flag) are never pruned.
-const BACKUP_KEYS = [
-  "employees", "staffRecords", "transactions", "lineItems", "expenses",
-  "incomeEntries", "otApprovals", "lateForgivenKeys", "pricelist",
-  "stockItems", "stockLogs", "recipes", "holidays", "ledgerEntries", "chartOfAccounts",
-];
-const CHUNKED_KEYS = new Set(["transactions", "lineItems", "staffRecords"]);
-const BACKUP_CHUNK_SIZE = 900;
 const KEEP_AUTO_BACKUPS = 14;
 
-// Read one app_data key, transparently reassembling chunked collections.
-async function readAppDataKey(db, key) {
-  if (CHUNKED_KEYS.has(key)) {
-    const metaSnap = await db.collection("app_data").doc(`${key}__meta`).get();
-    if (!metaSnap.exists) return null;
-    const { chunkCount } = metaSnap.data();
-    if (!chunkCount) return [];
-    const items = [];
-    for (let i = 0; i < chunkCount; i++) {
-      const s = await db.collection("app_data").doc(`${key}__chunk_${i}`).get();
-      if (s.exists) items.push(...(s.data().items || []));
-    }
-    return items;
-  }
-  const snap = await db.collection("app_data").doc(key).get();
-  if (!snap.exists) return null;
-  const d = snap.data();
-  return d.items !== undefined ? d.items : d.data;
-}
-
 async function writeAutoBackup(db) {
-  const data = {};
-  for (const key of BACKUP_KEYS) {
-    try {
-      data[key] = await readAppDataKey(db, key);
-    } catch (e) {
-      functions.logger.warn(`[AutoBackup] read failed for "${key}":`, e.message);
-      data[key] = null;
-    }
+  const safety = require('./dataSafety.cjs');
+  const operationId = require('node:crypto').randomUUID();
+  await safety.lock(db, operationId, 'scheduled-backup');
+  try {
+    const backupId = await safety.backupCurrent(db, 'auto');
+    const metadata = await db.doc(`backups/${backupId}`).get();
+    return { backupId, sizeKB: metadata.data()?.sizeKB || 0 };
   }
-
-  const backupId = new Date().toISOString().replace(/[:.]/g, "-");
-  const sizeKB = Math.round(JSON.stringify(data).length / 1024);
-  const sections = {};
-
-  for (const key of BACKUP_KEYS) {
-    const value = data[key];
-    if (value == null) continue;
-    if (Array.isArray(value)) {
-      const chunks = chunkArray(value, BACKUP_CHUNK_SIZE);
-      const toWrite = chunks.length ? chunks : [[]];
-      for (let i = 0; i < toWrite.length; i++) {
-        await db.collection("backups").doc(`${backupId}__${key}__${i}`).set({ items: toWrite[i] });
-      }
-      sections[key] = { count: value.length, chunks: toWrite.length, isObject: false };
-    } else {
-      await db.collection("backups").doc(`${backupId}__${key}__0`).set({ data: value });
-      sections[key] = { count: 1, chunks: 1, isObject: true };
-    }
-  }
-
-  await db.collection("backups").doc(backupId).set({
-    version: 2,
-    createdAt: new Date().toISOString(),
-    sizeKB,
-    sections,
-    auto: true,
-  });
-
-  return { backupId, sizeKB };
+  finally { await safety.unlock(db, operationId, 'backup finished'); }
 }
 
 async function pruneOldAutoBackups(db, keep) {
@@ -445,7 +312,111 @@ exports.scheduledDailyBackup = functions
   .timeZone("Asia/Manila")
   .onRun(async () => {
     const db = admin.firestore();
-    const { backupId, sizeKB } = await writeAutoBackup(db);
+    const health = require('./dataHealth.cjs');
+    const backupStartedAt = new Date().toISOString();
+    let backupResult;
+    try {
+      backupResult = await writeAutoBackup(db);
+    } catch (error) {
+      await health.recordBackupFailure(db, error, backupStartedAt).catch(statusError => functions.logger.error('[AutoBackup] status update failed', statusError));
+      functions.logger.error('[AutoBackup] failed', error);
+      throw error;
+    }
+    let report = null;
+    const healthStartedAt = new Date().toISOString();
+    try {
+      report = await health.runHealthCheck(db, { backupId: backupResult.backupId, mode: 'scheduled-backup' });
+    } catch (error) {
+      // The immutable backup is already complete. A diagnostic failure must
+      // not discard it or make the successful backup run fail.
+      await health.recordHealthFailure(db, error, healthStartedAt).catch(statusError => functions.logger.error('[DataHealth] status update failed', statusError));
+      functions.logger.error('[DataHealth] scheduled check failed after backup completed', error);
+    }
     const pruned = await pruneOldAutoBackups(db, KEEP_AUTO_BACKUPS);
-    functions.logger.info(`[AutoBackup] saved ${backupId} (${sizeKB} KB); pruned ${pruned} old auto backup(s)`);
+    functions.logger.info(`[AutoBackup] saved ${backupResult.backupId} (${backupResult.sizeKB} KB); ${report ? `${report.issues.length} data-health issue group(s)` : 'health check pending review'}; pruned ${pruned} old auto backup(s)`);
+    return { backupId: backupResult.backupId, sizeKB: backupResult.sizeKB, pruned, health: report };
   });
+
+exports.getDataHealth = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in first.');
+  const db = admin.firestore();
+  const role = await db.doc(`user_roles/${context.auth.uid}`).get();
+  if (!role.exists || role.data().role !== 'owner') throw new functions.https.HttpsError('permission-denied', 'Owner access required.');
+  const health = require('./dataHealth.cjs');
+  try {
+    if (data?.refresh === true) return await health.runHealthCheck(db, { mode: 'owner-check' });
+    return await health.getDataHealthStatus(db);
+  } catch (error) {
+    functions.logger.error('Data-health check failed', { message: error.message });
+    throw new functions.https.HttpsError('failed-precondition', error.message);
+  }
+});
+
+// All privileged bulk operations authenticate on the server. Staged documents
+// are inert until a complete, validated manifest is atomically published.
+exports.safeDataOperation = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }).https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in first.');
+  const db = admin.firestore();
+  const role = await db.doc(`user_roles/${context.auth.uid}`).get();
+  if (!role.exists || role.data().role !== 'owner') throw new functions.https.HttpsError('permission-denied', 'Owner access required.');
+  const safety = require('./dataSafety.cjs');
+  try {
+    if (data.action === 'recoverInterrupted') return await safety.recoverInterrupted(db);
+    if (data.action === 'importSales') return await safety.importSales(db, context.auth.uid, data);
+    if (data.action === 'restore') {
+      const health = require('./dataHealth.cjs');
+      try {
+        const result = await safety.restore(db, context.auth.uid, data.backupId);
+        await health.recordRestore(db, { status: 'complete', sourceBackupId: data.backupId, safetyBackupId: result.safetyBackupId });
+        return result;
+      } catch (error) {
+        await health.recordRestore(db, { status: 'failed; current data kept', sourceBackupId: data.backupId, message: error.message }).catch(() => {});
+        throw error;
+      }
+    }
+    if (data.action === 'backup') {
+      const operationId = require('node:crypto').randomUUID();
+      await safety.lock(db, operationId, context.auth.uid);
+      try { const backupId = await safety.backupCurrent(db, 'manual'); const meta = await db.doc(`backups/${backupId}`).get(); return { success: true, id: backupId, backupId, errors: [], sizeKB: meta.data().sizeKB }; }
+      finally { await safety.unlock(db, operationId, 'backup finished'); }
+    }
+    throw new Error('Unknown data operation.');
+  } catch (error) {
+    functions.logger.error('Safe data operation failed', { action: data.action, message: error.message });
+    throw new functions.https.HttpsError('failed-precondition', error.message);
+  }
+});
+
+exports.updateMyProfile = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in first.');
+  // Names and login email remain owner-managed because attendance uses names
+  // and email controls staff linking. Staff may safely maintain their phone.
+  if (!data || Object.keys(data).some(key => !['mobile', 'originalMobile'].includes(key)) || typeof data.mobile !== 'string' || data.mobile.length > 40) throw new functions.https.HttpsError('invalid-argument', 'Only your mobile number can be updated here.');
+  const db = admin.firestore();
+  const role = await db.doc(`user_roles/${context.auth.uid}`).get();
+  if (!role.exists || role.data().role !== 'staff' || !role.data().employeeId) throw new functions.https.HttpsError('permission-denied', 'A linked staff account is required.');
+  try {
+    await db.runTransaction(async tx => {
+      await require('./dataSafety.cjs').assertUnlocked(db, tx);
+      const ref = db.doc('app_data/employees'), snap = await tx.get(ref);
+      const rows = snap.data()?.items;
+      if (!Array.isArray(rows)) throw new Error('Employee records could not be verified.');
+      const employee = rows.find(row => String(row.id) === String(role.data().employeeId));
+      if (!employee || employee.active === false) throw new Error('Contact the owner to update your profile.');
+      if ((employee.mobile || '') !== (data.originalMobile || '') && employee.mobile !== data.mobile) throw new Error('Your mobile number changed on another device. Reload before saving.');
+      tx.set(ref, { items: rows.map(row => row === employee ? { ...row, mobile: data.mobile.trim() } : row), _writeVersion: (snap.data()._writeVersion || 0) + 1 });
+    });
+    return { success: true };
+  } catch (error) { throw new functions.https.HttpsError('failed-precondition', error.message); }
+});
+
+exports.getMyProfile = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in first.');
+  const db = admin.firestore(), role = await db.doc(`user_roles/${context.auth.uid}`).get();
+  if (!role.exists || role.data().role !== 'staff' || !role.data().employeeId) throw new functions.https.HttpsError('permission-denied', 'A linked staff account is required.');
+  const roster = await db.doc('app_data/employees').get();
+  if (!roster.exists || !Array.isArray(roster.data().items)) throw new functions.https.HttpsError('failed-precondition', 'Employee records could not be verified.');
+  const employee = roster.data().items.find(row => String(row.id) === String(role.data().employeeId));
+  const attendance = employee ? (await require('./dataSafety.cjs').readCore(db, 'staffRecords')).items.filter(row => row.staff === (employee.attendanceKey || employee.nickname || employee.firstName || employee.name || '') || (row._isSchedule && String(row.empId) === String(employee.id))) : [];
+  return { employee: employee || null, attendance };
+});

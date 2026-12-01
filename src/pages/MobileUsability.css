@@ -1,0 +1,112 @@
+/* Shared compact-layout accessibility helpers. Desktop sizing is unchanged. */
+.mobile-scroll-hint {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .mobile-tap-target,
+  .mobile-check-target,
+  .accounting-icon-button,
+  .accounting-transactions .hdr-action {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .mobile-form-control {
+    min-height: 44px !important;
+  }
+
+  .mobile-scroll-region {
+    overflow-x: auto !important;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  .mobile-scroll-hint {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0 0 7px;
+    color: var(--text-2);
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .mobile-scroll-hint::before {
+    content: '↔';
+    color: var(--accent-soft);
+    font-size: 14px;
+  }
+
+  .user-access-table,
+  .user-access-table tbody,
+  .user-access-table tr,
+  .user-access-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .user-access-table thead {
+    display: none;
+  }
+
+  .user-access-table tbody {
+    display: grid;
+    gap: 8px;
+  }
+
+  .user-access-table tr {
+    position: relative;
+    padding: 11px 54px 11px 12px;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .user-access-table td {
+    padding: 3px 0 !important;
+    overflow-wrap: anywhere;
+  }
+
+  .user-access-table td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .user-access-table .user-access-primary {
+    padding-bottom: 7px !important;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .user-access-table .user-access-primary::before {
+    content: '';
+  }
+
+  .user-access-table .user-access-action {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: auto;
+    padding: 0 !important;
+  }
+
+  .attendance-week-scroll {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .attendance-week-grid {
+    min-width: 432px;
+  }
+
+  .attendance-week-grid .attendance-week-header,
+  .attendance-week-grid .attendance-week-row {
+    grid-template-columns: 92px repeat(7, minmax(44px, 1fr)) !important;
+  }
+}

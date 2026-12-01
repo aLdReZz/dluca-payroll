@@ -18,6 +18,7 @@ export default defineConfig({
           if (!id.includes('node_modules')) return
           if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) return 'recharts'
           if (id.includes('html2canvas')) return 'html2canvas'
+          if (id.includes('@firebase/messaging') || id.includes('firebase/messaging')) return 'firebase-messaging'
           if (id.includes('firebase') || id.includes('@firebase')) return 'firebase'
           if (id.includes('react-router') || id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) return 'react'
           if (id.includes('date-fns')) return 'date-fns'

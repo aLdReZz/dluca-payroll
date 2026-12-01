@@ -1,21 +1,24 @@
 import React, { useMemo } from 'react';
-import { format, parse, eachDayOfInterval, getDaysInMonth, startOfMonth, endOfMonth } from 'date-fns';
+import { format, eachDayOfInterval, startOfMonth, endOfMonth, startOfWeek } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import { useUserRole } from '../context/UserRoleContext';
-import { calcDailyPaid, getTodayPH } from '../lib/attendanceUtils';
+import { getTodayPH, isPaidLeaveDay, PAID_LEAVE_MINUTES } from '../lib/attendanceUtils';
+import { getStaffRegularHours } from '../lib/staffAttendance';
 import { getEmployeeDisplayName } from '../lib/utils';
+import './MobileUsability.css';
 
 export default function MyAttendance() {
-  const { staffRecords, employees, loading } = useApp();
+  const { staffRecords, employees, loading, getWeekSchedule } = useApp();
   const { employeeId } = useUserRole();
 
   const employee = employees.find(e => e.id === employeeId);
-  const empName = employee?.name || '';
 
   // Build record map
   const recordMap = useMemo(() => {
     const m = new Map();
-    for (const r of staffRecords) m.set(r.inDate, r);
+    for (const r of staffRecords) {
+      if (!r._isSchedule && r.inDate) m.set(r.inDate, r);
+    }
     return m;
   }, [staffRecords]);
 
@@ -49,7 +52,7 @@ export default function MyAttendance() {
           <div className="page-subtitle">{getEmployeeDisplayName(employee) || 'Loading...'} — {employee?.role}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button className="btn btn-ghost"
+          <button className="btn btn-ghost mobile-tap-target" aria-label="Show previous month"
             onClick={() => setCurrentMonth(m => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
           >
             &#8592;
@@ -57,7 +60,7 @@ export default function MyAttendance() {
           <span style={{ fontSize: 13, fontWeight: 600, minWidth: 120, textAlign: 'center' }}>
             {format(monthStart, 'MMMM yyyy')}
           </span>
-          <button className="btn btn-ghost"
+          <button className="btn btn-ghost mobile-tap-target" aria-label="Show next month"
             onClick={() => setCurrentMonth(m => new Date(m.getFullYear(), m.getMonth() + 1, 1))}
           >
             &#8594;
@@ -66,7 +69,8 @@ export default function MyAttendance() {
       </div>
 
       <div className="page-body">
-        <div className="card" style={{ overflow: 'auto' }}>
+        <div className="mobile-scroll-hint">Swipe to see hours and status</div>
+        <div className="card mobile-scroll-region" role="region" aria-label="Monthly attendance. Swipe horizontally to see hours and status." tabIndex={0} style={{ overflow: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 600 }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -74,7 +78,7 @@ export default function MyAttendance() {
                 <th style={thStyle}>Day</th>
                 <th style={thStyle}>In Time</th>
                 <th style={thStyle}>Out Time</th>
-                <th style={thStyle}>Paid Hours</th>
+                <th style={thStyle}>Regular Paid Hours</th>
                 <th style={thStyle}>Status</th>
               </tr>
             </thead>
@@ -84,9 +88,13 @@ export default function MyAttendance() {
                 const record = recordMap.get(dateStr);
                 const isToday = dateStr === todayStr;
 
+                const onLeave = isPaidLeaveDay(employee, dateStr);
                 let status = 'OFF';
                 let statusColor = 'var(--text-3)';
-                if (record) {
+                if (onLeave) {
+                  status = 'PAID LEAVE';
+                  statusColor = 'var(--accent)';
+                } else if (record) {
                   if (record.missingClockOut) {
                     status = 'INCOMPLETE';
                     statusColor = 'var(--yellow)';
@@ -96,9 +104,9 @@ export default function MyAttendance() {
                   }
                 }
 
-                const paidHours = record
-                  ? (calcDailyPaid(record, null, false, false, []).paidMinutes / 60).toFixed(1)
-                  : '—';
+                const weekStart = format(startOfWeek(day, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+                const daySched = getWeekSchedule(employee, weekStart)?.[format(day, 'EEE')];
+                const paidHours = onLeave ? (PAID_LEAVE_MINUTES / 60).toFixed(1) : getStaffRegularHours(record, daySched);
 
                 return (
                   <tr key={dateStr} style={{
@@ -115,7 +123,7 @@ export default function MyAttendance() {
                     <td style={tdStyle}>{paidHours}</td>
                     <td style={tdStyle}>
                       <span style={{
-                        background: record ? `${statusColor}20` : 'rgba(255,255,255,0.05)',
+                        background: record || onLeave ? `${statusColor}20` : 'rgba(255,255,255,0.05)',
                         color: statusColor,
                         padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700,
                       }}>
@@ -127,6 +135,10 @@ export default function MyAttendance() {
               })}
             </tbody>
           </table>
+
+          <p style={{ padding: '0 12px 12px', fontSize: 12, color: 'var(--text-2)' }}>
+            Regular hours exclude overtime and rest-day work. Approved pay for those hours appears on your published payslip.
+          </p>
 
           {daysInMonth.length === 0 && (
             <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-3)' }}>

@@ -9,19 +9,20 @@ export const ACCOUNT_TYPES = [
   { value: 'Other Income',       text: '#60a5fa', bg: 'rgba(96,165,250,0.1)'  },
   { value: 'Other Expense',      text: '#a78bfa', bg: 'rgba(167,139,250,0.1)' },
   { value: 'Asset',              text: '#e87c3a', bg: 'rgba(232,124,58,0.12)' },
+  { value: 'Equity',             text: '#bfa3ff', bg: 'rgba(191,163,255,0.1)' },
   { value: 'Liability',          text: 'var(--text-2)', bg: 'rgba(255,255,255,0.07)' },
 ];
 
 export const typeStyle = (type) =>
-  ACCOUNT_TYPES.find(t => t.value === type) || ACCOUNT_TYPES[6];
+  ACCOUNT_TYPES.find(t => t.value === type) || ACCOUNT_TYPES.find(t => t.value === 'Liability');
 
 // Display order for P&L and Chart of Accounts grouping
 export const ACCOUNT_TYPE_ORDER = ACCOUNT_TYPES.map(t => t.value);
 
 // ─── Which account types apply to each transaction type ───────────
 export const TX_TYPE_ACCOUNT_TYPES = {
-  income:  ['Revenue', 'Other Income'],
-  expense: ['Cost of Goods Sold', 'Operating Expense', 'Other Expense'],
+  income:  ['Revenue', 'Other Income', 'Cost of Goods Sold', 'Operating Expense', 'Other Expense', 'Asset', 'Liability', 'Equity'],
+  expense: ['Cost of Goods Sold', 'Operating Expense', 'Other Expense', 'Revenue', 'Other Income', 'Asset', 'Liability', 'Equity'],
   transfer: [], // transfers don't use a P&L category
 };
 
@@ -29,7 +30,7 @@ export const TX_TYPE_ACCOUNT_TYPES = {
 export function categoriesForTxType(accounts, txType) {
   const allowed = TX_TYPE_ACCOUNT_TYPES[txType] || [];
   return (accounts || [])
-    .filter(a => allowed.includes(a.type))
+    .filter(a => !a.archived && allowed.includes(a.type))
     .sort((a, b) => {
       const oa = ACCOUNT_TYPE_ORDER.indexOf(a.type);
       const ob = ACCOUNT_TYPE_ORDER.indexOf(b.type);
@@ -41,14 +42,16 @@ export function categoriesForTxType(accounts, txType) {
 // Look up an account's type by its name (for P&L grouping)
 export function accountTypeForName(accounts, name) {
   const acc = (accounts || []).find(a => a.name === name);
-  return acc?.type || 'Operating Expense';
+  return acc?.type || null;
 }
 
 // ─── Default accounts — seeded on first load ──────────────────────
 // Cash-basis Chart of Accounts for D'Luca Bistro & Cafe.
-// Everything is Revenue / COGS / Operating Expense so all money flow
-// shows directly in the P&L (no assets/depreciation to track).
+// Revenue and expense accounts feed P&L; asset, liability and equity
+// accounts stay outside profit. Existing saved accounts are never reset automatically.
 export const DEFAULT_ACCOUNTS = [
+  { id: 'acc-owner-capital', name: 'Owner Capital & Drawings', type: 'Equity', description: 'Owner contributions and withdrawals, outside profit', isDefault: true },
+  { id: 'acc-customer-deposits', name: 'Customer Deposits', type: 'Liability', description: 'Customer deposits held before the sale is earned', isDefault: true },
   // ── Revenue ──
   { id: 'acc-cash-sales',  name: 'Sales - Cash',               type: 'Revenue', description: 'Walk-in / register cash sales', isDefault: true },
   { id: 'acc-grab',        name: 'Sales - GrabFood',           type: 'Revenue', description: 'Grab payouts (PESONET)', isDefault: true },
@@ -68,7 +71,7 @@ export const DEFAULT_ACCOUNTS = [
 
   // ── Operating Expenses ──
   { id: 'acc-payroll',     name: 'Payroll - Salaries',         type: 'Operating Expense', description: 'Staff wages (RCBC salary)', isDefault: true },
-  { id: 'acc-sc-disburse', name: 'Service Charge Distribution', type: 'Operating Expense', description: 'SC paid to staff / admins (CJ, Paola, Carol)', isDefault: true },
+  { id: 'acc-sc-disburse', name: 'Service Charge Distribution', type: 'Liability', description: 'Customer service-charge funds held or distributed', isDefault: true },
   { id: 'acc-staff-meal',  name: 'Staff Meals & Welfare',      type: 'Operating Expense', description: 'Staff food and benefits', isDefault: true },
   { id: 'acc-rent',        name: 'Rent',                       type: 'Operating Expense', description: 'Monthly space rental', isDefault: true },
   { id: 'acc-electricity', name: 'Utilities - Electricity (Meralco)', type: 'Operating Expense', description: 'Meralco bills', isDefault: true },
@@ -80,7 +83,7 @@ export const DEFAULT_ACCOUNTS = [
   { id: 'acc-repairs',     name: 'Repairs & Maintenance',      type: 'Operating Expense', description: 'Technician labor, AC cleaning, plumbing', isDefault: true },
   { id: 'acc-marketing',   name: 'Marketing & Promotions',     type: 'Operating Expense', description: 'Ads, photoshoots, props', isDefault: true },
   { id: 'acc-bank-fees',   name: 'Bank Charges & Fees',        type: 'Operating Expense', description: 'Instapay / transfer service charges', isDefault: true },
-  { id: 'acc-platform-fees', name: 'Platform Fees',            type: 'Operating Expense', description: 'Grab/GHL commission (MSF) & withholding tax on payouts', isDefault: true },
+  { id: 'acc-platform-fees', name: 'Platform Fees',            type: 'Operating Expense', description: 'Documented Grab/GHL commissions and processing charges', isDefault: true },
   { id: 'acc-software',    name: 'Software & Subscriptions',   type: 'Operating Expense', description: 'UTAK.IO and other apps', isDefault: true },
   { id: 'acc-dues',        name: 'Dues & Memberships',         type: 'Operating Expense', description: 'PCCI and other memberships', isDefault: true },
   { id: 'acc-permits',     name: 'Licenses, Permits & Professional Fees', type: 'Operating Expense', description: 'Permits, notary, brgy clearance, contractors', isDefault: true },
