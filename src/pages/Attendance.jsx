@@ -16,8 +16,6 @@ import { getEmployeeDisplayName, getEmployeeMatchKey } from '../lib/utils';
 import { useAttendanceDesktop } from '../lib/useAttendanceDesktop';
 import { buildScheduleExport, captureSchedulePng } from '../lib/scheduleExport';
 import './MobileUsability.css';
-import { Stagger, Rise, GlassHero, Ambient } from '../components/DashMotion';
-import '../styles/glassV2.css';
 
 // ─── Upload status toast ──────────────────────────────────────
 function Toast({ message, type }) {
@@ -623,24 +621,8 @@ export default function Attendance() {
     return { dateStr, dayName, daySched, record, isOff, isFuture, status, label, lateMins, left, width };
   };
 
-  // Week-at-a-glance numbers for the hero card.
-  const weekStats = { on: 0, late: 0, missing: 0, absent: 0, upcoming: 0 };
-  for (const emp of activeEmployees) {
-    for (const day of daysInWeek) {
-      const { status } = getDayInfo(emp, day);
-      if (status === 'on') weekStats.on++;
-      else if (status === 'late') weekStats.late++;
-      else if (status === 'missing') weekStats.missing++;
-      else if (status === 'absent') weekStats.absent++;
-      else if (status === 'scheduled') weekStats.upcoming++;
-    }
-  }
-  const worked = weekStats.on + weekStats.late + weekStats.missing;
-  const plannedShifts = worked + weekStats.absent + weekStats.upcoming;
-
   return (
-    <div className="glass-v2 attendance-page">
-      <Ambient />
+    <div className="fade-in attendance-page">
       {toast && <Toast message={toast.msg} type={toast.type} />}
 
       {/* ── Page Header ── */}
@@ -822,23 +804,6 @@ export default function Attendance() {
       )}
 
       <div className="page-body">
-        <Stagger style={{ marginBottom: 16 }}>
-          <GlassHero
-            chip={`${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`}
-            label="Shifts worked this week" value={worked}
-            stats={[
-              { label: 'On time', value: weekStats.on, color: 'var(--green)' },
-              { label: 'Late', value: weekStats.late, color: 'var(--yellow)' },
-              { label: 'Absent', value: weekStats.absent + weekStats.missing, color: 'var(--red)' },
-              { label: 'Upcoming', value: weekStats.upcoming },
-            ]}
-            bar={plannedShifts ? worked / plannedShifts : 0}
-            ring={{ pct: worked ? weekStats.on / worked : 0, label: 'On time' }}
-          />
-        </Stagger>
-        {/* Rise sits outside the keyed slide wrapper so week-to-week navigation
-            keeps its own slide animation instead of replaying the entrance. */}
-        <Rise initial="hidden" animate="show">
         <div
           key={slideKey}
           className={slideDir === 'right' ? 'attend-slide-right' : slideDir === 'left' ? 'attend-slide-left' : ''}
@@ -1324,7 +1289,6 @@ export default function Attendance() {
         </div>
         }
         </div> {/* end slide animation wrapper */}
-        </Rise>
       </div>
 
       {/* Edit Modal */}

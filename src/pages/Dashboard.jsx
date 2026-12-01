@@ -6,8 +6,6 @@ import {
 import { format, getDay, differenceInDays } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
-import { CountUp, Stagger, Rise, CircleReveal, GlassHero, Ambient } from '../components/DashMotion';
-import '../styles/glassV2.css';
 
 // The dashboard summary can paint without waiting for the 110 kB gzipped chart
 // runtime. Charts download in a nested Suspense boundary after that first paint.
@@ -21,7 +19,7 @@ function DashboardChartsSkeleton() {
 
 import {
   peso, computeMetrics, getDateRange, parseUTakDate,
-  filterTransactionsByDate, filterLineItemsByDate, DATE_RANGES
+  filterTransactionsByDate, filterLineItemsByDate
 } from '../lib/utils';
 
 // ─── Chart colours (soft powder palette) ──────────────────────
@@ -42,16 +40,16 @@ function PesoSign({ size = 16 }) {
 }
 
 // ─── Metric card ──────────────────────────────────────────────
-function MetricCard({ label, amount, format = peso, icon: Icon, color, colorLight, sub, subDir, formula }) {
+function MetricCard({ label, value, icon: Icon, color, colorLight, sub, subDir, formula }) {
   return (
-    <Rise className="metric-card">
+    <div className="metric-card fade-in">
       <div className="metric-header">
         <span className="metric-label">{label}</span>
         <div className="metric-icon" style={{ background: colorLight, color }}>
           <Icon size={16} />
         </div>
       </div>
-      <div className="metric-value"><CountUp value={amount} format={format} /></div>
+      <div className="metric-value">{value}</div>
       {sub && (
         <div className={`metric-sub ${subDir}`}>
           {subDir === 'up' ? <TrendingUp size={12}/> : subDir === 'down' ? <TrendingDown size={12}/> : null}
@@ -72,31 +70,9 @@ function MetricCard({ label, amount, format = peso, icon: Icon, color, colorLigh
           {formula}
         </div>
       )}
-    </Rise>
+    </div>
   );
 }
-
-const intFmt = (n) => Math.round(n).toLocaleString();
-const pesoWhole = (n) => '₱' + Math.round(n).toLocaleString('en-PH');
-
-// ─── Hero card ────────────────────────────────────────────────
-function HeroCard({ metrics, totalTx, avgTx, rangeLabel }) {
-  const margin = metrics.netSales > 0 ? metrics.grossProfit / metrics.netSales : 0;
-  return (
-    <GlassHero
-      chip={rangeLabel} label="Net sales" value={metrics.netSales} format={pesoWhole}
-      stats={[
-        { label: 'Transactions', value: totalTx, format: intFmt },
-        { label: 'Avg / order', value: avgTx, format: pesoWhole },
-        { label: 'Gross profit', value: metrics.grossProfit, format: pesoWhole },
-      ]}
-      bar={margin}
-      ring={{ pct: margin, label: 'Margin' }}
-    />
-  );
-}
-
-const rangeLabel = (key) => DATE_RANGES.find(r => r.key === key)?.label || 'Selected range';
 
 // ─── Chart granularity ────────────────────────────────────────
 function getGranularity(start, end) {
@@ -338,9 +314,7 @@ export default function Dashboard() {
   const isLoadingTx = txLoading && transactions.length === 0;
 
   return (
-    <div className="glass-v2">
-      <Ambient />
-      <CircleReveal>
+    <div>
       {/* Page header */}
       <div className="page-header">
         <div>
@@ -356,46 +330,45 @@ export default function Dashboard() {
         />
       </div>
 
-      <Stagger className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-        <HeroCard metrics={metrics} totalTx={totalTx} avgTx={avgTx} rangeLabel={rangeLabel(rangeKey)} />
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
 
         {/* Metric Cards */}
-        <Stagger className="metric-grid">
-          <MetricCard label="Gross Sales"    amount={metrics.grossSales}    icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"
+        <div className="metric-grid">
+          <MetricCard label="Net Sales"      value={peso(metrics.netSales)}      icon={TrendingUp}   color={C.blue}   colorLight="rgba(125,180,255,0.10)"
+            formula="Gross Sales − Service Charge" />
+          <MetricCard label="Gross Sales"    value={peso(metrics.grossSales)}    icon={ShoppingBag}  color={C.green}  colorLight="rgba(110,231,168,0.10)"
             formula="Net Sales + Service Charge" />
-          <MetricCard label="Gross Profit"   amount={metrics.grossProfit}   icon={PesoSign}     color={C.accent} colorLight="rgba(91,156,255,0.10)"
+          <MetricCard label="Gross Profit"   value={peso(metrics.grossProfit)}   icon={PesoSign}     color={C.accent} colorLight="rgba(91,156,255,0.10)"
             formula="Net Sales − Cost of Goods" />
-          <MetricCard label="Cost of Goods"  amount={metrics.cogs}          icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"
+          <MetricCard label="Cost of Goods"  value={peso(metrics.cogs)}          icon={Utensils}     color={C.purple} colorLight="rgba(191,163,255,0.10)"
             formula="└ subtracted from Net Sales" />
-          <MetricCard label="Service Charge" amount={metrics.serviceCharge} icon={Percent}      color={C.yellow} colorLight="rgba(255,217,122,0.10)"
+          <MetricCard label="Service Charge" value={peso(metrics.serviceCharge)} icon={Percent}      color={C.yellow} colorLight="rgba(255,217,122,0.10)"
             formula="└ subtracted from Gross Sales" />
-          <MetricCard label="Transactions"   amount={totalTx} format={intFmt}    icon={BarChart2}    color={C.blue}   colorLight="rgba(125,180,255,0.10)"
+          <MetricCard label="Transactions"   value={totalTx.toLocaleString()}    icon={BarChart2}    color={C.blue}   colorLight="rgba(125,180,255,0.10)"
             sub={`Avg ${peso(avgTx)} / order`} />
-        </Stagger>
+        </div>
 
         {isEmpty && isLoadingTx && (
-          <Rise className="card" style={{ textAlign: 'center', padding: 48 }}>
+          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
             <div style={{ fontSize: 40, marginBottom: 12 }}>⏳</div>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>Loading sales data…</div>
             <div style={{ color: 'var(--text-2)', fontSize: 13 }}>
               Crunching your transactions — this only takes a moment.
             </div>
-          </Rise>
+          </div>
         )}
 
         {isEmpty && !isLoadingTx && (
-          <Rise className="card" style={{ textAlign: 'center', padding: 48 }}>
+          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
             <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No sales data yet</div>
             <div style={{ color: 'var(--text-2)', fontSize: 13 }}>
               Upload a Utak transactions CSV from the Sales Tracking page to see your dashboard.
             </div>
-          </Rise>
+          </div>
         )}
 
         {!isEmpty && (
-          <Rise style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <Suspense fallback={<DashboardChartsSkeleton />}>
             <DashboardCharts
               trendData={trendData}
@@ -412,10 +385,8 @@ export default function Dashboard() {
               topItems={topItems}
             />
           </Suspense>
-          </Rise>
         )}
-      </Stagger>
-      </CircleReveal>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Papa from 'papaparse';
 import { format, eachDayOfInterval, getDaysInMonth, startOfWeek } from 'date-fns';
-import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X, FileSpreadsheet } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock, DollarSign, Users, TrendingUp, Shield, MoreVertical, Printer, Mail, Download, Upload, Eye, X, CreditCard, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { peso, parseSCManualCSV, getEmployeeDisplayName } from '../lib/utils';
@@ -13,28 +13,6 @@ import ActivityLogPanel from '../components/ActivityLogPanel';
 import { calculatePayroll } from '../lib/payrollCalculation';
 import { buildPayrollLookups, buildDailyServiceCharge } from '../lib/payrollData';
 import PayrollDayDetails from '../components/PayrollDayDetails';
-import { CountUp, Stagger, Rise, GlassHero, Ambient } from '../components/DashMotion';
-import '../styles/glassV2.css';
-
-const pesoWhole = (n) => '₱' + Math.round(n).toLocaleString('en-PH');
-
-// Gradient hero: period net salary counting up, pay breakdown, and how many
-// active staff have pay this period.
-function PayrollHero({ totals, empPayroll, periodLabel }) {
-  const paid = empPayroll.filter(ep => ep.regMinsTotal > 0 || ep.scTotal > 0).length;
-  const total = empPayroll.length;
-  return (
-    <GlassHero
-      chip={periodLabel} label="Total net salary" value={totals.netSalary} format={pesoWhole}
-      stats={[
-        { label: 'Regular pay', value: totals.regPay, format: pesoWhole },
-        { label: 'OT pay', value: totals.otPay, format: pesoWhole },
-        { label: 'SC share', value: totals.scTotal, format: pesoWhole },
-      ]}
-      ring={{ pct: total ? paid / total : 0, value: paid, format: (n) => `${Math.round(n)}/${total}`, label: 'Staff paid' }}
-    />
-  );
-}
 
 
 function minsToHr(m) {
@@ -381,8 +359,7 @@ export default function Payroll() {
   // ════════════════════════════════════════════════════════════════
   if (isDesktop) {
     return (
-      <div className="glass-v2">
-        <Ambient />
+      <div className="fade-in">
         {/* Header */}
         <div className="page-header" style={{ flexWrap: 'wrap', gap: 6 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -426,21 +403,21 @@ export default function Payroll() {
 
         <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-        <Stagger className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <Rise style={{ display: 'flex', alignItems: 'center', gap: 12 }}><button className="btn btn-ghost btn-sm" disabled={payrollSaving || !hasData} onClick={publishPeriod}>{payrollSaving ? 'Saving…' : 'Publish reviewed payslips'}</button><span style={{ fontSize: 12, color: 'var(--text-2)' }}>Staff see this saved payroll, including approved OT and service charge.</span></Rise>
-          <PayrollHero totals={totals} empPayroll={empPayroll} periodLabel={periodLabel} />
+        <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><button className="btn btn-ghost btn-sm" disabled={payrollSaving || !hasData} onClick={publishPeriod}>{payrollSaving ? 'Saving…' : 'Publish reviewed payslips'}</button><span style={{ fontSize: 12, color: 'var(--text-2)' }}>Staff see this saved payroll, including approved OT and service charge.</span></div>
           {/* Summary cards */}
-          <Stagger className="metric-grid">
+          <div className="metric-grid">
             {[
-              { label: 'Regular Pay', amt: totals.regPay, icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
-              { label: 'OT Pay', amt: totals.otPay, icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
-              { label: 'Late Deduction', amt: totals.lateDed, icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
-              { label: 'Employee SC', amt: totals.scTotal, icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
-              { label: 'Ghost Share', amt: ghostSC, icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% of pool', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
-            ].map(({ label, amt, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
-              <Rise key={label} className="metric-card" style={{ position: 'relative' }}>
+              { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
+              { label: 'OT Pay', val: peso(totals.otPay), icon: TrendingUp, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: totals.pendingOT > 0 ? `+${minsToHr(totals.pendingOT)} pending` : null },
+              { label: 'Late Deduction', val: peso(totals.lateDed), icon: Clock, c: 'var(--red)', cl: 'rgba(248,113,113,0.1)' },
+              { label: 'Employee SC', val: peso(totals.scTotal), icon: Users, c: 'var(--green)', cl: 'rgba(52,211,153,0.1)', sub: '40% employee share' },
+              { label: 'Ghost Share', val: peso(ghostSC), icon: Shield, c: 'var(--text-2)', cl: 'rgba(255,255,255,0.06)', sub: '60% of pool', ghost1: ghostSC1, ghost2: ghostSC2, ghost3: ghostSC3 },
+              { label: 'Total Net Salary', val: peso(totals.netSalary), icon: DollarSign, c: 'var(--accent)', cl: 'var(--accent-light)' },
+            ].map(({ label, val, icon: Icon, c, cl, sub, ghost1, ghost2, ghost3 }) => (
+              <div key={label} className="metric-card fade-in" style={{ position: 'relative' }}>
                 <div className="metric-header"><span className="metric-label">{label}</span><div className="metric-icon" style={{ background: cl, color: c }}><Icon size={15} /></div></div>
-                <div className="metric-value"><CountUp value={amt} format={peso} /></div>
+                <div className="metric-value">{val}</div>
                 {sub && <div className="metric-sub" style={{ color: c === 'var(--red)' ? 'var(--red)' : 'var(--text-3)' }}>{sub}</div>}
                 {ghost1 !== undefined && (
                   <div className="ghost-tooltip">
@@ -449,12 +426,12 @@ export default function Payroll() {
                     <div className="ghost-tooltip-row"><span>Ghost 3</span><span>{peso(ghost3)}</span></div>
                   </div>
                 )}
-              </Rise>
+              </div>
             ))}
-          </Stagger>
+          </div>
 
           {/* Payroll table */}
-          <Rise className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 0.9fr 0.9fr 0.8fr 1fr 1fr 1fr 1fr 1fr', gap: 0, padding: '10px 16px', background: 'var(--surface-2)', borderBottom: '1px solid var(--glass-border)', minWidth: 800 }}>
                 {['Employee', 'Paid Hrs', 'OT Hrs', 'Late', 'Reg Pay', 'OT Pay', 'Late Ded', 'SC Share', 'Net Salary'].map(h => (
@@ -597,8 +574,8 @@ export default function Payroll() {
                 </div>
               ))}
             </div>
-          </Rise>
-        </Stagger>
+          </div>
+        </div>
 
         {/* Payslip modal */}
         {payslipModal && (
@@ -629,8 +606,7 @@ export default function Payroll() {
   // MOBILE LAYOUT
   // ════════════════════════════════════════════════════════════════
   return (
-    <div className="glass-v2" style={{ paddingBottom: 32 }}>
-      <Ambient />
+    <div className="fade-in" style={{ paddingBottom: 32 }}>
       {/* ── Header (shared design system) ──────────────────────── */}
       <div className="page-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -651,20 +627,20 @@ export default function Payroll() {
 
       <ActivityLogPanel page="payroll" open={activityOpen} onClose={() => setActivityOpen(false)} />
 
-      <Stagger className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <PayrollHero totals={totals} empPayroll={empPayroll} periodLabel={periodLabel} />
+      <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* ── Summary cards (shared metric grid) ─────────────────── */}
-      <Stagger className="metric-grid">
+      <div className="metric-grid">
         {[
-          { label: 'Regular Pay', amt: totals.regPay, icon: DollarSign, color: C.green, colorBg: C.greenBg },
-          { label: 'OT Pay',     amt: totals.otPay,   icon: TrendingUp, color: C.blue, colorBg: 'rgba(125,180,255,0.10)' },
-          { label: 'Late Ded',   amt: totals.lateDed, icon: Clock,      color: C.red, colorBg: C.redBg },
-          { label: 'SC Share',   amt: totals.scTotal, icon: Users,      color: C.yellow, colorBg: 'rgba(255,217,122,0.10)' },
-          { label: 'Ghost SC',   amt: ghostSC,        icon: Shield,     color: C.purple, colorBg: 'rgba(191,163,255,0.10)', clickable: true },
-        ].map(({ label, amt, icon: Icon, color, colorBg, clickable }) => {
+          { label: 'Regular Pay', val: peso(totals.regPay), icon: DollarSign, color: C.green, colorBg: C.greenBg },
+          { label: 'OT Pay',     val: peso(totals.otPay),   icon: TrendingUp, color: C.blue, colorBg: 'rgba(125,180,255,0.10)' },
+          { label: 'Late Ded',   val: peso(totals.lateDed), icon: Clock,      color: C.red, colorBg: C.redBg },
+          { label: 'SC Share',   val: peso(totals.scTotal), icon: Users,      color: C.yellow, colorBg: 'rgba(255,217,122,0.10)' },
+          { label: 'Ghost SC',   val: peso(ghostSC),        icon: Shield,     color: C.purple, colorBg: 'rgba(191,163,255,0.10)', clickable: true },
+          { label: 'Net Pay',    val: peso(totals.netSalary), icon: CreditCard, color: C.accent, colorBg: C.accentBg },
+        ].map(({ label, val, icon: Icon, color, colorBg, clickable }) => {
           const isGhost = label === 'Ghost SC';
           return (
-          <Rise key={label} className="metric-card" style={{
+          <div key={label} className="metric-card fade-in" style={{
             cursor: clickable ? 'pointer' : 'default',
             border: ghostExpanded && isGhost ? '1px solid var(--glass-hover)' : undefined,
           }} onClick={clickable ? () => setGhostExpanded(!ghostExpanded) : undefined}>
@@ -674,11 +650,11 @@ export default function Payroll() {
                 <Icon size={15} />
               </div>
             </div>
-            <div className="metric-value"><CountUp value={amt} format={peso} /></div>
-          </Rise>
+            <div className="metric-value">{val}</div>
+          </div>
           );
         })}
-      </Stagger>
+      </div>
 
       {/* ── Ghost breakdown (animated) ──────────────────────── */}
         <div style={{
@@ -706,16 +682,13 @@ export default function Payroll() {
         </div>
 
       {/* ── Employee cards ─────────────────────────────────────── */}
-      <Stagger style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {empPayroll.map(ep => {
           const isExpanded = expandedEmp === ep.emp.id;
           const active = ep.regMinsTotal > 0 || ep.scTotal > 0;
 
           return (
-            // Rise wraps the card so its entrance opacity can't override the
-            // card's own dimming of inactive staff.
-            <Rise key={ep.emp.id}>
-            <div style={{
+            <div key={ep.emp.id} style={{
               ...glass(),
               overflow: 'hidden',
               opacity: active ? 1 : 0.4,
@@ -910,7 +883,6 @@ export default function Payroll() {
                 </div>}
               </PayrollDayDetails>
             </div>
-            </Rise>
           );
         })}
 
@@ -929,8 +901,8 @@ export default function Payroll() {
             </div>
           </div>
         )}
-      </Stagger>
-      </Stagger>{/* /page-body */}
+      </div>
+      </div>{/* /page-body */}
 
 
       {/* ── Payslip modal ──────────────────────────────────────── */}
