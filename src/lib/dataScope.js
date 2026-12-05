@@ -10,7 +10,9 @@ const STAFF_PAYSLIPS = defineScope('staff-payslips', EMPTY, false, false, true);
 const OWNER = Object.freeze({
   shell: defineScope('shell', ['stockItems']),
   sales: defineScope('sales', ['stockItems'], true),
-  attendance: defineScope('attendance', ['stockItems', 'holidays'], false, true),
+  // OT approvals and late forgiveness are approved from the employee profile
+  // opened on this page, so they must be live here too.
+  attendance: defineScope('attendance', ['stockItems', 'holidays', 'otApprovals', 'lateForgivenKeys'], false, true),
   payroll: defineScope('payroll', ['stockItems', 'holidays', 'otApprovals', 'lateForgivenKeys', 'scManualMinutes'], true, true),
   accounting: defineScope('accounting', ['stockItems', 'expenses', 'incomeEntries', 'ledgerEntries', 'accountSettings', 'reconciliations', 'chartOfAccounts']),
   accountingPnl: defineScope('accounting-pnl', ['ledgerEntries', 'reconciliations', 'chartOfAccounts']),

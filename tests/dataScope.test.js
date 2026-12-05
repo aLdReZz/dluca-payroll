@@ -35,7 +35,7 @@ test('dashboard and sales need coherent POS history but no accounting or attenda
 test('attendance avoids sales history while payroll retains only calculation inputs', () => {
   const attendance = routeDataScope('owner', '/attendance');
   assert.equal(attendance.sales, false); assert.equal(attendance.attendance, true);
-  assert.ok(has(attendance, 'stockItems', 'holidays'));
+  assert.ok(has(attendance, 'stockItems', 'holidays', 'otApprovals', 'lateForgivenKeys'));
   const payroll = routeDataScope('owner', '/payroll');
   assert.equal(payroll.sales, true); assert.equal(payroll.attendance, true);
   assert.ok(has(payroll, 'holidays', 'otApprovals', 'lateForgivenKeys', 'scManualMinutes'));
